@@ -1,0 +1,26 @@
+{
+  "name": "铸途星图 · 星图手札",
+  "short_name": "铸途星图",
+  "description": "立体远征星图与海克斯旅行选卡图鉴——消灭假期错配，点亮全球足迹与季节炫彩。",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#16100a",
+  "theme_color": "#1b120a",
+  "lang": "zh-CN",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

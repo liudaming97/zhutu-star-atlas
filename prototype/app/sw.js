@@ -1,0 +1,88 @@
+/* 《铸途星图》PWA 离线缓存 Service Worker（App Shell 网络优先降级 + 卡面图片按需缓存） */
+const SHELL_CACHE = 'zhutu-shell-v4-2';
+const ASSET_CACHE = 'zhutu-assets-v4-2';
+
+const CORE_SHELL = [
+  './',
+  './index.html',
+  './manifest.webmanifest',
+  './app.css',
+  './ui-art.css',
+  './fonts.css',
+  './mobile.css',
+  './db.js',
+  './art-synth.js',
+  './engine.js',
+  './itinerary.js',
+  './modals.js',
+  './profile-modals.js',
+  './custom-footprint.js',
+  './ui-art.js',
+  './map-bg.js',
+  './chroma-fx.js',
+  './awaken-fx.js',
+  './cast-ceremony.js',
+  './card-view.js',
+  './app.js',
+  './icons/icon-192.png',
+  './icons/icon-512.png'
+];
+
+self.addEventListener('install', event => {
+  event.waitUntil(
+    caches.open(SHELL_CACHE)
+      .then(cache => cache.addAll(CORE_SHELL).catch(() => {}))
+      .then(() => self.skipWaiting())
+  );
+});
+
+self.addEventListener('activate', event => {
+  event.waitUntil(
+    caches.keys().then(keys =>
+      Promise.all(
+        keys
+          .filter(k => k !== SHELL_CACHE && k !== ASSET_CACHE)
+          .map(k => caches.delete(k))
+      )
+    ).then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener('fetch', event => {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+
+  // 在线地理编码与第三方地图瓦片直接走网络（断网由前端羊皮地图兜底）
+  if (url.hostname.includes('nominatim.openstreetmap.org')) return;
+
+  // 卡面原画与静态图片：Cache-First 按需缓存，极大节省手机流量并秒开图鉴
+  if (req.destination === 'image' || /\.(jpg|jpeg|png|webp|woff2?)$/i.test(url.pathname)) {
+    event.respondWith(
+      caches.open(ASSET_CACHE).then(cache =>
+        cache.match(req).then(hit => {
+          if (hit) return hit;
+          return fetch(req).then(resp => {
+            if (resp && resp.ok && (url.origin === self.location.origin || url.hostname.includes('cdn.jsdelivr.net'))) {
+              cache.put(req, resp.clone());
+            }
+            return resp;
+          }).catch(() => hit);
+        })
+      )
+    );
+    return;
+  }
+
+  // 代码与页面：Network-First（保证版本更新即生效），离线时无缝降级本地缓存
+  if (url.origin === self.location.origin || url.hostname.includes('cdn.jsdelivr.net')) {
+    event.respondWith(
+      fetch(req).then(resp => {
+        if (resp && resp.ok) {
+          caches.open(SHELL_CACHE).then(c => c.put(req, resp.clone()));
+        }
+        return resp;
+      }).catch(() => caches.match(req))
+    );
+  }
+});

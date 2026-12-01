@@ -1,0 +1,34 @@
+/* 《铸途星图》复古羊皮纸 × 雕版浮雕字体体系（高速分片 CDN + 本机 Noto Serif SC / 思源宋体零降级兜底） */
+@import url('https://fontsapi.zeoseven.com/256/main/result.css'); /* 汇文明朝体 (Huiwen-mincho) */
+@import url('https://fontsapi.zeoseven.com/7/main/result.css');   /* 朱雀仿宋 (Zhuque Fangsong) */
+@import url('https://fontsapi.zeoseven.com/292/main/result.css'); /* 霞鹜文楷 (LXGW WenKai) */
+@import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&display=swap');
+
+:root {
+  --font-display: "Cinzel", "Huiwen-mincho", "Huiwen Mincho", "Source Han Serif SC", "Noto Serif SC", "STZhongsong", Georgia, serif;
+  --font-poetic:  "Zhuque Fangsong (technical preview)", "Zhuque Fangsong", "LXGW WenKai", "Noto Serif SC", "STFangsong", Georgia, serif;
+  --font-body:    "LXGW WenKai", "Noto Serif SC", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+
+/* 可在设置抽屉一键切换的三套字体皮肤 */
+body[data-font-preset="zhuque"] {
+  --font-display: "Cinzel", "Zhuque Fangsong (technical preview)", "Zhuque Fangsong", "Noto Serif SC", serif;
+  --font-poetic:  "Zhuque Fangsong (technical preview)", "Zhuque Fangsong", "LXGW WenKai", serif;
+  --font-body:    "LXGW WenKai", "Noto Sans SC", sans-serif;
+}
+body[data-font-preset="noto"] {
+  --font-display: "Cinzel", "Source Han Serif SC", "Noto Serif SC", "STZhongsong", serif;
+  --font-poetic:  "Noto Serif SC", "LXGW WenKai", serif;
+  --font-body:    "LXGW WenKai", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+}
+
+body { font-family: var(--font-body) !important; }
+.serif, .home-title-box h1, .sub-title-center h2, .craft-btn, .pool-tab, .title-main, .gal-title, .pl-head h2, .drawer-panel h3, .cast-title {
+  font-family: var(--font-display) !important;
+}
+.inscription, .title-sub, .gal-sub, .home-title-box p, .hd-hl {
+  font-family: var(--font-poetic) !important;
+}
+.craft-btn .craft-sub {
+  font-family: var(--font-body) !important;
+}

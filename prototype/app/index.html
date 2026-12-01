@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#1b120a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="铸途星图" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+  <title>《铸途星图》· 立体远征星图与海克斯选卡</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.min.css" />
+  <link rel="stylesheet" href="../v2-showcase/cards.css" />
+  <link rel="stylesheet" href="../v2-showcase/planner.css" />
+  <link rel="stylesheet" href="./app.css" />
+  <link rel="stylesheet" href="./ui-art.css" />
+  <link rel="stylesheet" href="./fonts.css" />
+  <link rel="stylesheet" href="./mobile.css" />
+</head>
+<body>
+  <!-- 四阶 SVG 立体浮雕滤镜 + 沿矿脉纹路渗染滤镜 -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <filter id="relief-stone" color-interpolation-filters="sRGB">
+        <feColorMatrix type="saturate" values="0" result="gray"/>
+        <feTurbulence type="fractalNoise" baseFrequency="0.78" numOctaves="3" seed="11" result="noise"/>
+        <feColorMatrix type="saturate" values="0" in="noise" result="gnoise"/>
+        <feConvolveMatrix order="3" kernelMatrix="-2.4 -1 0 -1 1 1 0 1 2.4" divisor="1.35" bias="0.38" in="gray" result="emboss"/>
+        <feBlend mode="multiply" in="emboss" in2="gnoise" result="rough"/>
+        <feBlend mode="hard-light" in="rough" in2="gray" result="lit"/>
+        <feComponentTransfer in="lit">
+          <feFuncR type="table" tableValues="0.06 0.14 0.25 0.38 0.50"/>
+          <feFuncG type="table" tableValues="0.06 0.14 0.24 0.37 0.48"/>
+          <feFuncB type="table" tableValues="0.06 0.13 0.23 0.35 0.46"/>
+        </feComponentTransfer>
+      </filter>
+      <filter id="relief-bronze" color-interpolation-filters="sRGB">
+        <feColorMatrix type="saturate" values="0" result="gray"/>
+        <feTurbulence type="fractalNoise" baseFrequency="0.62" numOctaves="3" seed="23" result="bnoise"/>
+        <feColorMatrix type="matrix" values="0.22 0 0 0 0.72  0 0.22 0 0 0.72  0 0 0.22 0 0.72  0 0 0 1 0" in="bnoise" result="bgrain"/>
+        <feConvolveMatrix order="3" kernelMatrix="-2.6 -1.1 0 -1.1 1 1.1 0 1.1 2.6" divisor="1.38" bias="0.34" in="gray" result="emboss"/>
+        <feBlend mode="multiply" in="emboss" in2="bgrain" result="textured"/>
+        <feBlend mode="hard-light" in="textured" in2="gray" result="lit"/>
+        <feComponentTransfer in="lit">
+          <feFuncR type="table" tableValues="0.03 0.09 0.20 0.36 0.54"/>
+          <feFuncG type="table" tableValues="0.05 0.14 0.30 0.46 0.60"/>
+          <feFuncB type="table" tableValues="0.04 0.11 0.24 0.36 0.46"/>
+        </feComponentTransfer>
+      </filter>
+      <filter id="relief-silver" color-interpolation-filters="sRGB">
+        <feColorMatrix type="saturate" values="0" result="gray"/>
+        <feTurbulence type="fractalNoise" baseFrequency="0.25 1.15" numOctaves="2" seed="37" result="snoise"/>
+        <feColorMatrix type="matrix" values="0.18 0 0 0 0.78  0 0.18 0 0 0.78  0 0 0.18 0 0.78  0 0 0 1 0" in="snoise" result="sgrain"/>
+        <feConvolveMatrix order="3" kernelMatrix="-2.9 -1.2 0 -1.2 1 1.2 0 1.2 2.9" divisor="1.36" bias="0.33" in="gray" result="emboss"/>
+        <feBlend mode="multiply" in="emboss" in2="sgrain" result="textured"/>
+        <feBlend mode="hard-light" in="textured" in2="gray" result="lit"/>
+        <feComponentTransfer in="lit">
+          <feFuncR type="table" tableValues="0.03 0.10 0.26 0.52 0.78"/>
+          <feFuncG type="table" tableValues="0.05 0.14 0.33 0.60 0.84"/>
+          <feFuncB type="table" tableValues="0.08 0.21 0.43 0.70 0.92"/>
+        </feComponentTransfer>
+      </filter>
+      <filter id="relief-gold" color-interpolation-filters="sRGB">
+        <feColorMatrix type="saturate" values="0" result="gray"/>
+        <feConvolveMatrix order="3" kernelMatrix="-2 -1 0 -1 1 1 0 1 2" divisor="1.12" bias="0.48" in="gray" result="emboss"/>
+        <feBlend mode="hard-light" in="emboss" in2="gray" result="lit"/>
+        <feComponentTransfer in="lit">
+          <feFuncR type="table" tableValues="0.16 0.44 0.76 0.94 1.00"/>
+          <feFuncG type="table" tableValues="0.10 0.31 0.58 0.80 0.94"/>
+          <feFuncB type="table" tableValues="0.02 0.09 0.22 0.42 0.68"/>
+        </feComponentTransfer>
+      </filter>
+      <filter id="vein-bleed-filter" x="-30%" y="-30%" width="160%" height="160%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.032 0.048" numOctaves="4" seed="19" result="veinNoise"/>
+        <feDisplacementMap in="SourceGraphic" in2="veinNoise" scale="54" xChannelSelector="R" yChannelSelector="G"/>
+      </filter>
+    </defs>
+  </svg>
+
+  <!-- 全屏 Leaflet 真地形浮雕羊皮地图 + 同步 60fps 航线与立体星卡画布层 -->
+  <div id="map-bg-wrap">
+    <div id="leaflet-map"></div>
+    <div class="parchment-grain-overlay"></div>
+    <canvas id="expedition-map"></canvas>
+  </div>
+  <div class="map-vignette"></div>
+
+  <!-- 纯净前台界面壳（首页大厅 / 选卡台 / 在途契约 / 星图典藏馆） -->
+  <div id="app-shell"></div>
+  <div class="toast" id="toast"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.min.js"></script>
+  <script src="./db.js"></script>
+  <script src="../v2-showcase/ornaments.js"></script>
+  <script src="../v2-showcase/bleed.js"></script>
+  <script src="./art-synth.js"></script>
+  <script src="./engine.js"></script>
+  <script src="./itinerary.js"></script>
+  <script src="./modals.js"></script>
+  <script src="./profile-modals.js"></script>
+  <script src="./custom-footprint.js"></script>
+  <script src="./ui-art.js"></script>
+  <script src="./map-bg.js"></script>
+  <script src="./awaken-fx.js"></script>
+  <script src="./chroma-fx.js"></script>
+  <script src="./card-view.js"></script>
+  <script src="./cast-ceremony.js"></script>
+  <script src="./app.js"></script>
+  <script>
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>

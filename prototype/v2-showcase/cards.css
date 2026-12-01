@@ -1,0 +1,431 @@
+:root {
+  --bg: #08080c;
+  --panel: #12121a;
+  --panel-border: rgba(255, 240, 210, 0.12);
+  --ink: #f3ead8;
+  --muted: #9c9484;
+  --gold: #e7c475;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  background: radial-gradient(circle at 50% 0%, #171625 0%, #09090e 58%, #050508 100%);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+  min-height: 100vh;
+  padding: 26px 20px 60px;
+}
+.serif { font-family: "Songti SC", "Noto Serif SC", "STSong", Georgia, serif; }
+
+/* 顶部控制台 */
+.topbar {
+  max-width: 1320px; margin: 0 auto 24px;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px;
+  padding: 16px 20px; border-radius: 14px;
+  background: rgba(18, 18, 26, 0.86);
+  border: 1px solid var(--panel-border);
+  backdrop-filter: blur(12px);
+}
+.brand h1 { font-size: 20px; letter-spacing: 0.12em; color: #f8e8c3; }
+.brand p { font-size: 12px; color: var(--muted); margin-top: 4px; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.btn {
+  border: 1px solid rgba(255, 240, 210, 0.18);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--ink); font-size: 12px; padding: 7px 13px; border-radius: 999px;
+  cursor: pointer; transition: all 0.2s ease;
+}
+.btn:hover { border-color: var(--gold); color: #fff; }
+.btn.active {
+  background: linear-gradient(135deg, rgba(236, 200, 118, 0.26), rgba(168, 122, 46, 0.22));
+  border-color: var(--gold); color: #fce7b2; font-weight: 600;
+  box-shadow: 0 0 18px rgba(231, 196, 117, 0.22);
+}
+
+/* 四卡舞台网格 */
+.stage {
+  max-width: 1320px; margin: 0 auto;
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(294px, 1fr));
+  gap: 32px 22px; justify-items: center;
+}
+.slot {
+  width: 290px; display: flex; flex-direction: column; align-items: center; gap: 12px;
+  padding-top: 22px;
+}
+
+/* 3D 卡片容器（炉石异画 2:3.14 比例，加宽 6px 容纳 11px 厚重雕塑雕花框） */
+.scene { width: 286px; height: 448px; perspective: 1200px; position: relative; }
+.card-3d {
+  width: 100%; height: 100%; position: relative;
+  transform-style: preserve-3d;
+  transition: transform 0.65s cubic-bezier(.22, .82, .26, 1);
+  cursor: pointer; user-select: none;
+}
+.card-3d.flipped { transform: rotateY(180deg) !important; }
+.face {
+  position: absolute; inset: 0; border-radius: 16px;
+  backface-visibility: hidden; overflow: visible;
+}
+.face-back { transform: rotateY(180deg); overflow: hidden; }
+
+/* ==========================================================================
+   四阶厚重立体材质系统（拉开：哑光玄武岩 / 铜绿古青铜 / 镜面冷铂银 / 皇家鎏金）
+   ========================================================================== */
+
+/* 1. 岩石 PETRA：粗凿深炭玄武岩（哑光无金属高光，厚重粗糙） */
+.tier-stone {
+  --m1: #6b6760; --m2: #413e3a; --m3: #1c1b19;
+  --cast-ink: #e4ded2;
+  --glow: rgba(110, 106, 98, 0.16);
+  --filter-id: url(#relief-stone);
+  --tag-tx: #ded9cf;
+  --filigree: rgba(155, 150, 140, 0.45);
+}
+
+/* 2. 青铜 AES：古航海/商周青铜（深褐暗铜 + 氧化铜绿 Verdigris 包浆，彻底去黄铜感） */
+.tier-bronze {
+  --m1: #7ec2ae; --m2: #46786b; --m3: #222923;
+  --cast-ink: #c4f2e3;
+  --glow: rgba(82, 166, 142, 0.40);
+  --filter-id: url(#relief-bronze);
+  --tag-tx: #b9e5d6;
+  --filigree: rgba(126, 194, 174, 0.72);
+}
+
+/* 3. 白银 ARGENTUM：镜面冷铂银（高反差刀锋液态银 + 冰蓝月华暗槽） */
+.tier-silver {
+  --m1: #ffffff; --m2: #a8c7e8; --m3: #25364d;
+  --cast-ink: #eef7ff;
+  --glow: rgba(152, 208, 255, 0.50);
+  --filter-id: url(#relief-silver);
+  --tag-tx: #e8f5ff;
+  --filigree: rgba(226, 242, 255, 0.88);
+}
+
+/* 4. 黄金 AURUM：保留原版经典皇家鎏金质感 */
+.tier-gold {
+  --m1: #fce6a4; --m2: #c99233; --m3: #5d3c0d;
+  --cast-ink: #fce8a8;
+  --glow: rgba(242, 196, 94, 0.46);
+  --filter-id: url(#relief-gold);
+  --tag-tx: #fce3a2;
+  --filigree: rgba(252, 224, 148, 0.85);
+}
+
+/* 基础极窄神性卡托底座（配合内方外雕透明高精灵浮雕边框，零露图、零遮字） */
+.bezel {
+  position: absolute; inset: 0; border-radius: 12px; padding: 6px;
+  background: linear-gradient(145deg, #1b1d26 0%, #0d0f16 55%, #161822 100%);
+  box-shadow:
+    0 24px 52px rgba(0, 0, 0, 0.86),
+    0 0 34px var(--glow),
+    inset 0 1px 1px rgba(255, 255, 255, 0.22);
+  transition: box-shadow 0.45s ease;
+}
+.tier-stone .bezel {
+  padding: 6px;
+  background: linear-gradient(145deg, #32302c 0%, #171614 60%, #262421 100%);
+  box-shadow: 0 20px 42px rgba(0, 0, 0, 0.88), 0 0 14px rgba(100, 96, 88, 0.22);
+}
+.tier-bronze .bezel {
+  padding: 7px;
+  background: linear-gradient(145deg, #143632 0%, #0a1b19 55%, #12312d 100%);
+  box-shadow: 0 22px 48px rgba(0, 0, 0, 0.86), 0 0 34px rgba(70, 214, 186, 0.42);
+}
+.tier-silver .bezel {
+  padding: 6px;
+  background: linear-gradient(145deg, #212e42 0%, #0e1522 55%, #1d2a3d 100%);
+  box-shadow: 0 24px 52px rgba(0, 0, 0, 0.86), 0 0 40px rgba(168, 216, 255, 0.54);
+}
+.tier-gold .bezel {
+  padding: 6px;
+  background: linear-gradient(145deg, #3a2b14 0%, #171006 55%, #32240e 100%);
+  box-shadow: 0 26px 56px rgba(0, 0, 0, 0.88), 0 0 46px rgba(250, 214, 118, 0.56);
+}
+
+/* 实体透明 PNG 内方外雕高精灵浮雕卡框（内窗严格对齐画心零露图，外侧羽翼与宝石向外破框绽放） */
+.craft-frame-overlay {
+  position: absolute; left: -0.5%; top: -0.5%; width: 101%; height: 101%;
+  object-fit: fill; pointer-events: none; z-index: 12; user-select: none;
+  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.88)) drop-shadow(0 0 10px var(--glow));
+  transition: filter 0.45s ease, opacity 0.45s ease;
+}
+.craft-frame-overlay.frame-stone {
+  left: -0.5%; top: -0.5%; width: 101%; height: 101%;
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.92));
+}
+.craft-frame-overlay.frame-bronze {
+  left: -14.5%; top: -8.0%; width: 129%; height: 116%;
+  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.88)) drop-shadow(0 0 10px rgba(72, 224, 194, 0.48));
+}
+.craft-frame-overlay.frame-silver {
+  left: -7.8%; top: -5.0%; width: 115.6%; height: 110%;
+  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.88)) drop-shadow(0 0 11px rgba(186, 226, 255, 0.58));
+}
+.craft-frame-overlay.frame-gold {
+  left: -10.5%; top: -7.2%; width: 121%; height: 114.4%;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.90)) drop-shadow(0 0 13px rgba(255, 222, 132, 0.58));
+}
+.state-cast .craft-frame-overlay {
+  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.92)) saturate(0.55) brightness(0.84);
+}
+.face-back .bezel { padding: 10px; }
+
+/* 5★ 典藏全息微光边 */
+.star-5 .bezel::before {
+  content: ""; position: absolute; inset: -1.5px; border-radius: 15px; pointer-events: none; z-index: 2;
+  background: conic-gradient(
+    from var(--ang, 45deg),
+    transparent 0deg,
+    rgba(255, 240, 190, 0.72) 38deg,
+    rgba(130, 238, 255, 0.58) 92deg,
+    rgba(247, 166, 224, 0.58) 145deg,
+    transparent 210deg,
+    rgba(230, 246, 255, 0.72) 295deg,
+    transparent 360deg
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor; mask-composite: exclude; padding: 2px;
+  opacity: 0.62; transition: opacity 0.3s;
+}
+.state-cast.star-5 .bezel::before { opacity: 0; }
+
+/* 5★ 圣斗士神圣衣风雕塑星冠（严格阶梯尺寸：石 36% < 铜 46% < 银 56% < 金 66%） */
+.star-crown-wrap {
+  position: absolute; top: -40px; left: 50%; transform: translateX(-50%);
+  width: 148px; height: auto; z-index: 28; pointer-events: none;
+  filter: drop-shadow(0 5px 10px rgba(0, 0, 0, 0.90)) drop-shadow(0 0 14px var(--glow));
+  transition: filter 0.45s ease, opacity 0.45s ease;
+}
+.star-crown-wrap.crown-stone  { width: 104px; top: -26px; }
+.star-crown-wrap.crown-bronze { width: 132px; top: -40px; }
+.star-crown-wrap.crown-silver { width: 162px; top: -54px; }
+.star-crown-wrap.crown-gold   { width: 188px; top: -78px; }
+.craft-crown-img {
+  width: 100%; height: auto; display: block; user-select: none;
+  animation: crownBreath 4.2s ease-in-out infinite;
+}
+.state-cast .star-crown-wrap {
+  filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.88)) saturate(0.35) brightness(0.84);
+}
+@keyframes crownBreath {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.16); }
+}
+
+/* 4★ / 5★ 四角金属镂空雕花角饰（5★ 带品阶宝石镶嵌，不遮挡画心） */
+.corner-filigree {
+  position: absolute; width: 32px; height: 32px; z-index: 17; pointer-events: none;
+  color: var(--filigree);
+  filter: drop-shadow(0 1.5px 3px rgba(0, 0, 0, 0.92));
+  transition: opacity 0.4s ease;
+}
+.corner-filigree.is-5 { width: 40px; height: 40px; }
+.corner-filigree.is-4 { width: 30px; height: 30px; opacity: 0.86; }
+.corner-filigree.tl { top: 3px; left: 3px; }
+.corner-filigree.tr { top: 3px; right: 3px; transform: scaleX(-1); }
+.corner-filigree.bl { bottom: 3px; left: 3px; transform: scaleY(-1); }
+.corner-filigree.br { bottom: 3px; right: 3px; transform: scale(-1, -1); }
+.state-cast .corner-filigree { opacity: 0.65; }
+
+/* 满画幅内窗（带深凹镶嵌影槽，托出 11px 厚框立体落差） */
+.viewport {
+  position: relative; z-index: 5; width: 100%; height: 100%; border-radius: 10px; overflow: hidden;
+  background: #0d0c12;
+  box-shadow:
+    0 0 0 1.5px rgba(0, 0, 0, 0.88),
+    0 0 0 2.5px rgba(255, 244, 214, 0.22),
+    inset 0 2px 10px rgba(0, 0, 0, 0.76);
+}
+.art-layer { position: absolute; inset: 0; }
+.art-img { width: 100%; height: 100%; object-fit: cover; display: block; transition: filter 0.6s ease, transform 0.6s ease; }
+
+/* 铸模单色浮雕层 vs 觉醒全彩层（由 bleed.js SVG 矿脉遮罩驱动沿纹路有机渗染） */
+.art-cast { filter: var(--filter-id); }
+.state-cast.tier-bronze .art-cast { filter: var(--filter-id) contrast(1.16) brightness(0.90); }
+.state-cast.tier-silver .art-cast { filter: var(--filter-id) contrast(1.18) brightness(0.88); }
+.art-bleed-svg { width: 100%; height: 100%; display: block; }
+.art-bleed-svg image { transition: filter 0.6s ease; }
+
+/* 白银专属：静默慢速镜面流光扫过（铸模态收敛亮度避免冲白纹理） */
+.silver-glint {
+  position: absolute; inset: -40%; pointer-events: none; z-index: 13; opacity: 0;
+  background: linear-gradient(
+    112deg,
+    transparent 38%,
+    rgba(220, 240, 255, 0.08) 46%,
+    rgba(255, 255, 255, 0.28) 50%,
+    rgba(210, 236, 255, 0.08) 54%,
+    transparent 62%
+  );
+  transform: translateX(-65%) rotate(8deg);
+}
+.tier-silver .silver-glint {
+  opacity: 1;
+  animation: silverSweep 5.6s ease-in-out infinite;
+}
+.state-cast.tier-silver .silver-glint {
+  opacity: 0.36;
+}
+.tier-silver.state-cast .silver-glint { opacity: 0.26; }
+@keyframes silverSweep {
+  0%, 100% { transform: translateX(-65%) rotate(8deg); }
+  45%, 55% { transform: translateX(65%) rotate(8deg); }
+}
+
+/* 炫彩环境氛围染光层（严格仅在 .state-chroma 下显现与播放动画，防止泄漏到预览/未点亮铸模态） */
+.chroma-atmo {
+  position: absolute; inset: 0; pointer-events: none; z-index: 10;
+  opacity: 0; visibility: hidden; transition: opacity 0.75s ease, visibility 0.75s ease;
+}
+.state-chroma .chroma-atmo { opacity: 1; visibility: visible; }
+.chroma-atmo.atmo-firefly {
+  background:
+    radial-gradient(ellipse at 50% 78%, rgba(128, 245, 96, 0.28) 0%, rgba(44, 130, 68, 0.14) 44%, transparent 74%),
+    linear-gradient(to bottom, rgba(4, 18, 14, 0.42) 0%, rgba(6, 26, 18, 0.16) 55%, rgba(16, 46, 22, 0.34) 100%);
+  mix-blend-mode: screen;
+}
+.chroma-atmo.atmo-aurora {
+  background:
+    radial-gradient(ellipse at 52% 16%, rgba(64, 255, 206, 0.36) 0%, rgba(146, 94, 255, 0.22) 38%, transparent 72%),
+    radial-gradient(ellipse at 50% 72%, rgba(56, 238, 202, 0.18) 0%, transparent 55%);
+  mix-blend-mode: screen;
+}
+.state-chroma .chroma-atmo.atmo-aurora {
+  animation: auroraBreath 5.2s ease-in-out infinite alternate;
+}
+.chroma-atmo.atmo-sakura {
+  background: radial-gradient(ellipse at 50% 35%, rgba(255, 178, 212, 0.16) 0%, transparent 70%);
+  mix-blend-mode: screen;
+}
+@keyframes auroraBreath {
+  0%   { opacity: 0.78; filter: hue-rotate(-6deg); }
+  100% { opacity: 1;    filter: hue-rotate(10deg); }
+}
+
+/* 觉醒瞬间扩散光环 */
+.awaken-ring {
+  position: absolute; left: 50%; top: 45%; width: 20px; height: 20px;
+  border-radius: 50%; pointer-events: none; z-index: 18; opacity: 0;
+  transform: translate(-50%, -50%) scale(0.2);
+  border: 3px solid #fff3c4;
+  box-shadow: 0 0 36px 12px rgba(248, 214, 128, 0.75);
+}
+.awaken-ring.pulse { animation: ringBoom 0.95s cubic-bezier(.12,.8,.22,1) forwards; }
+@keyframes ringBoom {
+  0%   { opacity: 0.95; transform: translate(-50%, -50%) scale(0.4); }
+  70%  { opacity: 0.65; }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(26); }
+}
+
+/* 倾斜金属反光层 + 季节炫彩粒子画布 */
+.sheen {
+  position: absolute; inset: 0; pointer-events: none; z-index: 14; opacity: 0;
+  background: radial-gradient(circle at var(--mx, 50%) var(--my, 30%), rgba(255, 246, 214, 0.30), transparent 56%);
+  transition: opacity 0.25s;
+}
+.tier-stone .sheen {
+  background: radial-gradient(circle at var(--mx, 50%) var(--my, 30%), rgba(220, 216, 206, 0.12), transparent 48%);
+}
+.tier-silver .sheen {
+  background: radial-gradient(circle at var(--mx, 50%) var(--my, 30%), rgba(236, 248, 255, 0.44), transparent 54%);
+}
+.tier-bronze .sheen {
+  background: radial-gradient(circle at var(--mx, 50%) var(--my, 30%), rgba(162, 242, 216, 0.30), transparent 54%);
+}
+.card-3d:hover .sheen { opacity: 1; }
+.fx-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 12; opacity: 0; transition: opacity 0.45s ease; }
+.state-chroma .fx-canvas { opacity: 1; }
+
+/* 顶部极简双微章（内收避让四阶直边内轨，石阶额外留出厚石内距） */
+.top-hud {
+  position: absolute; top: 18px; left: 16px; right: 16px; z-index: 16;
+  display: flex; justify-content: space-between; align-items: center; pointer-events: none;
+}
+.tier-stone .top-hud { top: 26px; left: 26px; right: 26px; }
+.tier-stone .bottom-veil { padding: 58px 26px 28px; }
+.tier-stone .hd-fixed-top { padding: 26px 26px 8px; }
+.tier-stone .hd-scroll-body { padding: 18px 26px 28px; }
+.medallion {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 4px 8px; border-radius: 999px; font-size: 10px; letter-spacing: 0.08em;
+  background: rgba(12, 11, 18, 0.72); border: 1px solid rgba(255, 240, 210, 0.26);
+  color: var(--tag-tx); backdrop-filter: blur(6px);
+}
+.rune-slot {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 4px 8px; border-radius: 999px; font-size: 10px;
+  background: rgba(12, 11, 18, 0.74); border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #9e9688; transition: all 0.4s ease;
+}
+.state-chroma .rune-slot.has-rune {
+  color: var(--rune-accent, #fce3a2);
+  border-color: var(--rune-accent, #fce3a2);
+  box-shadow: 0 0 16px var(--rune-glow, rgba(245, 206, 118, 0.65));
+  background: rgba(12, 16, 22, 0.88);
+}
+
+/* 底部压暗与极简异画标题铭牌（内收避让底拱星芒，确保明亮新图与石阶铸模均高对比清晰） */
+.bottom-veil {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 15;
+  padding: 58px 18px 22px;
+  background: linear-gradient(to top, rgba(6, 6, 10, 0.96) 0%, rgba(6, 6, 10, 0.84) 54%, rgba(6, 6, 10, 0.36) 80%, transparent 100%);
+  text-align: center;
+}
+.title-main { font-size: 20px; font-weight: 700; letter-spacing: 0.14em; color: #fff8eb; text-shadow: 0 2px 10px rgba(0,0,0,.95), 0 0 2px rgba(0,0,0,.9); }
+.title-sub { font-size: 11px; letter-spacing: 0.12em; color: #e2d7c0; margin-top: 2px; text-shadow: 0 1px 6px rgba(0,0,0,.95); }
+.stars-row { margin-top: 5px; font-size: 10px; letter-spacing: 0.28em; color: #f6d784; text-shadow: 0 1px 6px rgba(0,0,0,.9); }
+.tier-silver .stars-row { color: #dceeff; text-shadow: 0 0 8px rgba(155, 214, 255, 0.65); }
+.tier-bronze .stars-row { color: #a7e4cf; text-shadow: 0 0 8px rgba(86, 184, 152, 0.55); }
+.state-cast .stars-row, .state-cast .title-main, .state-cast .title-sub { color: var(--cast-ink); }
+.state-cast .title-sub { opacity: 0.88; }
+
+/* 觉醒铭刻判词（仅在觉醒/炫彩态浮现） */
+.inscription {
+  margin-top: 8px; padding-top: 8px;
+  border-top: 1px solid rgba(235, 202, 128, 0.34);
+  font-size: 11px; line-height: 1.55; color: #f3ead6; font-style: italic;
+  text-shadow: 0 1px 6px rgba(0,0,0,.95);
+  max-height: 0; opacity: 0; overflow: hidden; transform: translateY(8px);
+  transition: max-height 0.7s ease, opacity 0.7s ease 0.25s, transform 0.7s ease 0.25s;
+}
+.state-awakened .inscription, .state-chroma .inscription {
+  max-height: 110px; opacity: 1; transform: translateY(0);
+}
+.state-tag-pill {
+  display: inline-block; margin-top: 6px; padding: 2px 8px; border-radius: 4px;
+  font-size: 9.5px; letter-spacing: 0.12em;
+  background: rgba(255,255,255,.06); color: var(--tag-tx); border: 1px solid rgba(255,255,255,.14);
+}
+
+/* 卡背：评估明细 + 微仪式 */
+.back-inner {
+  width: 100%; height: 100%; border-radius: 11px; padding: 15px;
+  background: radial-gradient(circle at 50% 0%, #1c1a28, #0c0b12 75%);
+  display: flex; flex-direction: column; justify-content: space-between;
+  font-size: 11.5px; color: #e5dbc7;
+}
+.back-head { display: flex; justify-content: space-between; align-items: center; padding-bottom: 8px; border-bottom: 1px solid rgba(255,240,210,.14); }
+.kv-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 10px; }
+.kv { background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.08); border-radius: 7px; padding: 6px 8px; }
+.kv span { display: block; font-size: 9.5px; color: var(--muted); }
+.kv strong { font-size: 11.5px; color: #f6ebd4; }
+.ritual-box { margin-top: 10px; padding: 9px 10px; border-radius: 8px; background: rgba(231,196,117,.08); border: 1px solid rgba(231,196,117,.26); }
+.ritual-box h4 { font-size: 10px; letter-spacing: 0.12em; color: var(--gold); margin-bottom: 4px; }
+.ritual-box p { font-size: 11px; line-height: 1.5; color: #e8dfcb; }
+.tags-wrap { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+.soft-tag { font-size: 9.5px; padding: 2px 6px; border-radius: 4px; background: rgba(255,255,255,.06); color: #bfb5a0; }
+
+/* 卡外下方决策条 */
+.ext-bar {
+  width: 280px; padding: 8px 10px; border-radius: 10px;
+  background: rgba(18, 18, 26, 0.86); border: 1px solid var(--panel-border);
+  font-size: 11px; color: #d8ceba;
+}
+.ext-metrics { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; padding-bottom: 7px; border-bottom: 1px solid rgba(255,255,255,.07); }
+.ext-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; justify-content: center; }
+.mini-btn {
+  font-size: 10.5px; padding: 4px 8px; border-radius: 6px; cursor: pointer;
+  border: 1px solid rgba(255,240,210,.16); background: rgba(255,255,255,.04); color: #dcd3c0;
+}
+.mini-btn:hover { border-color: var(--gold); color: #fff; }
+.mini-btn.on { background: rgba(231,196,117,.2); border-color: var(--gold); color: #fce5ad; font-weight: 600; }

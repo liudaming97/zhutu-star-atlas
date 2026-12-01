@@ -1,0 +1,87 @@
+/* 锁卡点亮前「启程筹备舱」按钮高亮与弹窗样式 */
+.plan-btn {
+  border-color: rgba(130, 224, 255, 0.34);
+  color: #cdeeff;
+}
+.plan-btn.highlight {
+  background: linear-gradient(135deg, rgba(84, 214, 255, 0.24), rgba(231, 196, 117, 0.24));
+  border-color: #8ee2ff;
+  color: #ffffff;
+  font-weight: 600;
+  box-shadow: 0 0 14px rgba(102, 212, 255, 0.35);
+}
+
+.planner-overlay {
+  position: fixed; inset: 0; z-index: 200;
+  background: rgba(5, 6, 10, 0.78);
+  backdrop-filter: blur(10px);
+  display: flex; align-items: center; justify-content: center;
+  padding: 18px;
+  animation: fadeIn 0.2s ease;
+}
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+.planner-modal {
+  width: 100%; max-width: 680px; max-height: 90vh; overflow-y: auto;
+  background: linear-gradient(160deg, #161724 0%, #0d0e16 100%);
+  border: 1px solid rgba(231, 196, 117, 0.32);
+  border-radius: 16px;
+  box-shadow: 0 28px 64px rgba(0, 0, 0, 0.85), 0 0 36px rgba(231, 196, 117, 0.12);
+  color: #efe5d2;
+  padding: 20px 22px 22px;
+}
+.pl-head {
+  display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;
+  padding-bottom: 12px; border-bottom: 1px solid rgba(255, 240, 210, 0.12);
+}
+.pl-head h2 { font-size: 18px; letter-spacing: 0.1em; color: #fce8bc; }
+.pl-head p { font-size: 12px; color: #a79f8e; margin-top: 3px; }
+.pl-close {
+  border: 1px solid rgba(255,255,255,.16); background: rgba(255,255,255,.05);
+  color: #ddd; width: 30px; height: 30px; border-radius: 50%; cursor: pointer; font-size: 15px;
+}
+.pl-close:hover { border-color: #e7c475; color: #fff; }
+
+.pl-controls {
+  display: flex; flex-wrap: wrap; gap: 12px; align-items: center;
+  margin-top: 14px; padding: 12px 14px; border-radius: 10px;
+  background: rgba(255, 255, 255, 0.035); border: 1px solid rgba(255, 240, 210, 0.1);
+}
+.pl-field { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: #aaa18f; }
+.pl-field input[type="date"] {
+  background: #0c0d14; color: #f6ebd4; border: 1px solid rgba(231, 196, 117, 0.35);
+  border-radius: 7px; padding: 6px 10px; font-size: 12.5px; color-scheme: dark;
+}
+.pl-stepper { display: inline-flex; align-items: center; gap: 8px; }
+.pl-stepper button {
+  width: 26px; height: 26px; border-radius: 6px; cursor: pointer;
+  border: 1px solid rgba(255,240,210,.22); background: rgba(255,255,255,.05); color: #f8e8c3;
+}
+.pl-stepper strong { min-width: 56px; text-align: center; font-size: 13px; color: #fff; }
+
+.pl-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+@media (max-width: 580px) { .pl-grid { grid-template-columns: 1fr; } }
+.pl-card {
+  padding: 12px 13px; border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 240, 210, 0.1);
+}
+.pl-card h3 { font-size: 11.5px; letter-spacing: 0.08em; color: #e7c475; margin-bottom: 6px; }
+.pl-card p, .pl-card li { font-size: 12px; line-height: 1.55; color: #dfd5c2; }
+
+.pl-badge {
+  display: inline-block; padding: 3px 9px; border-radius: 999px;
+  font-size: 11.5px; font-weight: 600; margin-bottom: 6px;
+}
+.pl-badge.ok { background: rgba(74, 222, 128, 0.16); color: #86efac; border: 1px solid rgba(74, 222, 128, 0.4); }
+.pl-badge.warn { background: rgba(251, 191, 36, 0.16); color: #fde68a; border: 1px solid rgba(251, 191, 36, 0.4); }
+.pl-badge.chroma { background: rgba(110, 235, 200, 0.16); color: #99f6e4; border: 1px solid rgba(110, 235, 200, 0.45); }
+
+.pl-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.pl-link {
+  font-size: 11px; padding: 4px 10px; border-radius: 6px; text-decoration: none;
+  color: #cfefff; background: rgba(84, 200, 255, 0.12); border: 1px solid rgba(84, 200, 255, 0.34);
+}
+.pl-link:hover { background: rgba(84, 200, 255, 0.24); color: #fff; }
+.pl-itinerary { list-style: none; display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.pl-itinerary li { padding-left: 10px; border-left: 2px solid rgba(231, 196, 117, 0.45); }
+.pl-itinerary li strong { color: #fce8bc; margin-right: 6px; }

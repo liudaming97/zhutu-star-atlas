@@ -1,0 +1,340 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>001 · 敦煌标杆样卡</title>
+<script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+<style> :root{--foreground:#EFE7D6;--muted-foreground:#9E9584;--card:#17151d;--card-border:rgba(255,255,255,.12);} body{background:#0b0a0f!important;padding:24px!important;display:flex;justify-content:center;min-height:100vh;align-items:center;} 
+  .serif { font-family: "Songti SC", "Noto Serif SC", "STSong", Georgia, serif; }
+  .scene { perspective: 1100px; }
+  .card-wrap {
+    width: 266px; height: 416px; position: relative;
+    transform-style: preserve-3d;
+    transition: transform 0.65s cubic-bezier(.22,.8,.28,1);
+    cursor: pointer; user-select: none;
+  }
+  .card-wrap.flipped { transform: rotateY(180deg); }
+  .face {
+    position: absolute; inset: 0; border-radius: 14px;
+    backface-visibility: hidden; overflow: hidden;
+    background: #121016;
+    box-shadow: 0 14px 34px rgba(0,0,0,.55), inset 0 0 0 1px rgba(255,255,255,.08);
+  }
+  .face-back { transform: rotateY(180deg); }
+  /* 四阶边框材质 */
+  .tier-gold {
+    --b1: #f5dc93; --b2: #c9963b; --b3: #6e4b16;
+    --glow: rgba(232,188,92,.36); --badge-bg: rgba(212,162,89,.18); --badge-tx: #f3d78c;
+  }
+  .tier-silver {
+    --b1: #e9eff5; --b2: #9ba8b8; --b3: #495462;
+    --glow: rgba(188,204,224,.30); --badge-bg: rgba(176,192,212,.16); --badge-tx: #dce6f2;
+  }
+  .tier-bronze {
+    --b1: #e4a97d; --b2: #a86238; --b3: #4f2915;
+    --glow: rgba(196,118,68,.30); --badge-bg: rgba(186,108,62,.18); --badge-tx: #ebb790;
+  }
+  .tier-stone {
+    --b1: #a9a7a2; --b2: #6c6a66; --b3: #363532;
+    --glow: rgba(150,148,140,.20); --badge-bg: rgba(145,142,135,.16); --badge-tx: #cbc8c0;
+  }
+  .metal-frame {
+    position: absolute; inset: 0; border-radius: 14px; padding: 3px;
+    background: linear-gradient(135deg, var(--b1), var(--b2) 38%, var(--b3) 65%, var(--b1));
+    box-shadow: 0 0 24px var(--glow);
+  }
+  .metal-inner {
+    width: 100%; height: 100%; border-radius: 11px;
+    background: radial-gradient(circle at 50% 18%, #1d1a26 0%, #100e15 72%, #0a090d 100%);
+    border: 1px solid rgba(255,235,190,.16);
+    position: relative; overflow: hidden; display: flex; flex-direction: column;
+  }
+  .sheen {
+    position: absolute; inset: 0; pointer-events: none; z-index: 20; opacity: 0;
+    background: radial-gradient(circle at var(--mx,50%) var(--my,30%), rgba(255,244,210,.26), transparent 56%);
+    transition: opacity .25s ease;
+  }
+  .card-wrap:hover .sheen { opacity: 1; }
+  /* 折卡撕裂动效 */
+  .torn-layer { position: absolute; inset: 0; pointer-events: none; z-index: 30; display: none; }
+  .card-wrap.torn .face { opacity: 0; transition: opacity .15s; }
+  .card-wrap.torn .torn-layer { display: block; }
+  .half {
+    position: absolute; inset: 0; border-radius: 14px; overflow: hidden;
+    transition: transform .75s cubic-bezier(.16,.84,.24,1), opacity .75s;
+  }
+  .half-left { clip-path: polygon(0 0, 52% 0, 47% 28%, 54% 55%, 46% 80%, 51% 100%, 0 100%); }
+  .half-right { clip-path: polygon(52% 0, 100% 0, 100% 100%, 51% 100%, 46% 80%, 54% 55%, 47% 28%); }
+  .card-wrap.torn-go .half-left { transform: translate(-18px, 8px) rotate(-7deg); }
+  .card-wrap.torn-go .half-right { transform: translate(18px, -6px) rotate(7deg); }
+  .wax-seal {
+    position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%) scale(1.6);
+    opacity: 0; z-index: 40; transition: all .45s cubic-bezier(.2,1.2,.4,1) .28s;
+  }
+  .card-wrap.torn-go .wax-seal { opacity: 1; transform: translate(-50%,-50%) scale(1) rotate(-10deg); }
+  .pill-btn {
+    border: 1px solid var(--card-border); background: var(--card);
+    color: var(--foreground); transition: all .15s;
+  }
+  .pill-btn:hover { border-color: #d4a259; }
+  .pill-btn.active { background: rgba(212,162,89,.16); border-color: #d4a259; color: #d4a259; font-weight: 600; }
+</style>
+</head>
+<body class="bg-transparent text-[var(--foreground)] antialiased p-0 m-0">
+<div class="py-2 flex flex-col sm:flex-row items-center sm:items-start gap-5">
+
+  <!-- 左侧：可交互 2:3 标杆样卡 -->
+  <div class="scene shrink-0">
+    <div id="card" class="card-wrap tier-gold" title="点击翻转查看卡背评估与契约">
+      <!-- 正面 -->
+      <div class="face face-front">
+        <div class="metal-frame">
+          <div class="metal-inner p-2.5 text-[#EFE7D6]">
+            <div class="sheen" id="sheen"></div>
+            <!-- 顶部眉栏 -->
+            <div class="flex items-center justify-between text-[10px] tracking-[0.12em] pb-1.5 border-b border-white/10">
+              <div class="flex items-center gap-1.5">
+                <span class="font-mono opacity-65">NO.001</span>
+                <span id="tierTag" class="px-1.5 py-0.5 rounded font-semibold" style="background:var(--badge-bg);color:var(--badge-tx)">AURUM · 黄金</span>
+              </div>
+              <div id="suitBadge" class="flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px]" style="border-color:rgba(107,163,190,.45);color:#8AC4DF;background:rgba(45,90,115,.22)">
+                <svg id="suitIcon" class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"></svg>
+                <span id="suitLabel">沉浸</span>
+              </div>
+            </div>
+
+            <!-- 拱形主插画窗 -->
+            <div class="relative mt-2 rounded-t-[80px] rounded-b-[6px] overflow-hidden border border-white/15 h-[186px] bg-[#0b1020]">
+              <img id="artImg" src="./assets/dunhuang_art.jpg" alt="敦煌·莫高窟与鸣沙山" class="w-full h-full object-cover object-center" />
+              <!-- 内置兜底 SVG 铜版插画（当本地图片不可加载时自动接管） -->
+              <svg id="artFallback" class="hidden w-full h-full" viewBox="0 0 240 190" preserveAspectRatio="xMidYMid slice">
+                <defs>
+                  <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#0b1d45"/><stop offset="65%" stop-color="#1d3d6e"/><stop offset="100%" stop-color="#3b2c25"/></linearGradient>
+                  <linearGradient id="dune" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#d49b4b"/><stop offset="100%" stop-color="#5c3919"/></linearGradient>
+                </defs>
+                <rect width="240" height="190" fill="url(#sky)"/>
+                <circle cx="120" cy="88" r="72" fill="none" stroke="#e4bc6a" stroke-opacity=".35" stroke-dasharray="2 3"/>
+                <circle cx="120" cy="88" r="52" fill="none" stroke="#e4bc6a" stroke-opacity=".22"/>
+                <path d="M0 132 Q65 110 128 128 T240 120 L240 190 L0 190 Z" fill="url(#dune)"/>
+                <path d="M126 52 L162 52 L168 126 L120 126 Z" fill="#6b4123" stroke="#e4bc6a" stroke-opacity=".4"/>
+                <path d="M114 68 L174 68 L166 56 L122 56 Z M116 86 L172 86 L165 76 L123 76 Z M118 104 L170 104 L164 94 L124 94 Z" fill="#3a2010" stroke="#e4bc6a" stroke-width=".8"/>
+                <ellipse cx="104" cy="154" rx="44" ry="12" fill="#29d9c8" fill-opacity=".68"/>
+                <path d="M58 152 Q100 138 148 156 Q104 168 58 152 Z" fill="#82fff0" fill-opacity=".35"/>
+              </svg>
+              <div class="absolute inset-0 bg-gradient-to-t from-[#100e15] via-transparent to-black/20 pointer-events-none"></div>
+              <!-- 稀缺跃迁微章 -->
+              <div id="elevBadge" class="absolute top-2 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full text-[9px] tracking-[0.1em] border border-[#f5dc93]/60 bg-black/65 text-[#f5dc93] backdrop-blur-sm">
+                ✦ 5★ 稀缺跃迁 ✦
+              </div>
+              <!-- 五星标 -->
+              <div class="absolute bottom-1.5 inset-x-0 flex justify-center gap-1 text-[#f3d27a] text-[10px] drop-shadow">
+                <span>✦</span><span>✦</span><span>✦</span><span>✦</span><span>✦</span>
+              </div>
+            </div>
+
+            <!-- 标题与短签 -->
+            <div class="text-center mt-2">
+              <div class="serif text-[16px] font-bold tracking-[0.06em] text-[#FBF3E0] leading-tight">敦煌 · 莫高窟与鸣沙山</div>
+              <div class="text-[10.5px] tracking-[0.14em] text-[#C8B898] mt-0.5">丝路尽头的青金石神殿</div>
+            </div>
+
+            <!-- 判词 -->
+            <div class="mt-2 px-1.5 py-1.5 rounded bg-white/[0.03] border-y border-white/10 flex-1 flex items-center">
+              <p class="serif italic text-[11px] leading-[1.52] text-[#DDD2BC] text-center">
+                “风沙吞没了商队、王朝与驿道，只在断崖壁间留下一盏千年不熄的青金石灯火。你若推辞无暇，它便再等一个世纪。”
+              </p>
+            </div>
+
+            <!-- 底部三项硬指标 -->
+            <div class="grid grid-cols-3 gap-1 mt-2 pt-1.5 text-center text-[10px]">
+              <div class="rounded bg-white/[0.04] py-1 border border-white/[0.07]">
+                <div class="text-[#9E9584] text-[9px]">上海出发</div>
+                <div class="font-mono font-semibold text-[#F4EAD4]">~6.0h</div>
+              </div>
+              <div class="rounded bg-white/[0.04] py-1 border border-white/[0.07]">
+                <div class="text-[#9E9584] text-[9px]">参考预算</div>
+                <div class="font-mono font-semibold text-[#F4EAD4]">¥6,500</div>
+              </div>
+              <div class="rounded bg-white/[0.04] py-1 border border-white/[0.07]">
+                <div class="text-[#9E9584] text-[9px]">折卡期限</div>
+                <div id="daysVal" class="font-mono font-semibold text-[#f3d78c]">365 天</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 背面：评分引擎拆解与折卡契约 -->
+      <div class="face face-back">
+        <div class="metal-frame">
+          <div class="metal-inner p-3.5 text-[#EFE7D6] justify-between">
+            <div>
+              <div class="flex items-center justify-between border-b border-white/15 pb-2">
+                <span class="serif text-xs tracking-[0.18em] text-[#E6C77E]">航志评估与契约</span>
+                <span class="font-mono text-[10px] opacity-60">CN-NW-001</span>
+              </div>
+              <!-- 双层评分明细 -->
+              <div class="mt-2.5 space-y-2 text-[11px]">
+                <div>
+                  <div class="flex justify-between text-[#C8BFA9]"><span>单程耗时分（6.0h）</span><span class="font-mono text-[#F4EAD4]">36 / 50</span></div>
+                  <div class="h-1.5 rounded-full bg-white/10 mt-1 overflow-hidden"><div class="h-full bg-[#6BA3BE]" style="width:72%"></div></div>
+                </div>
+                <div>
+                  <div class="flex justify-between text-[#C8BFA9]"><span>人均预算分（¥6,500）</span><span class="font-mono text-[#F4EAD4]">36 / 50</span></div>
+                  <div class="h-1.5 rounded-full bg-white/10 mt-1 overflow-hidden"><div class="h-full bg-[#D4A259]" style="width:72%"></div></div>
+                </div>
+                <div class="p-2 rounded bg-white/[0.04] border border-white/10 text-[10.5px] leading-relaxed">
+                  <div class="flex justify-between"><span class="text-[#AFA590]">基础门槛总分</span><span class="font-mono text-[#dce6f2]">72 → 白银</span></div>
+                  <div class="flex justify-between mt-1"><span class="text-[#AFA590]">同类资源等级</span><span class="text-[#f3d27a]">5★ 天花板</span></div>
+                  <div class="flex justify-between mt-1 pt-1 border-t border-white/10 font-semibold"><span class="text-[#f3d78c]">最终定级</span><span class="text-[#f3d78c]">破格升阶 · 黄金</span></div>
+                </div>
+              </div>
+              <!-- 元数据 -->
+              <div class="grid grid-cols-2 gap-1.5 mt-2.5 text-[10px]">
+                <div class="p-1.5 rounded bg-white/[0.03] border border-white/[0.08]"><span class="text-[#9E9584] block">所属大区</span>中国西北</div>
+                <div class="p-1.5 rounded bg-white/[0.03] border border-white/[0.08]"><span class="text-[#9E9584] block">最佳航季</span>5月 · 9–10月</div>
+              </div>
+              <!-- 折卡微仪式 -->
+              <div class="mt-2.5 p-2 rounded border border-[#d4a259]/30 bg-[#d4a259]/[0.07]">
+                <div class="text-[10px] tracking-[0.12em] text-[#e6c77e] mb-1">折卡契约条件</div>
+                <p class="text-[10.5px] leading-[1.5] text-[#E6DEC9]">亲眼凝视至少一窟盛唐彩塑；在鸣沙山日落时听一次风过沙脊，留下一张不带滤镜的现场照片。</p>
+              </div>
+            </div>
+            <div class="text-center text-[10px] text-[#9E9584] pt-2 border-t border-white/10">点击任意位置翻回正面</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 撕卡动效层 -->
+      <div class="torn-layer" id="tornLayer">
+        <div class="half half-left" id="halfLeft"></div>
+        <div class="half half-right" id="halfRight"></div>
+        <div class="wax-seal">
+          <div class="w-20 h-20 rounded-full flex flex-col items-center justify-center border-2 border-[#f3c694]/70 shadow-2xl" style="background:radial-gradient(circle at 35% 30%, #b53037, #6d151b 72%)">
+            <span class="serif text-[#FBE8C2] text-sm font-bold tracking-[0.2em]">已折</span>
+            <span class="font-mono text-[8px] text-[#F3D19B]/80 tracking-[0.15em]">BROKEN</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 右侧：实时材质/牌色预览与交互控制 -->
+  <div class="flex-1 min-w-[230px] max-w-[340px] space-y-3 text-xs">
+    <div class="pb-2 border-b border-[var(--card-border)]">
+      <div class="font-semibold text-sm">001 号标杆样卡 · 实时审阅台</div>
+      <div class="text-[var(--muted-foreground)] mt-0.5">点击左侧卡片可 3D 翻看卡背；下方可试切四阶边框与四牌色徽记。</div>
+    </div>
+
+    <div>
+      <div class="text-[var(--muted-foreground)] mb-1.5">品阶边框材质预览（敦煌实际定级：黄金·跃迁）</div>
+      <div class="grid grid-cols-4 gap-1.5" id="tierBtns">
+        <button data-tier="stone" class="pill-btn rounded px-2 py-1.5 text-center">岩石</button>
+        <button data-tier="bronze" class="pill-btn rounded px-2 py-1.5 text-center">青铜</button>
+        <button data-tier="silver" class="pill-btn rounded px-2 py-1.5 text-center">白银</button>
+        <button data-tier="gold" class="pill-btn active rounded px-2 py-1.5 text-center">黄金</button>
+      </div>
+    </div>
+
+    <div>
+      <div class="text-[var(--muted-foreground)] mb-1.5">四大牌色徽记预览（敦煌实际牌色：沉浸）</div>
+      <div class="grid grid-cols-4 gap-1.5" id="suitBtns">
+        <button data-suit="extravagance" class="pill-btn rounded px-2 py-1.5 text-center">奢靡</button>
+        <button data-suit="immersion" class="pill-btn active rounded px-2 py-1.5 text-center">沉浸</button>
+        <button data-suit="conquest" class="pill-btn rounded px-2 py-1.5 text-center">征服</button>
+        <button data-suit="transgression" class="pill-btn rounded px-2 py-1.5 text-center">破界</button>
+      </div>
+    </div>
+
+    <div class="pt-1 flex flex-wrap gap-2">
+      <button id="btnFlip" class="pill-btn rounded px-3 py-1.5">翻转正/背面</button>
+      <button id="btnTear" class="rounded px-3 py-1.5 font-medium text-[#1b1409]" style="background:linear-gradient(135deg,#f1d489,#c99438)">试演折卡动效</button>
+      <button id="btnReset" class="pill-btn rounded px-2.5 py-1.5 hidden">复原卡片</button>
+    </div>
+
+    <div class="pt-2 border-t border-[var(--card-border)] space-y-1 text-[11.5px] text-[var(--muted-foreground)]">
+      <div><span class="text-[var(--foreground)] font-medium">尺寸比例：</span>2 : 3.1 塔罗/手札纵构图（手机单手满屏可读）</div>
+      <div><span class="text-[var(--foreground)] font-medium">分级演示：</span>6h(36) + ¥6.5k(36) = 72(白银) → 5★跃迁黄金</div>
+      <div><span class="text-[var(--foreground)] font-medium">视觉减法：</span>正面仅留地名、判词与 3 项核心决策指标，计算明细收进卡背</div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+const TIERS = {
+  stone:  { cls:'tier-stone',  tag:'PETRA · 岩石',    days:'14 天',  elev:false },
+  bronze: { cls:'tier-bronze', tag:'AES · 青铜',      days:'30 天',  elev:false },
+  silver: { cls:'tier-silver', tag:'ARGENTUM · 白银', days:'90 天',  elev:false },
+  gold:   { cls:'tier-gold',   tag:'AURUM · 黄金',    days:'365 天', elev:true  }
+};
+const SUITS = {
+  extravagance:  { name:'奢靡', color:'#E8BA6B', bg:'rgba(158,52,59,.28)',  bd:'rgba(212,162,89,.55)', path:'<path d="M5 17h14M6 17l-2-9 5 4 3-6 3 6 5-4-2 9z"/>' },
+  immersion:     { name:'沉浸', color:'#8AC4DF', bg:'rgba(45,90,115,.26)',  bd:'rgba(107,163,190,.50)', path:'<path d="M7 3h10M7 21h10M8 3c0 5 4 6 4 9s-4 4-4 9M16 3c0 5-4 6-4 9s4 4 4 9"/>' },
+  conquest:      { name:'征服', color:'#98C4A4', bg:'rgba(53,94,75,.28)',   bd:'rgba(127,168,138,.52)', path:'<circle cx="12" cy="12" r="8"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4M9.5 14.5l5-5"/>' },
+  transgression: { name:'破界', color:'#C6A8E8', bg:'rgba(89,58,122,.28)',  bd:'rgba(165,132,200,.52)', path:'<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3M19 4l2 2"/>' }
+};
+
+const card = document.getElementById('card');
+const sheen = document.getElementById('sheen');
+const artImg = document.getElementById('artImg');
+const artFallback = document.getElementById('artFallback');
+artImg.addEventListener('error', () => { artImg.classList.add('hidden'); artFallback.classList.remove('hidden'); });
+
+function setSuit(k) {
+  const s = SUITS[k];
+  const badge = document.getElementById('suitBadge');
+  badge.style.color = s.color; badge.style.background = s.bg; badge.style.borderColor = s.bd;
+  document.getElementById('suitIcon').innerHTML = s.path;
+  document.getElementById('suitLabel').textContent = s.name;
+  document.querySelectorAll('#suitBtns button').forEach(b => b.classList.toggle('active', b.dataset.suit === k));
+}
+function setTier(k) {
+  const t = TIERS[k];
+  card.classList.remove('tier-stone','tier-bronze','tier-silver','tier-gold');
+  card.classList.add(t.cls);
+  document.getElementById('tierTag').textContent = t.tag;
+  document.getElementById('daysVal').textContent = t.days;
+  document.getElementById('elevBadge').style.display = t.elev ? 'block' : 'none';
+  document.querySelectorAll('#tierBtns button').forEach(b => b.classList.toggle('active', b.dataset.tier === k));
+}
+
+card.addEventListener('mousemove', e => {
+  if (card.classList.contains('flipped') || card.classList.contains('torn')) return;
+  const r = card.getBoundingClientRect();
+  const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+  sheen.style.setProperty('--mx', (x*100).toFixed(1)+'%');
+  sheen.style.setProperty('--my', (y*100).toFixed(1)+'%');
+  card.style.transform = `rotateX(${((0.5-y)*10).toFixed(1)}deg) rotateY(${((x-0.5)*12).toFixed(1)}deg)`;
+});
+card.addEventListener('mouseleave', () => { if (!card.classList.contains('flipped')) card.style.transform = ''; });
+function toggleFlip() {
+  if (card.classList.contains('torn')) return;
+  card.style.transform = '';
+  card.classList.toggle('flipped');
+}
+card.addEventListener('click', toggleFlip);
+document.getElementById('btnFlip').addEventListener('click', toggleFlip);
+
+document.getElementById('btnTear').addEventListener('click', () => {
+  card.classList.remove('flipped'); card.style.transform = '';
+  const frontHTML = card.querySelector('.face-front').innerHTML;
+  document.getElementById('halfLeft').innerHTML = frontHTML;
+  document.getElementById('halfRight').innerHTML = frontHTML;
+  card.classList.add('torn');
+  requestAnimationFrame(() => requestAnimationFrame(() => card.classList.add('torn-go')));
+  document.getElementById('btnReset').classList.remove('hidden');
+});
+document.getElementById('btnReset').addEventListener('click', () => {
+  card.classList.remove('torn-go','torn');
+  document.getElementById('btnReset').classList.add('hidden');
+});
+
+document.querySelectorAll('#tierBtns button').forEach(b => b.addEventListener('click', () => setTier(b.dataset.tier)));
+document.querySelectorAll('#suitBtns button').forEach(b => b.addEventListener('click', () => setSuit(b.dataset.suit)));
+setSuit('immersion');
+</script>
+</body>
+</html>
+

@@ -1,0 +1,161 @@
+/* 《铸途星图》可玩原型专属布局样式（复用 v2-showcase 卡片与弹窗样式） */
+.app-nav {
+  max-width: 1320px; margin: 0 auto 22px;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px;
+  padding: 14px 20px; border-radius: 14px;
+  background: rgba(16, 17, 26, 0.88); border: 1px solid var(--panel-border);
+  backdrop-filter: blur(12px);
+}
+.nav-brand h1 { font-size: 19px; letter-spacing: 0.12em; color: #fce8bc; display: flex; align-items: center; gap: 8px; }
+.nav-brand .ver { font-size: 10.5px; font-weight: 500; padding: 2px 7px; border-radius: 999px; background: rgba(231,196,117,.16); color: #f6d784; border: 1px solid rgba(231,196,117,.35); }
+.nav-brand p { font-size: 11.5px; color: var(--muted); margin-top: 3px; }
+
+.nav-tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+.tab-btn {
+  border: 1px solid rgba(255,240,210,.18); background: rgba(255,255,255,.04);
+  color: #dfd5c2; font-size: 13px; padding: 8px 16px; border-radius: 999px;
+  cursor: pointer; transition: all 0.2s ease; display: inline-flex; align-items: center; gap: 6px;
+}
+.tab-btn:hover { border-color: var(--gold); color: #fff; }
+.tab-btn.active {
+  background: linear-gradient(135deg, rgba(236,200,118,.28), rgba(168,122,46,.22));
+  border-color: var(--gold); color: #fff1cc; font-weight: 600;
+  box-shadow: 0 0 18px rgba(231,196,117,.24);
+}
+.badge-num {
+  font-size: 10.5px; padding: 1px 6px; border-radius: 999px;
+  background: rgba(255,255,255,.12); color: #fce8bc;
+}
+
+.nav-tokens { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tok {
+  font-size: 11.5px; padding: 5px 10px; border-radius: 8px;
+  background: rgba(255,255,255,.04); border: 1px solid rgba(255,240,210,.14); color: #d8ceba;
+}
+.tok strong { color: #fce3a2; margin-left: 3px; }
+
+.app-main { max-width: 1320px; margin: 0 auto; }
+
+/* 控制台面板 */
+.panel {
+  padding: 16px 18px; border-radius: 14px; margin-bottom: 22px;
+  background: rgba(18, 19, 28, 0.86); border: 1px solid var(--panel-border);
+}
+.pool-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.pool-pill {
+  padding: 8px 14px; border-radius: 10px; cursor: pointer; font-size: 12.5px;
+  border: 1px solid rgba(255,240,210,.18); background: rgba(255,255,255,.035); color: #dcd2be;
+  transition: all 0.2s;
+}
+.pool-pill:hover { border-color: var(--gold); color: #fff; }
+.pool-pill.on { background: rgba(231,196,117,.22); border-color: var(--gold); color: #fff0c8; font-weight: 600; }
+.pool-pill.seasonal.on { background: rgba(95,235,205,.18); border-color: #6ee7cf; color: #ccfbf1; }
+
+.filter-row {
+  display: flex; flex-wrap: wrap; gap: 12px; align-items: center;
+  margin-top: 12px; padding-top: 12px; border-top: 1px solid rgba(255,255,255,.08);
+  font-size: 12px; color: #bbb2a0;
+}
+.filter-row select, .filter-row input[type="text"] {
+  background: #0d0e16; color: #f6ebd4; border: 1px solid rgba(255,240,210,.22);
+  border-radius: 7px; padding: 5px 9px; font-size: 12px;
+}
+.filter-row label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+
+.cta-draw {
+  margin-left: auto; padding: 9px 22px; border-radius: 999px; cursor: pointer;
+  border: 1px solid #f4d27d; font-size: 13px; font-weight: 700; letter-spacing: 0.08em;
+  background: linear-gradient(135deg, #e7c475, #b88228); color: #161108;
+  box-shadow: 0 6px 22px rgba(231,196,117,.32); transition: transform 0.15s;
+}
+.cta-draw:hover { transform: translateY(-1px); filter: brightness(1.08); }
+
+/* 海克斯三选一舞台 & 在途卡槽舞台 */
+.hex-stage {
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 28px 26px;
+  padding: 12px 0 24px;
+}
+.hex-banner {
+  text-align: center; margin-bottom: 14px;
+  font-size: 13px; color: #dfd4be; letter-spacing: 0.06em;
+}
+.empty-box {
+  text-align: center; padding: 54px 20px; border-radius: 14px;
+  background: rgba(255,255,255,.025); border: 1px dashed rgba(255,240,210,.18);
+  color: #a69d8b; font-size: 13px; line-height: 1.8;
+}
+
+/* 在途倒计时进度条 */
+.countdown-bar {
+  width: 286px; padding: 8px 11px; border-radius: 9px;
+  background: rgba(14,15,24,.9); border: 1px solid rgba(255,240,210,.14);
+  font-size: 11px; color: #dfd5c2;
+}
+.cd-track { height: 5px; border-radius: 99px; background: rgba(255,255,255,.1); margin-top: 5px; overflow: hidden; }
+.cd-fill { height: 100%; border-radius: 99px; background: linear-gradient(90deg, #6ee7b7, #f4d27d); }
+
+/* 250城图鉴紧凑网格与星线羁绊 */
+.stats-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px;
+  margin-bottom: 14px;
+}
+.stat-box {
+  padding: 11px 14px; border-radius: 10px;
+  background: rgba(255,255,255,.035); border: 1px solid rgba(255,240,210,.1);
+}
+.stat-box span { display: block; font-size: 11px; color: var(--muted); }
+.stat-box strong { font-size: 20px; color: #fce8bc; }
+
+.atlas-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(228px, 1fr));
+  gap: 14px; margin-top: 14px;
+}
+.atlas-tile {
+  border-radius: 12px; overflow: hidden;
+  background: rgba(18,19,28,.9); border: 1px solid rgba(255,240,210,.12);
+  display: flex; flex-direction: column; transition: transform 0.18s, border-color 0.18s;
+}
+.atlas-tile:hover { transform: translateY(-2px); border-color: rgba(231,196,117,.45); }
+.atlas-tile.is-lit { border-color: rgba(231,196,117,.5); box-shadow: 0 8px 24px rgba(0,0,0,.45); }
+.tile-thumb {
+  height: 122px; position: relative; overflow: hidden; background: #0b0c12;
+  cursor: pointer;
+}
+.tile-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 0.35s; }
+.atlas-tile:not(.is-lit) .tile-thumb img { filter: grayscale(0.88) brightness(0.55) contrast(1.1); }
+.atlas-tile:hover .tile-thumb img { transform: scale(1.04); }
+.tile-badge {
+  position: absolute; top: 7px; left: 7px; padding: 2px 7px; border-radius: 999px;
+  font-size: 10px; background: rgba(10,11,18,.78); border: 1px solid rgba(255,240,210,.25); color: #fce8bc;
+}
+.tile-lit-tag {
+  position: absolute; top: 7px; right: 7px; padding: 2px 7px; border-radius: 999px;
+  font-size: 10px; font-weight: 600;
+}
+.tile-lit-tag.lit { background: rgba(231,196,117,.9); color: #191306; }
+.tile-lit-tag.mem { background: rgba(186,214,240,.88); color: #0e1a2b; }
+.tile-lit-tag.act { background: rgba(86,210,255,.85); color: #071924; }
+.tile-body { padding: 10px 11px; flex: 1; display: flex; flex-direction: column; gap: 5px; }
+.tile-head { display: flex; justify-content: space-between; align-items: baseline; }
+.tile-head h4 { font-size: 14px; color: #fbf2de; }
+.tile-head span { font-size: 10.5px; color: var(--muted); font-family: monospace; }
+.tile-sub { font-size: 11px; color: #b5ab98; line-height: 1.4; }
+.tile-foot { display: flex; flex-wrap: wrap; gap: 5px; margin-top: auto; padding-top: 6px; border-top: 1px solid rgba(255,255,255,.07); }
+
+/* 15条星线羁绊抽屉网格 */
+.lines-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(235px, 1fr)); gap: 10px; margin-top: 12px; }
+.line-card {
+  padding: 10px 12px; border-radius: 10px;
+  background: rgba(255,255,255,.03); border: 1px solid rgba(255,240,210,.1); font-size: 11.5px;
+}
+.line-card.done { border-color: rgba(231,196,117,.6); background: rgba(231,196,117,.1); }
+
+/* Toast 提示 */
+.toast {
+  position: fixed; bottom: 26px; left: 50%; transform: translateX(-50%) translateY(20px);
+  z-index: 300; padding: 10px 18px; border-radius: 999px;
+  background: rgba(20, 22, 34, 0.96); border: 1px solid var(--gold);
+  color: #fff3d1; font-size: 12.5px; box-shadow: 0 12px 32px rgba(0,0,0,.7);
+  opacity: 0; pointer-events: none; transition: all 0.28s ease;
+}
+.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }

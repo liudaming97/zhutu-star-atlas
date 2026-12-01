@@ -1,0 +1,16 @@
+# 原始无损备份与构建产物（避免仓库臃肿，Cloudflare Pages 自动由 scripts/build_web_dist.py 构建）
+prototype/assets_raw/
+dist/
+*.zip
+
+# 已淘汰的早期占位贴图
+prototype/assets/map_region_*.jpg
+prototype/assets/ui_btn_*.jpg
+
+# 系统与 Python 临时文件
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+.env
+*.key

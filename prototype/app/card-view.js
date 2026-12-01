@@ -1,0 +1,476 @@
+/* 通用 3D 典藏卡面组件：完整复用 11px 雕花厚框 / 5★皇冠 / 正面去编号 / 沿纹路渗染 / 觉醒仪式弹层 */
+/* 为悬停详情页提供当地实拍风物切片（优先展示真实实拍图/已有实景图，按目的地气候地形匹配丰富视觉） */
+function getLocalPhotosForCard(card) {
+  const custom = {
+    S01: [{ cap: '太湖石花窗与苏绣团扇', url: '../assets/S01_suzhou.jpg' }],
+    S02: [{ cap: '西湖青瓷与三潭晨雾', url: '../assets/S02_hangzhou.jpg' }],
+    S09: [
+      { cap: '竹林石阶晨雾', url: '../assets/moganshan_art.jpg' },
+      { cap: '山居青瓷茶席', url: '../assets/moganshan_v2_bright.jpg' }
+    ],
+    S21: [{ cap: '乌篷暖灯与靛蓝水道', url: '../assets/S21_wuzhen.jpg' }],
+    B03: [
+      { cap: '朱红纸伞与枯山水苔庭', url: '../assets/B03_kyoto.jpg' },
+      { cap: '绯红秋枫庭院（炫彩）', url: '../assets/B03_kyoto_chroma_maple.jpg' }
+    ],
+    B04: [
+      { cap: '浅草夜灯五重塔', url: '../assets/tokyo_art.jpg' },
+      { cap: '春樱暮色窗景', url: '../assets/tokyo_v2_chroma_sakura.jpg' },
+      { cap: '目黑川夜樱巷', url: '../assets/tokyo_chroma_sakura.jpg' }
+    ],
+    B05: [{ cap: '港岛雨夜叮叮电车与维港暮色', url: '../assets/B05_hongkong.jpg' }],
+    B06: [{ cap: '金碧云海迎客古松', url: '../assets/B06_huangshan.jpg' }],
+    V01: [
+      { cap: '大漠断崖石窟', url: '../assets/dunhuang_art.jpg' },
+      { cap: '盛唐岩彩月牙泉', url: '../assets/dunhuang_v2_bright.jpg' }
+    ],
+    V04: [{ cap: '日光布宫金顶与羊湖绿松石', url: '../assets/V04_lhasa.jpg' }],
+    V06: [{ cap: '多尼船与珊瑚礁玻璃海', url: '../assets/V06_maldives.jpg' }],
+    G01: [{ cap: '黑沙滩与冰河湖', url: '../assets/iceland_art.jpg' }],
+    G02: [{ cap: '红色冰川列车与马特洪峰', url: '../assets/G02_switzerland.jpg' }],
+    G05: [{ cap: '特卡波鲁冰花与牧羊人教堂', url: '../assets/G05_nz_south.jpg' }],
+    G09: [{ cap: '塞纳左岸晨光与铁塔露台', url: '../assets/G09_paris.jpg' }],
+    G16: [{ cap: '爱琴海蓝顶悬崖与三角梅', url: '../assets/G16_santorini.jpg' }]
+  };
+  if (custom[card.id]) return custom[card.id];
+  // 其余 246 城使用风格一致的氛围实景卡片预览（后续接实拍图库即自动替换）
+  const base = getCardArtUrl(card, null);
+  return [
+    { cap: `${card.title} · 风貌切片`, url: base },
+    { cap: `${card.bestSeason} · 最佳时节`, url: base }
+  ];
+}
+
+function renderFullCardHTML(card, opts = {}) {
+  const {
+    domId = card.id,
+    state = 'preview',      // 'preview' | 'cast' | 'awakened' | 'chroma'
+    chromaId = null,
+    activeMonth = null,
+    col = null,
+    pickMode = false,       // 选卡模式：悬停出高透详情层，点击卡面直接选卡
+    castPlanMode = false    // 浇筑模式：悬停出高透详情层（顶部闪动“点击筹备启程”），点击卡面直接进筹备
+  } = opts;
+
+  const ti = TIER_META[card.tier];
+  const ci = CAT_META[card.category];
+  const baseArt = getCardArtUrl(card, null);
+  const displayArt = state === 'chroma' && chromaId ? getCardArtUrl(card, chromaId) : baseArt;
+
+  const activeRune = chromaId
+    ? (card.runes || []).find(r => r.id === chromaId)
+    : (activeMonth ? AtlasEngine.getActiveRuneForMonth(card, activeMonth) : (card.runes && card.runes[0]));
+
+  const runeStyle = activeRune ? `--rune-accent:${activeRune.accent};--rune-glow:${activeRune.glow};` : '';
+  const crownHtml = card.stars === 5 ? renderStarCrownSVG(domId, card.tier) : '';
+  const cornerHtml = card.stars >= 4 ? renderCornerFiligrees(card.tier, card.stars) : '';
+  const bezelHtml = renderBezelEngravingSVG(domId, card.tier, card.stars);
+  const silverGlint = card.tier === 'silver' ? `<div class="silver-glint"></div>` : '';
+  const atmoFx = activeRune ? (activeRune.fx || 'gold_dust') : 'gold_dust';
+  const atmoLbl = activeRune ? (activeRune.label || '').replaceAll('"', '') : '';
+  const atmoHtml = ((state === 'chroma' || chromaId) && activeRune)
+    ? `<div class="chroma-atmo atmo-${atmoFx}"></div><canvas class="fx-canvas" data-chroma-fx="${atmoFx}" data-chroma-label="${atmoLbl}"></canvas>` : '';
+
+  const runeSlotHtml = activeRune
+    ? `<div class="rune-slot has-rune">❖ ${activeRune.label}</div>`
+    : `<div class="rune-slot">◎ 常驻</div>`;
+
+  const bleedCardObj = { id: domId, tier: card.tier, art: displayArt };
+  const colorSvg = renderColorBleedSVG(bleedCardObj);
+
+  // 选卡 / 浇筑共用高透明悬停注释层（透出原画/铸模 + 支持滚轮下滑看当地实拍风物区）
+  const hasHoverLayer = pickMode || castPlanMode;
+  const localPhotos = hasHoverLayer ? getLocalPhotosForCard(card) : [];
+  const hoverDetailHtml = hasHoverLayer ? `
+    <div class="hover-detail-veil">
+      ${castPlanMode ? `<div class="hd-fixed-top"><div class="hd-pulse-top serif">✦ 点击筹备启程 ✦</div></div>` : ''}
+      <div class="hd-scroll-body">
+        <div class="hd-top">
+          <span class="serif" style="font-size:20px;color:#fff7e2;font-weight:700">${card.title}</span>
+          <span style="font-size:12px;color:#f4d27d">${ti.short} · ${'✦'.repeat(card.stars)}</span>
+        </div>
+        <div class="hd-grid">
+          <div><span>门到门</span><strong>${card.travelHours.toFixed(1)} 小时</strong></div>
+          <div><span>建议天数</span><strong>${card.minDays} 天</strong></div>
+          <div><span>平季参考</span><strong>¥${card.budgetCNY.toLocaleString()}</strong></div>
+          <div><span>最佳航季</span><strong>${card.bestSeason}</strong></div>
+        </div>
+        <p class="hd-hl">${card.highlight || card.subtitle}</p>
+        <div class="hd-ritual"><strong>微仪式：</strong>${card.ritualTask}</div>
+        ${card.softTags.length ? `<div class="hd-tags">${card.softTags.slice(0,3).map(t => `<span>${t}</span>`).join('')}</div>` : ''}
+        <div class="hd-gallery-block">
+          <div class="hd-gal-label">当地风物图集（滚轮下滑查看更多）</div>
+          <div class="hd-photo-strip">
+            ${localPhotos.map(p => `
+              <figure class="hd-photo-card">
+                <img src="${p.url}" alt="${p.cap}" class="hd-local-img"/>
+                <figcaption>${p.cap}</figcaption>
+              </figure>`).join('')}
+          </div>
+        </div>
+        ${pickMode ? `<div class="hd-cta serif">✦ 点击此卡 · 落印浇筑</div>` : ''}
+        ${hasHoverLayer ? `
+          <div class="touch-action-bar">
+            <button type="button" class="touch-close-btn">收起</button>
+            <button type="button" class="touch-action-btn serif">${pickMode ? '✦ 选定此卡 · 落印浇筑' : '✦ 进入启程筹备'}</button>
+          </div>` : ''}
+      </div>
+    </div>` : '';
+
+  const lastLog = col && col.logs && col.logs[0];
+  const logCount = col && col.logs ? col.logs.length : 0;
+  const photosHtml = lastLog && lastLog.photos && lastLog.photos.length
+    ? `<div class="back-photos">${lastLog.photos.map(src => `<img src="${src}" class="back-photo-img" alt="实拍"/>`).join('')}</div>` : '';
+  const metaBits = lastLog ? [
+    lastLog.date,
+    lastLog.actualDays ? `${lastLog.actualDays}天` : '',
+    lastLog.actualBudgetCNY ? `¥${Number(lastLog.actualBudgetCNY).toLocaleString()}` : '',
+    lastLog.companions || '',
+    lastLog.stampTag ? `[${lastLog.stampTag}]` : ''
+  ].filter(Boolean).join(' · ') : '';
+  const noteBlock = lastLog
+    ? `<div class="ritual-box" style="margin-top:6px;background:rgba(130,210,255,.08);border-color:rgba(130,210,255,.3)">
+         <h4>行者档案${logCount > 1 ? `（共 ${logCount} 次）` : ''} · ${metaBits}</h4>
+         ${lastLog.personalNote ? `<p>${lastLog.personalNote}</p>` : '<p style="opacity:.65">尚未补充手记，可在收藏中补充旅行档案</p>'}
+         ${photosHtml}
+       </div>` : '';
+
+  return `
+    <div class="scene">
+      <div class="card-3d tier-${card.tier} star-${card.stars} state-${state} ${hasHoverLayer ? 'pick-card' : ''}" id="card-${domId}" data-domid="${domId}" data-cardid="${card.id}" data-state="${state}" data-pick="${hasHoverLayer ? '1' : '0'}" style="${runeStyle}">
+        <div class="face face-front">
+          ${crownHtml}
+          <div class="bezel">
+            ${bezelHtml}
+            <div class="viewport">
+              <div class="art-layer art-cast"><img class="art-img" src="${baseArt}" alt="${card.title}" /></div>
+              <div class="art-layer art-color">${colorSvg}</div>
+              ${atmoHtml}
+              <div class="awaken-ring" id="ring-${domId}"></div>
+              ${silverGlint}
+              <div class="sheen" id="sheen-${domId}"></div>
+              ${cornerHtml}
+              <div class="top-hud">
+                <div class="medallion"><span>${ci.icon}</span><span>${ci.label}</span></div>
+                ${runeSlotHtml}
+              </div>
+              <div class="bottom-veil">
+                <div class="title-main serif">${card.title}</div>
+                <div class="title-sub">${card.subtitle}</div>
+                <div class="stars-row">${'✦'.repeat(card.stars)}</div>
+                <div class="inscription serif">“${card.flavorText}”</div>
+              </div>
+              ${hoverDetailHtml}
+            </div>
+          </div>
+        </div>
+        <div class="face face-back">
+          <div class="bezel">
+            <div class="back-inner">
+              <div>
+                <div class="back-head">
+                  <span class="serif" style="color:var(--gold);letter-spacing:.12em;font-weight:700">${ti.name}</span>
+                  <span style="font-family:monospace;opacity:.7">${card.id} · ${ti.latin}</span>
+                </div>
+                <div class="kv-grid">
+                  <div class="kv"><span>上海门到门</span><strong>${card.travelHours.toFixed(1)} h</strong></div>
+                  <div class="kv"><span>最低合理天数</span><strong>${card.minDays} 天</strong></div>
+                  <div class="kv"><span>平季参考预算</span><strong>¥${card.budgetCNY.toLocaleString()} (${card.budgetBand})</strong></div>
+                  <div class="kv"><span>契约时限</span><strong>${ti.days} 天</strong></div>
+                </div>
+                <div class="kv" style="margin-top:6px">
+                  <span>形态赛道 / 最佳航季</span>
+                  <strong>${ci.book} (${card.subTrack} · ${card.stars}★) · ${card.bestSeason}</strong>
+                </div>
+                <div class="ritual-box">
+                  <h4>推荐微仪式</h4>
+                  <p>${card.ritualTask}</p>
+                </div>
+                ${noteBlock}
+                <div class="tags-wrap">${(card.softTags || []).map(t => `<span class="soft-tag">${t}</span>`).join('')}</div>
+              </div>
+              <div style="text-align:center;font-size:11px;color:var(--muted);padding-top:5px;border-top:1px solid rgba(255,255,255,.1)">点击翻回正面</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>`;
+}
+
+function bind3DCards(root, onPickCard = null) {
+  root.querySelectorAll('.card-3d').forEach(el => {
+    const domId = el.dataset.domid;
+    const isPick = el.dataset.pick === '1';
+    if (el.dataset.state === 'cast') setBleedProgress(domId, 0, 0);
+    else setBleedProgress(domId, 1, 0);
+
+    const sheen = el.querySelector('.sheen');
+    el.addEventListener('mousemove', e => {
+      if (el.classList.contains('flipped')) return;
+      const r = el.getBoundingClientRect();
+      const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+      if (sheen) {
+        sheen.style.setProperty('--mx', (x * 100).toFixed(1) + '%');
+        sheen.style.setProperty('--my', (y * 100).toFixed(1) + '%');
+      }
+      el.style.setProperty('--ang', `${((x - 0.5) * 180 + 45).toFixed(0)}deg`);
+      el.style.transform = `rotateX(${((0.5 - y) * 7).toFixed(1)}deg) rotateY(${((x - 0.5) * 9).toFixed(1)}deg)`;
+    });
+    el.addEventListener('mouseleave', () => { if (!el.classList.contains('flipped')) el.style.transform = ''; });
+    const veil = el.querySelector('.hover-detail-veil');
+    if (veil) {
+      veil.addEventListener('wheel', e => { e.stopPropagation(); }, { passive: true });
+    }
+    el.addEventListener('click', e => {
+      if (e.target.classList && (e.target.classList.contains('back-photo-img') || e.target.classList.contains('hd-local-img'))) {
+        e.stopPropagation();
+        openPhotoLightbox(e.target.src);
+        return;
+      }
+      const scene = el.closest('.scene');
+      if (e.target.closest && e.target.closest('.touch-close-btn')) {
+        e.stopPropagation();
+        if (scene) scene.classList.remove('touch-peek');
+        return;
+      }
+      if (e.target.closest && e.target.closest('.touch-action-btn')) {
+        e.stopPropagation();
+        if (onPickCard) onPickCard(el.dataset.cardid);
+        return;
+      }
+      if (isPick && onPickCard) {
+        const isTouchLike = window.matchMedia && (window.matchMedia('(hover: none)').matches || window.innerWidth <= 768);
+        if (isTouchLike && veil && scene) {
+          // 手机触屏下点击卡面只展开/收起详情层（可安心滑看风物图集不误触），点底部主钮才确认选定
+          if (!scene.classList.contains('touch-peek')) {
+            root.querySelectorAll('.scene.touch-peek').forEach(s => s.classList.remove('touch-peek'));
+            scene.classList.add('touch-peek');
+          } else if (!e.target.closest('.hover-detail-veil')) {
+            scene.classList.remove('touch-peek');
+          }
+          return;
+        }
+        onPickCard(el.dataset.cardid);
+      } else {
+        el.style.transform = '';
+        el.classList.toggle('flipped');
+      }
+    });
+  });
+  if (typeof ChromaFX !== 'undefined') ChromaFX.mountAll(root);
+}
+
+function openPhotoLightbox(src) {
+  const old = document.getElementById('photo-lightbox'); if (old) old.remove();
+  const lb = document.createElement('div');
+  lb.id = 'photo-lightbox';
+  lb.className = 'planner-overlay';
+  lb.style.zIndex = '400';
+  lb.innerHTML = `<img src="${src}" style="max-width:88vw;max-height:86vh;border-radius:12px;border:2px solid rgba(244,210,125,.5);box-shadow:0 24px 60px rgba(0,0,0,.9)"/>`;
+  lb.onclick = () => lb.remove();
+  document.body.appendChild(lb);
+}
+
+/* 觉醒点亮仪式弹层：分级全屏光效（品阶×星级×炫彩天象）+ 沿矿脉渗染 + 丝滑飞入典藏馆过渡动画 */
+function showAwakenCeremony(card, res, isBackfill = false) {
+  const old = document.getElementById('app-modal-overlay');
+  if (old) old.remove();
+
+  const col = AtlasEngine.getCol(card.id);
+  const targetState = res.unlockedRune ? 'chroma' : 'awakened';
+  const cid = `cer_${card.id}`;
+  const ti = TIER_META[card.tier];
+
+  const badgeLine = [
+    `${ti.short}品阶`,
+    card.stars === 5 ? '极境 5★ 加冕' : `${card.stars}★ 典藏`,
+    res.unlockedRune ? `天时炫彩 · ${res.unlockedRune.label}` : ''
+  ].filter(Boolean).join('  ·  ');
+
+  const overlay = document.createElement('div');
+  overlay.id = 'app-modal-overlay';
+  overlay.className = 'planner-overlay awaken-overlay';
+  overlay.innerHTML = `
+    <canvas id="awaken-fx-canvas" style="position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:1"></canvas>
+    <div class="grand-slot awaken-stage-inner ${card.stars === 5 ? 'awaken-shake' : ''}" id="awaken-inner" style="position:relative;z-index:3;width:auto;padding-top:10px;gap:18px">
+      <div id="awaken-head" style="text-align:center;transition:opacity 0.4s ease">
+        <div style="font-size:12.5px;letter-spacing:.2em;color:#f6d57e;margin-bottom:4px">${badgeLine}</div>
+        <h2 class="serif" style="color:#fff2cf;letter-spacing:.16em;font-size:28px">${isBackfill ? '追忆补录完成' : '觉醒铭刻 · 真容苏醒'}</h2>
+        <p style="font-size:15px;color:#dfd4be;margin-top:6px">
+          ${res.unlockedRune ? `恰逢天时！同步永久解锁【${res.unlockedRune.label}】季节炫彩皮肤` : '足迹落定，沉寂褪去——此地判词已永久铭刻'}
+          ${res.rewardMsg ? ` · 🎁 ${res.rewardMsg}` : ''}
+        </p>
+      </div>
+      <div id="awaken-card-wrap" style="transition:transform 0.52s cubic-bezier(.22,.88,.28,1), opacity 0.48s ease">
+        ${renderFullCardHTML(card, { domId: cid, state: 'cast', chromaId: res.unlockedRune ? res.unlockedRune.id : null, col })}
+      </div>
+      <button class="craft-btn craft-gold" id="cer-ok" style="min-width:240px;transition:opacity 0.25s ease">收入收藏</button>
+    </div>`;
+
+  document.body.appendChild(overlay);
+  bind3DCards(overlay);
+
+  const fxCtrl = AwakenFX.start(overlay.querySelector('#awaken-fx-canvas'), {
+    tier: card.tier,
+    stars: card.stars,
+    rune: res.unlockedRune
+  });
+
+  // 200ms 后触发真实沿矿脉纹路渗染唤醒全彩！
+  setTimeout(() => {
+    const cardEl = document.getElementById(`card-${cid}`);
+    if (!cardEl) return;
+    cardEl.classList.remove('state-cast');
+    cardEl.classList.add(`state-${targetState}`);
+    animateVeinBleed(cid, true);
+    const ring = document.getElementById(`ring-${cid}`);
+    if (ring) ring.classList.add('pulse');
+  }, 200);
+
+  let closing = false;
+  function collectWithTransition() {
+    if (closing) return;
+    closing = true;
+    const head = overlay.querySelector('#awaken-head');
+    const btn = overlay.querySelector('#cer-ok');
+    const wrap = overlay.querySelector('#awaken-card-wrap');
+    if (head) head.style.opacity = '0';
+    if (btn) btn.style.opacity = '0';
+
+    // 后台立即切至「收藏」已拥有画廊并定位刚收入的新藏品，让大卡精准飞落进去
+    if (typeof UI !== 'undefined') {
+      UI.justCollectedId = card.id;
+      UI.atlasFilter.status = 'lit';
+      if (!card.isDefaultActive) UI.atlasFilter.show3Star = true;
+      goView('atlas');
+    }
+
+    requestAnimationFrame(() => {
+      const targetTile = document.querySelector(`.gal-card[data-open="${card.id}"]`);
+      let dx = 0, dy = -120;
+      if (targetTile) {
+        targetTile.scrollIntoView({ behavior: 'instant', block: 'center' });
+        const tr = targetTile.getBoundingClientRect();
+        dx = (tr.left + tr.width * 0.5) - window.innerWidth * 0.5;
+        dy = (tr.top + tr.height * 0.5) - window.innerHeight * 0.5;
+      }
+      if (wrap) {
+        wrap.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px) scale(0.32) rotateY(360deg)`;
+        wrap.style.opacity = '0.12';
+      }
+      overlay.style.background = 'rgba(4,6,12,0)';
+      overlay.style.backdropFilter = 'none';
+
+      setTimeout(() => {
+        fxCtrl.stop();
+        overlay.remove();
+        const tile = document.querySelector(`.gal-card[data-open="${card.id}"]`);
+        if (tile) {
+          tile.classList.add('just-collected');
+          setTimeout(() => tile.classList.remove('just-collected'), 2000);
+        }
+      }, 520);
+    });
+  }
+
+  overlay._onEscClose = collectWithTransition;
+  overlay.querySelector('#cer-ok').onclick = collectWithTransition;
+  overlay.addEventListener('click', e => {
+    if (e.target.closest('#awaken-card-wrap') || e.target.closest('#cer-ok')) return;
+    collectWithTransition();
+  });
+}
+
+/* 图鉴大图详情弹窗（支持在陈列馆切换已解锁季节炫彩皮肤 & 查看卡背） */
+function openCardDetailModal(card, onUpdate) {
+  const old = document.getElementById('app-modal-overlay');
+  if (old) old.remove();
+
+  const col = AtlasEngine.getCol(card.id);
+  const isLit = col && col.status === 'lit';
+  const curChroma = isLit ? col.equippedChromaId : null;
+  const st = !isLit ? 'cast' : (curChroma ? 'chroma' : 'awakened');
+  const cid = `det_${card.id}`;
+
+  const chromaBtns = isLit && card.runes.length
+    ? `<div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center">
+         <button class="pool-tab ${!curChroma ? 'on' : ''}" style="padding:9px 18px;font-size:14px" data-eq="">基础全彩</button>
+         ${card.runes.map(r => {
+           const own = col.unlockedChromaIds.includes(r.id);
+           return own
+             ? `<button class="pool-tab seasonal ${curChroma === r.id ? 'on' : ''}" style="padding:9px 18px;font-size:14px" data-eq="${r.id}">
+                  ❖ ${r.label} (${r.monthsText})
+                </button>`
+             : `<button class="pool-tab seasonal is-unlockable" style="padding:9px 18px;font-size:14px" data-unlock-rune="${r.id}" title="点击补充该季旅行档案以解锁此炫彩">
+                  🔒 ${r.label} (${r.monthsText}) · 点击解锁
+                </button>`;
+         }).join('')}
+       </div>` : '';
+
+  const overlay = document.createElement('div');
+  overlay.id = 'app-modal-overlay';
+  overlay.className = 'planner-overlay';
+  overlay.innerHTML = `
+    <div class="grand-slot" style="width:auto;padding-top:16px;gap:16px">
+      ${renderFullCardHTML(card, { domId: cid, state: st, chromaId: curChroma, col })}
+      ${chromaBtns}
+      <div class="modal-footer-bar" style="min-width:340px;max-width:600px;border-top-color:rgba(244,210,125,.24)">
+        <div style="display:flex;gap:8px;align-items:center">
+          <button class="craft-btn back-btn" id="det-close">← 返回</button>
+          ${isLit ? `<button type="button" class="mini-btn" id="det-unlight" style="color:#fca5a5;border-color:rgba(248,113,113,.42);padding:7px 11px;font-size:12px" title="误点亮时放归待抽池">放归星池</button>` : ''}
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end">
+          <button class="craft-btn craft-azure" id="det-plan" style="padding:10px 18px;min-height:44px;font-size:15px">${iconSpan('compass')}<span>启程筹备</span></button>
+          ${!isLit
+            ? `<button class="craft-btn craft-gold" id="det-backfill" style="padding:10px 18px;min-height:44px;font-size:15px">${iconSpan('awaken')}<span>补登足迹</span></button>`
+            : `<button class="craft-btn craft-gold" id="det-archive" style="padding:10px 18px;min-height:44px;font-size:15px">${iconSpan('atlas')}<span>补充旅行档案</span></button>`}
+        </div>
+      </div>
+    </div>`;
+
+  document.body.appendChild(overlay);
+  bind3DCards(overlay);
+
+  function handleArchiveSaved(res) {
+    if (onUpdate) onUpdate();
+    if (res && res.unlockedRune) {
+      showAwakenCeremony(card, res, false);
+    } else {
+      if (typeof showToast === 'function') showToast(`【${card.title}】旅行档案已更新（点击卡面可翻转查阅）`);
+      openCardDetailModal(card, onUpdate);
+    }
+  }
+
+  overlay.querySelector('#det-close').onclick = () => overlay.remove();
+  const ul = overlay.querySelector('#det-unlight');
+  if (ul) ul.onclick = () => confirmUnlightCard(card, () => { if (onUpdate) onUpdate(); });
+  overlay.querySelector('#det-plan').onclick = () => openAppPlanner(card, onUpdate);
+  const bf = overlay.querySelector('#det-backfill');
+  if (bf) bf.onclick = () => openLightUpModal({ card, isBackfill: true, onDone: res => { showAwakenCeremony(card, res, true); if (onUpdate) onUpdate(); } });
+  const arc = overlay.querySelector('#det-archive');
+  if (arc) arc.onclick = () => openArchiveModal(card, {
+    onSaved: handleArchiveSaved,
+    onBack: () => openCardDetailModal(card, onUpdate)
+  });
+  overlay.querySelectorAll('[data-unlock-rune]').forEach(b => {
+    b.onclick = () => {
+      const r = (card.runes || []).find(x => x.id === b.dataset.unlockRune);
+      openArchiveModal(card, {
+        targetRune: r,
+        onSaved: handleArchiveSaved,
+        onBack: () => openCardDetailModal(card, onUpdate)
+      });
+    };
+  });
+  overlay.querySelectorAll('[data-eq]').forEach(b => {
+    b.onclick = () => {
+      AtlasEngine.equipChroma(card.id, b.dataset.eq || null);
+      if (onUpdate) onUpdate();
+      openCardDetailModal(card, onUpdate);
+    };
+  });
+  overlay.addEventListener('click', e => {
+    if (e.target.closest('.scene') || e.target.closest('button')) return;
+    overlay.remove();
+  });
+}

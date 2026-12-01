@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>《铸途星图》v2.1 · 四阶标杆样卡审阅台</title>
+  <link rel="stylesheet" href="./cards.css" />
+  <link rel="stylesheet" href="./planner.css" />
+  <link rel="stylesheet" href="../app/fonts.css" />
+</head>
+<body>
+  <!-- 四阶真实 SVG 浮雕滤镜：粗哑玄武岩 / 氧化铜绿古青铜 / 镜面冷铂银 / 经典皇家鎏金（保留原版） -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <!-- 1. 岩石 PETRA：粗凿哑光深炭玄武岩（加粗矿石颗粒噪点、低上限哑光曲线，零金属反光） -->
+      <filter id="relief-stone" color-interpolation-filters="sRGB">
+        <feColorMatrix type="saturate" values="0" result="gray"/>
+        <feTurbulence type="fractalNoise" baseFrequency="0.78" numOctaves="3" seed="11" result="noise"/>
+        <feColorMatrix type="saturate" values="0" in="noise" result="gnoise"/>
+        <feConvolveMatrix order="3" kernelMatrix="-2.4 -1 0 -1 1 1 0 1 2.4" divisor="1.35" bias="0.38" in="gray" result="emboss"/>
+        <feBlend mode="multiply" in="emboss" in2="gnoise" result="rough"/>
+        <feBlend mode="hard-light" in="rough" in2="gray" result="lit"/>
+        <feComponentTransfer in="lit">
+          <feFuncR type="table" tableValues="0.06 0.14 0.25 0.38 0.50"/>
+          <feFuncG type="table" tableValues="0.06 0.14 0.24 0.37 0.48"/>
+          <feFuncB type="table" tableValues="0.06 0.13 0.23 0.35 0.46"/>
+        </feComponentTransfer>
+      </filter>
+
+      <!-- 2. 青铜 AES：商周/古航海青铜（深暗褐铜暗部 + 氧化铜绿 Verdigris 中调 + 沉青铜高光，彻底脱离黄铜） -->
+      <filter id="relief-bronze" color-interpolation-filters="sRGB">
+        <feColorMatrix type="saturate" values="0" result="gray"/>
+        <feConvolveMatrix order="3" kernelMatrix="-2.1 -1 0 -1 1 1 0 1 2.1" divisor="1.15" bias="0.46" in="gray" result="emboss"/>
+        <feBlend mode="hard-light" in="emboss" in2="gray" result="lit"/>
+        <feComponentTransfer in="lit">
+          <feFuncR type="table" tableValues="0.07 0.16 0.32 0.54 0.72"/>
+          <feFuncG type="table" tableValues="0.10 0.26 0.46 0.62 0.74"/>
+          <feFuncB type="table" tableValues="0.09 0.22 0.38 0.48 0.54"/>
+        </feComponentTransfer>
+      </filter>
+
+      <!-- 3. 白银 ARGENTUM：高反差镜面冷铂银（极深冷钢暗槽 + 锐利亮银高光，与哑光岩石彻底拉开） -->
+      <filter id="relief-silver" color-interpolation-filters="sRGB">
+        <feColorMatrix type="saturate" values="0" result="gray"/>
+        <feConvolveMatrix order="3" kernelMatrix="-2.6 -1 0 -1 1.15 1 0 1 2.6" divisor="1.02" bias="0.50" in="gray" result="emboss"/>
+        <feBlend mode="hard-light" in="emboss" in2="gray" result="lit"/>
+        <feComponentTransfer in="lit">
+          <feFuncR type="table" tableValues="0.05 0.18 0.52 0.86 1.00"/>
+          <feFuncG type="table" tableValues="0.07 0.24 0.60 0.91 1.00"/>
+          <feFuncB type="table" tableValues="0.12 0.34 0.72 0.97 1.00"/>
+        </feComponentTransfer>
+      </filter>
+
+      <!-- 4. 黄金 AURUM：保留原版广受好评的经典皇家鎏金浮雕曲线 -->
+      <filter id="relief-gold" color-interpolation-filters="sRGB">
+        <feColorMatrix type="saturate" values="0" result="gray"/>
+        <feConvolveMatrix order="3" kernelMatrix="-2 -1 0 -1 1 1 0 1 2" divisor="1.12" bias="0.48" in="gray" result="emboss"/>
+        <feBlend mode="hard-light" in="emboss" in2="gray" result="lit"/>
+        <feComponentTransfer in="lit">
+          <feFuncR type="table" tableValues="0.16 0.44 0.76 0.94 1.00"/>
+          <feFuncG type="table" tableValues="0.10 0.31 0.58 0.80 0.94"/>
+          <feFuncB type="table" tableValues="0.02 0.09 0.22 0.42 0.68"/>
+        </feComponentTransfer>
+      </filter>
+
+      <!-- 5. 沿纹路扩散渗染置换滤镜（把觉醒晕染边缘撕裂为真实矿脉/水彩渗纸肌理） -->
+      <filter id="vein-bleed-filter" x="-30%" y="-30%" width="160%" height="160%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.032 0.048" numOctaves="4" seed="19" result="veinNoise"/>
+        <feDisplacementMap in="SourceGraphic" in2="veinNoise" scale="54" xChannelSelector="R" yChannelSelector="G"/>
+      </filter>
+    </defs>
+  </svg>
+
+  <header class="topbar">
+    <div class="brand">
+      <h1 class="serif">《铸途星图》v2.2 · 万花筒多流派样卡审阅台</h1>
+      <p>多彩多流派非风景主图 · 沿矿脉纹路觉醒渗染 · 异国文学短铭文 · 正面去编号 · 锁卡「启程筹备」行程/请假/天气/机票入口</p>
+    </div>
+    <div class="controls">
+      <button class="btn active" data-global="preview">① 选卡预览（全彩）</button>
+      <button class="btn" data-global="cast">② 锁卡铸模（浮雕）</button>
+      <button class="btn" data-global="awakened">③ 觉醒点亮（纹路渗染）</button>
+      <button class="btn" data-global="chroma">④ 季节炫彩（特效）</button>
+      <button class="btn" id="btn-art-pack" style="border-color:rgba(130,225,255,.45);color:#cfefff">🎨 风格对照：多彩万花筒(新)</button>
+    </div>
+  </header>
+
+  <main class="stage" id="stage"></main>
+
+  <script src="./ornaments.js"></script>
+  <script src="./bleed.js"></script>
+  <script src="./fx.js"></script>
+  <script src="./planner.js"></script>
+  <script src="./cards.js"></script>
+</body>
+</html>
