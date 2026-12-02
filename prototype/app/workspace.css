@@ -542,3 +542,68 @@
   .ws-exp-summary { grid-template-columns: 1fr; }
   .ws-exp-add { grid-template-columns: 1fr 1fr; }
 }
+
+/* ==================== 收藏右侧工具侧栏 & 单键三态循环按钮 ==================== */
+.mode-cycle-pill {
+  display: inline-flex; align-items: center; gap: 6px;
+}
+.mode-cycle-pill .mc-loop {
+  font-size: 11px; opacity: 0.72; padding-left: 2px;
+}
+.atlas-side-overlay {
+  position: fixed; inset: 0; z-index: 330;
+  background: rgba(4, 6, 12, 0.56); backdrop-filter: blur(5px);
+  display: flex; justify-content: flex-end;
+  animation: fadeInBg 0.18s ease-out;
+}
+@keyframes fadeInBg { from { opacity: 0; } to { opacity: 1; } }
+.atlas-side-drawer {
+  width: min(330px, 86vw); height: 100%;
+  background: linear-gradient(180deg, rgba(16, 20, 36, 0.98), rgba(9, 12, 22, 0.99));
+  border-left: 1.4px solid rgba(242, 212, 138, 0.34);
+  box-shadow: -18px 0 46px rgba(0, 0, 0, 0.72);
+  padding: calc(18px + env(safe-area-inset-top)) 18px calc(22px + env(safe-area-inset-bottom));
+  display: flex; flex-direction: column; gap: 10px;
+  overflow-y: auto;
+  animation: slideLeftDrawer 0.22s cubic-bezier(.22,.88,.28,1);
+}
+@keyframes slideLeftDrawer { from { transform: translateX(100%); } to { transform: translateX(0); } }
+.asd-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding-bottom: 12px; border-bottom: 1px solid rgba(242, 212, 138, 0.18);
+}
+.asd-head h3 { font-size: 19px; color: #fff5d8; letter-spacing: 0.12em; }
+.asd-item {
+  width: 100%; text-align: left; cursor: pointer;
+  display: flex; align-items: center; gap: 12px; padding: 12px 13px; border-radius: 12px;
+  background: rgba(255, 248, 226, 0.045); border: 1px solid rgba(242, 212, 138, 0.20);
+  color: #f4ead6; transition: all 0.18s;
+}
+.asd-item:hover { background: rgba(244, 212, 124, 0.12); border-color: rgba(246, 212, 128, 0.56); transform: translateX(-2px); }
+.asd-item.on { background: rgba(126, 242, 214, 0.14); border-color: rgba(126, 242, 214, 0.56); }
+.asd-ico {
+  width: 34px; height: 34px; border-radius: 10px; flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center; font-size: 16px;
+  background: rgba(244, 212, 124, 0.14); color: #ffe49c;
+}
+.asd-txt strong { display: block; font-size: 14.5px; color: #fff6dc; }
+.asd-txt span { display: block; font-size: 11.5px; color: #a79e8d; margin-top: 2px; }
+.asd-divider { height: 1px; background: rgba(255, 255, 255, 0.09); margin: 4px 0; }
+.ws-more-links {
+  margin-top: 12px; padding: 9px 12px; border-radius: 11px;
+  background: rgba(255, 248, 226, 0.03); border: 1px dashed rgba(242, 212, 138, 0.22);
+}
+.ws-more-links summary {
+  cursor: pointer; font-size: 12.5px; color: #d8ccb4; font-weight: 600; letter-spacing: 0.04em;
+}
+.ws-more-links[open] summary { margin-bottom: 10px; color: #ffe59e; }
+.ws-trip-anchor-bar {
+  display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 10px;
+}
+.ws-trip-anchor-chip {
+  font-size: 12px; padding: 4px 10px; border-radius: 8px;
+  background: rgba(126, 242, 214, 0.12); border: 1px solid rgba(126, 242, 214, 0.34); color: #b8fff0;
+}
+.ws-trip-anchor-chip.is-hotel {
+  background: rgba(244, 212, 124, 0.12); border-color: rgba(244, 212, 124, 0.34); color: #ffe8a8;
+}

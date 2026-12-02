@@ -635,6 +635,10 @@ const ExpeditionMap = (() => {
 
   function draw(t) {
     if (!ctx) return;
+    if (!isHome && !collectionMapMode && !pickLocationMode) {
+      setTimeout(() => requestAnimationFrame(draw), 360);
+      return;
+    }
     ctx.clearRect(0, 0, w, h);
 
     // 断网/离线兜底：自动绘制内置手绘羊皮古海图，绝不白屏

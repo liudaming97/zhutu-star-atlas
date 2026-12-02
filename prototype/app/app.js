@@ -319,25 +319,25 @@ function renderActiveVault(root) {
     const readyDateTxt = slot.plan && slot.plan.startDate
       ? `${slot.plan.startDate}${slot.plan.departTime ? ` ${slot.plan.departTime}` : ''} · 待出行`
       : '万事俱备 · 待出行';
-    const planHtml = isReady
-      ? `<button type="button" class="saved-plan-line is-ready" data-plan="${card.id}" title="点击查看或微调筹备工作台">✦ ${readyDateTxt}</button>`
+    const subStatus = isReady
+      ? `✦ ${readyDateTxt}`
       : (slot.plan && slot.plan.startDate
-        ? `<button type="button" class="saved-plan-line" data-plan="${card.id}" title="进入浇筑筹备工作台">✈ ${slot.plan.startDate} 出发 · ${slot.plan.days}天（${slot.plan.leaveCount === 0 ? '免请假' : `需请${slot.plan.leaveCount}天假`}${slot.plan.hitRuneLabel ? ` · ✦${slot.plan.hitRuneLabel}` : ''}）</button>`
-        : `<button type="button" class="saved-plan-line is-empty" data-plan="${card.id}" title="进入浇筑筹备工作台设定日期与筹备清单">＋ 进入浇筑工作台（拼假 / 筹备清单 / 邀约）</button>`);
+        ? `✈ ${slot.plan.startDate} 出发 · ${slot.plan.days}天（${slot.plan.leaveCount === 0 ? '免请假' : `请${slot.plan.leaveCount}天假`}${slot.plan.hitRuneLabel ? ` · ✦${slot.plan.hitRuneLabel}` : ''}）`
+        : '＋ 点此设定出发日期与每日行程');
     const forgeBarHtml = `
-      <button type="button" class="vault-forge-bar ${isReady ? 'is-ready' : ''}" data-plan="${card.id}" title="打开完整筹备工作台">
+      <button type="button" class="vault-forge-bar ${isReady ? 'is-ready' : ''}" data-plan="${card.id}" title="打开浇筑行程工作台">
         <div class="vault-forge-top">
           <span>${isReady ? `✦ 万事俱备 · ${prog.daysUntil != null && prog.daysUntil > 0 ? `距出发 ${prog.daysUntil} 天` : '静候启程'}` : `${prog.daysUntil != null ? (prog.daysUntil > 0 ? `距出发 ${prog.daysUntil} 天` : '已到启程窗口') : `契约余 ${leftDays} 天`} · ${prog.nextTask ? prog.nextTask.title.slice(0, 12) : '筹备就绪'}`}</span>
           <strong>${prog.pct}%</strong>
         </div>
         <div class="vault-forge-track"><i style="width:${prog.pct}%"></i></div>
+        <div style="font-size:12px;color:${isReady ? '#9cf5df' : '#e6d8bc'};text-align:left;margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${subStatus}</div>
       </button>`;
     return `
       <div class="grand-slot">
         ${renderFullCardHTML(card, { domId: `act_${slot.uid}`, state: 'cast', castPlanMode: true })}
         ${forgeBarHtml}
-        ${planHtml}
-        <div class="clean-meta-line">${isReady ? `✦ <strong style="color:#8ef5dc">${readyDateTxt}</strong> · ${ti.name}` : `⏳ 距封匣余 <strong style="color:#fce3a2">${leftDays} 天</strong> · ${ti.name}`}</div>
+        <div class="clean-meta-line">⏳ 距封匣余 <strong style="color:#fce3a2">${leftDays} 天</strong> · ${ti.name}</div>
         <div class="clean-actions">
           <button type="button" class="craft-round" data-inspect-card="${card.id}" title="查看风物详情与图集" style="font-size:15px;font-weight:700">ℹ</button>
           <button class="craft-btn craft-gold" data-lit="${slot.uid}" data-cid="${card.id}">${iconSpan('awaken')}<span>浇筑点亮</span></button>
@@ -542,6 +542,12 @@ function renderAtlasGallery(root) {
       </div>
     </section>`;
 
+  const modeMeta = isMapMode
+    ? { label: '🗺 足迹地图', nextHint: '点击切换为「展柜大卡」' }
+    : (isCompact
+      ? { label: '▦ 精览小图', nextHint: '点击切换为「足迹地图」' }
+      : { label: '✦ 展柜大卡', nextHint: '点击切换为「精览小图」' });
+
   root.innerHTML = `
     <header class="sub-topbar">
       <button class="craft-btn back-btn" id="btn-back">← 返回地图</button>
@@ -550,9 +556,9 @@ function renderAtlasGallery(root) {
         <p style="${isMapMode ? 'color:#4a2e12;font-weight:600' : ''}">已拥有 ${litCnt} / ${availTotal}</p>
       </div>
       <div class="sub-right-tools">
-        <button class="seg-pill ${!isMapMode && !isCompact ? 'on' : ''}" id="btn-mode-showcase" title="大卡宽裕展台陈列">✦ 展柜大卡</button>
-        <button class="seg-pill ${!isMapMode && isCompact ? 'on' : ''}" id="btn-mode-compact" title="高密度小图快速浏览全部藏品">▦ 精览小图</button>
-        <button class="seg-pill ${isMapMode ? 'on' : ''}" id="btn-mode-map">🗺 地图</button>
+        <button class="seg-pill on mode-cycle-pill" id="btn-mode-cycle" title="${modeMeta.nextHint}">
+          <span>${modeMeta.label}</span><span class="mc-loop">↻</span>
+        </button>
         ${!isMapMode ? `
           <select class="atlas-sort-sel" id="atlas-sort-sel" title="切换典藏排序方式">
             <option value="lit_desc" ${sortKey==='lit_desc'?'selected':''}>↓ 最新点亮</option>
@@ -561,46 +567,34 @@ function renderAtlasGallery(root) {
             <option value="stars_desc" ${sortKey==='stars_desc'?'selected':''}>★ 按星级</option>
             <option value="region" ${sortKey==='region'?'selected':''}>◎ 按大区</option>
           </select>` : ''}
-        <button class="seg-pill" id="btn-exp-report" title="一键生成年度远征战报长图">✦ 战报</button>
-        <button class="seg-pill" id="btn-binder-hall" title="自定义主题策展展柜与星线勋章墙">❖ 展柜</button>
-        <button class="seg-pill" id="btn-custom-fp" title="自建库外城市足迹并定位点亮">＋ 自建足迹</button>
-        ${!isMapMode ? `<button class="seg-pill ${showUnowned ? 'on' : ''}" id="btn-unowned-toggle">显示未拥有</button>` : ''}
-        <button class="craft-round" id="btn-lines" title="星线羁绊勋章墙">${iconSpan('seal')}</button>
         ${!isMapMode ? `<button class="craft-round" id="btn-atlas-filter" title="筛选与搜索">${iconSpan('filter')}</button>` : ''}
+        <button class="seg-pill" id="btn-atlas-sidebar" title="展开藏品工具侧栏（战报 / 展柜 / 自建足迹 / 勋章墙）">☰ 工具</button>
       </div>
     </header>
     ${isMapMode ? mapModeBody : galleryBody}`;
 
   if (!isMapMode && !isCompact && typeof ChromaFX !== 'undefined') ChromaFX.mountAll(root);
   root.querySelector('#btn-back').onclick = () => { UI.atlasMode = 'gallery'; goView('home'); };
-  root.querySelector('#btn-mode-showcase').onclick = () => {
-    UI.atlasMode = 'gallery'; UI.atlasDensity = 'showcase';
-    try { localStorage.setItem('zhutu_atlas_density', 'showcase'); } catch (_) {}
+  root.querySelector('#btn-mode-cycle').onclick = () => {
+    if (!isMapMode && !isCompact) {
+      UI.atlasMode = 'gallery'; UI.atlasDensity = 'compact';
+      try { localStorage.setItem('zhutu_atlas_density', 'compact'); } catch (_) {}
+      showToast('已切换为「精览小图」视角');
+    } else if (!isMapMode && isCompact) {
+      UI.atlasMode = 'map';
+      showToast('已切换为「足迹照片地图」视角');
+    } else {
+      UI.atlasMode = 'gallery'; UI.atlasDensity = 'showcase';
+      try { localStorage.setItem('zhutu_atlas_density', 'showcase'); } catch (_) {}
+      showToast('已切换为「展柜大卡」视角');
+    }
     goView('atlas');
   };
-  root.querySelector('#btn-mode-compact').onclick = () => {
-    UI.atlasMode = 'gallery'; UI.atlasDensity = 'compact';
-    try { localStorage.setItem('zhutu_atlas_density', 'compact'); } catch (_) {}
-    goView('atlas');
-  };
-  root.querySelector('#btn-mode-map').onclick = () => { UI.atlasMode = 'map'; goView('atlas'); };
   const sortSel = root.querySelector('#atlas-sort-sel');
   if (sortSel) sortSel.onchange = () => { UI.atlasFilter.sort = sortSel.value; renderApp(); };
-  root.querySelector('#btn-exp-report').onclick = () => {
-    if (typeof PosterStudio !== 'undefined') PosterStudio.openExpeditionReport();
-  };
-  root.querySelector('#btn-binder-hall').onclick = () => {
-    if (typeof openBinderHallModal === 'function') openBinderHallModal('binders');
-  };
-  root.querySelector('#btn-custom-fp').onclick = () => openCustomFootprintModal({}, () => renderApp());
-  const ut = root.querySelector('#btn-unowned-toggle');
-  if (ut) ut.onclick = () => { UI.atlasFilter.status = UI.atlasFilter.status === 'lit' ? 'all' : 'lit'; renderApp(); };
-  root.querySelector('#btn-lines').onclick = () => {
-    if (typeof openBinderHallModal === 'function') openBinderHallModal('medals');
-    else openLinkLinesDrawer();
-  };
   const af = root.querySelector('#btn-atlas-filter');
   if (af) af.onclick = openAtlasFilterDrawer;
+  root.querySelector('#btn-atlas-sidebar').onclick = () => openAtlasToolsSidebar(showUnowned, isMapMode);
   root.querySelectorAll('[data-open-photos]').forEach(el => {
     el.onclick = e => {
       e.stopPropagation();
@@ -615,6 +609,53 @@ function renderAtlasGallery(root) {
   root.querySelectorAll('[data-open]').forEach(el => {
     el.onclick = () => openCardDetailModal(AtlasEngine.getCard(el.dataset.open), renderApp, filtered);
   });
+}
+
+function openAtlasToolsSidebar(showUnowned, isMapMode) {
+  const old = document.getElementById('atlas-side-overlay'); if (old) old.remove();
+  const ov = document.createElement('div');
+  ov.id = 'atlas-side-overlay';
+  ov.className = 'atlas-side-overlay';
+  ov.innerHTML = `
+    <aside class="atlas-side-drawer">
+      <div class="asd-head">
+        <h3 class="serif">✦ 藏品工具栏</h3>
+        <button type="button" class="pl-close" id="asd-close" title="关闭">×</button>
+      </div>
+      <button type="button" class="asd-item" id="asd-report">
+        <span class="asd-ico">✦</span>
+        <span class="asd-txt"><strong>年度远征战报</strong><span>一键生成足迹航线与镇馆藏卡长图</span></span>
+      </button>
+      <button type="button" class="asd-item" id="asd-binders">
+        <span class="asd-ico">❖</span>
+        <span class="asd-txt"><strong>自定义主题展柜</strong><span>自选 3–6 张藏卡策展并导出拼图海报</span></span>
+      </button>
+      <button type="button" class="asd-item" id="asd-medals">
+        <span class="asd-ico">◈</span>
+        <span class="asd-txt"><strong>星线羁绊勋章墙</strong><span>查看全球连线羁绊进度与浮雕勋章</span></span>
+      </button>
+      <button type="button" class="asd-item" id="asd-custom">
+        <span class="asd-ico">＋</span>
+        <span class="asd-txt"><strong>自建库外足迹</strong><span>录入星图之外的城市并在地图落点点亮</span></span>
+      </button>
+      ${!isMapMode ? `
+        <div class="asd-divider"></div>
+        <button type="button" class="asd-item ${showUnowned ? 'on' : ''}" id="asd-unowned">
+          <span class="asd-ico">${showUnowned ? '◉' : '◎'}</span>
+          <span class="asd-txt"><strong>${showUnowned ? '正在显示全部（含未拥有）' : '仅看已拥有藏品'}</strong><span>点此切换是否展示待探索的未点亮卡片</span></span>
+        </button>` : ''}
+    </aside>`;
+  const close = () => ov.remove();
+  ov._onEscClose = close;
+  ov.onclick = e => { if (e.target === ov) close(); };
+  ov.querySelector('#asd-close').onclick = close;
+  ov.querySelector('#asd-report').onclick = () => { close(); if (typeof PosterStudio !== 'undefined') PosterStudio.openExpeditionReport(); };
+  ov.querySelector('#asd-binders').onclick = () => { close(); if (typeof openBinderHallModal === 'function') openBinderHallModal('binders'); };
+  ov.querySelector('#asd-medals').onclick = () => { close(); if (typeof openBinderHallModal === 'function') openBinderHallModal('medals'); else openLinkLinesDrawer(); };
+  ov.querySelector('#asd-custom').onclick = () => { close(); openCustomFootprintModal({}, () => renderApp()); };
+  const unBtn = ov.querySelector('#asd-unowned');
+  if (unBtn) unBtn.onclick = () => { close(); UI.atlasFilter.status = UI.atlasFilter.status === 'lit' ? 'all' : 'lit'; renderApp(); };
+  document.body.appendChild(ov);
 }
 
 /* ==================== 5. 收纳低频项的极简浮层抽屉 ==================== */

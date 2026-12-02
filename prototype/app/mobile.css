@@ -98,6 +98,12 @@ html, body {
 @media (hover: none) {
   .pick-card:hover .hover-detail-veil { opacity: 0 !important; pointer-events: none !important; }
 }
+/* 电脑端鼠标悬停卡面已自带完整详情与实拍图集，自动隐藏仅触屏需要的独立详情按钮 */
+@media (hover: hover) and (pointer: fine) {
+  .slot-detail-btn,
+  .clean-actions [data-inspect-card],
+  .touch-action-bar { display: none !important; }
+}
 
 /* 手机端横滑三选一指示器（桌面端自动隐藏） */
 .mobile-swipe-dots {

@@ -109,11 +109,6 @@ function renderFullCardHTML(card, opts = {}) {
           </div>
         </div>
         ${pickMode ? `<div class="hd-cta serif">✦ 点击此卡 · 落印浇筑</div>` : ''}
-        ${hasHoverLayer ? `
-          <div class="touch-action-bar">
-            <button type="button" class="touch-close-btn">收起</button>
-            <button type="button" class="touch-action-btn serif">${pickMode ? '✦ 选定此卡 · 落印浇筑' : '✦ 进入启程筹备'}</button>
-          </div>` : ''}
       </div>
     </div>` : '';
 

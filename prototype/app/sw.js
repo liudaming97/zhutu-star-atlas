@@ -1,6 +1,6 @@
 /* 《铸途星图》PWA 离线缓存 Service Worker（App Shell 网络优先降级 + 卡面图片按需缓存） */
-const SHELL_CACHE = 'zhutu-shell-v6-0';
-const ASSET_CACHE = 'zhutu-assets-v6-0';
+const SHELL_CACHE = 'zhutu-shell-v6-1';
+const ASSET_CACHE = 'zhutu-assets-v6-1';
 
 const CORE_SHELL = [
   './',
@@ -61,14 +61,15 @@ self.addEventListener('fetch', event => {
   // 在线地理编码、实时气象接口与第三方地图瓦片直接走网络（断网由前端本地兜底）
   if (url.hostname.includes('nominatim.openstreetmap.org') || url.hostname.includes('open-meteo.com')) return;
 
-  // 卡面原画与静态图片：Cache-First 按需缓存，极大节省手机流量并秒开图鉴
-  if (req.destination === 'image' || /\.(jpg|jpeg|png|webp|woff2?)$/i.test(url.pathname)) {
+  // 卡面原画、静态图片与 ArcGIS 地形瓦片：Cache-First 按需缓存，二次打开地图与图鉴秒开
+  const isMapTile = url.hostname.includes('arcgisonline.com') && url.pathname.includes('/tile/');
+  if (isMapTile || req.destination === 'image' || /\.(jpg|jpeg|png|webp|woff2?)$/i.test(url.pathname)) {
     event.respondWith(
       caches.open(ASSET_CACHE).then(cache =>
         cache.match(req).then(hit => {
           if (hit) return hit;
           return fetch(req).then(resp => {
-            if (resp && resp.ok && (url.origin === self.location.origin || url.hostname.includes('cdn.jsdelivr.net'))) {
+            if (resp && (resp.ok || resp.type === 'opaque') && (isMapTile || url.origin === self.location.origin || url.hostname.includes('cdn.jsdelivr.net'))) {
               cache.put(req, resp.clone());
             }
             return resp;

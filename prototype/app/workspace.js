@@ -13,6 +13,42 @@ const CastWorkspace = (() => {
     return `${Number(m)}/${Number(d)}`;
   }
 
+  function formatCNDateWithWeekday(isoStr) {
+    if (!isoStr) return '日期待定';
+    const dt = new Date(isoStr + 'T00:00:00');
+    if (Number.isNaN(dt.getTime())) return formatCNDate(isoStr);
+    const wds = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+    return `${dt.getMonth() + 1}月${dt.getDate()}日 ${wds[dt.getDay()]}`;
+  }
+
+  function inferOriginRoute(card, ws) {
+    if (ws.bookings && ws.bookings.transport) return ws.bookings.transport;
+    const isDom = card.regionId === 'china';
+    const isHSR = isDom && card.travelHours <= 4.5 && card.tier === 'stone';
+    const hub = isHSR ? '上海虹桥站' : (isDom ? '上海浦东/虹桥机场' : '上海浦东国际机场');
+    const dst = isHSR ? `${card.title}高铁站` : `${card.title}机场`;
+    const dep = ws.departTime ? `（${ws.departTime} 出发）` : '';
+    return `${hub} → ${dst}${dep}`;
+  }
+
+  function renderDayLogisticsBar(card, ws, di) {
+    const isFirst = di === 0;
+    const isLast = di === (ws.days - 1);
+    const transTxt = (ws.bookings && ws.bookings.transport) ? ws.bookings.transport : '';
+    const hotelTxt = (ws.bookings && ws.bookings.hotel) ? ws.bookings.hotel : '';
+    const chips = [];
+    if (isFirst) {
+      chips.push(`<span class="ws-trip-anchor-chip">✈ 启程：${inferOriginRoute(card, ws)}</span>`);
+      if (hotelTxt) chips.push(`<span class="ws-trip-anchor-chip is-hotel">🏨 入住：${hotelTxt}</span>`);
+    } else if (isLast) {
+      if (hotelTxt) chips.push(`<span class="ws-trip-anchor-chip is-hotel">🏨 退房：${hotelTxt}</span>`);
+      chips.push(`<span class="ws-trip-anchor-chip">✈ 返程：${transTxt ? `按行程返回上海（${transTxt.slice(0, 18)}）` : `${card.title} → 返回上海`}</span>`);
+    } else if (hotelTxt) {
+      chips.push(`<span class="ws-trip-anchor-chip is-hotel">🏨 当晚下榻：${hotelTxt}</span>`);
+    }
+    return chips.length ? `<div class="ws-trip-anchor-bar" style="margin:0 0 8px">${chips.join('')}</div>` : '';
+  }
+
   /* 0. Open-Meteo 免密钥实时逐日天气预报 + 远期去年同期气象实测（按目的地经纬度与行程日期精准查询） */
   const weatherCache = new Map();
   function decodeWMO(code) {
@@ -566,7 +602,7 @@ const CastWorkspace = (() => {
     }
     ws.dayItems = ensureDayItems(card, ws);
 
-    let activeTab = 'timeline'; // 'timeline' | 'leave' | 'route'
+    let activeTab = 'route'; // 'route'（默认首屏：行程规划）| 'timeline' | 'leave'
     let showReadyBanner = false;
     const pf = AtlasEngine.getProfileStats().profile;
 
@@ -678,6 +714,8 @@ const CastWorkspace = (() => {
 
       let tabBodyHtml = '';
       if (activeTab === 'timeline') {
+        const shownUrls = new Set(ms.map(m => getMilestoneQuickLink(card, m.title)).filter(Boolean).map(q => q.url));
+        const extraLinks = prepLinks.filter(lk => !shownUrls.has(lk.url));
         tabBodyHtml = `
           ${(showReadyBanner || (allDone && !ws.readyToDepart)) ? `
             <button type="button" class="ws-ready-banner" id="ws-ready-btn">
@@ -718,14 +756,13 @@ const CastWorkspace = (() => {
               <input type="text" id="ws-new-txt" maxlength="40" placeholder="新增筹备项（如：换日元 / 约米其林 / 租相机）..." class="ws-inp-flex"/>
               <button type="button" class="seg-pill" id="ws-add-ms">＋ 添加</button>
             </div>
-          </div>
-          <div class="ws-card">
-            <div class="ws-sec-head" style="margin-bottom:10px">
-              <div><h3 class="serif">订票 · 签证 · 攻略推荐直达</h3><p>已按【${card.title}】的航程与境内外属性自动匹配常用官网</p></div>
-            </div>
-            <div class="ws-prep-links">
-              ${prepLinks.map(lk => `<a class="ws-prep-chip" href="${lk.url}" target="_blank" rel="noopener"><span>${lk.cat}</span><strong>${lk.label} ↗</strong></a>`).join('')}
-            </div>
+            ${extraLinks.length ? `
+              <details class="ws-more-links">
+                <summary>↗ 更多行前补充入口（${extraLinks.length} 项未在上方清单列出的官网）</summary>
+                <div class="ws-prep-links">
+                  ${extraLinks.map(lk => `<a class="ws-prep-chip" href="${lk.url}" target="_blank" rel="noopener"><span>${lk.cat}</span><strong>${lk.label} ↗</strong></a>`).join('')}
+                </div>
+              </details>` : ''}
           </div>
           <div class="ws-card" id="ws-live-weather-box">
             <div class="ws-sec-head" style="margin-bottom:10px">
@@ -798,6 +835,13 @@ const CastWorkspace = (() => {
         const curStyle = AtlasEngine.getProfileStats().profile.planStyle || 'P';
         const isJMode = curStyle === 'J';
         if (isJMode) ensureJSchedule(ws);
+        const endDateISO = addDaysISO(ws.startDate, Math.max(0, ws.days - 1));
+        const tripSummaryBar = `
+          <div class="ws-trip-anchor-bar">
+            <span class="ws-trip-anchor-chip">📅 ${formatCNDateWithWeekday(ws.startDate)} – ${formatCNDateWithWeekday(endDateISO)} · ${ws.days}天${Math.max(1, ws.days - 1)}晚</span>
+            <span class="ws-trip-anchor-chip">✈ ${inferOriginRoute(card, ws)}</span>
+            ${ws.bookings && ws.bookings.hotel ? `<span class="ws-trip-anchor-chip is-hotel">🏨 ${ws.bookings.hotel}</span>` : ''}
+          </div>`;
         const modeSwitchHtml = `
           <div class="ws-mode-switch" role="group" aria-label="行程模式切换">
             <button type="button" class="${!isJMode ? 'on' : ''}" data-set-pstyle="P">✦ P人 · 随性锚点</button>
@@ -809,25 +853,28 @@ const CastWorkspace = (() => {
             <div class="ws-card">
               <div class="ws-sec-head">
                 <div>
-                  <h3 class="serif">每日轻锚点路线</h3>
-                  <p>每天只定 2–3 个核心想去的点，拒绝打卡式加班表 · 点击文字可直接改写</p>
+                  <h3 class="serif">行程规划 · 每日锚点</h3>
+                  <p>已同步出发日期、周几与已订机酒 · 点击文字直接改写</p>
                 </div>
                 <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
                   ${modeSwitchHtml}
                   <button type="button" class="mini-btn" id="ws-reset-days">↻ 重置骨架</button>
                 </div>
               </div>
+              ${tripSummaryBar}
               <div class="ws-days-list">
                 ${ws.dayItems.map((d, di) => {
                   const dw = wxCached && wxCached.days ? wxCached.days.find(x => x.day === d.day) : null;
+                  const dayISO = addDaysISO(ws.startDate, di);
                   return `
                   <div class="ws-day-card">
                     <div class="ws-day-hd">
                       <strong>Day ${d.day}</strong>
-                      <span>${formatCNDate(addDaysISO(ws.startDate, di))}</span>
+                      <span>${formatCNDateWithWeekday(dayISO)}</span>
                       <span class="ws-day-wx-pill" data-day-wx="${d.day}">${dw ? `${dw.ico} ${dw.tMin}°~${dw.tMax}° ${dw.text}` : ''}</span>
                       <button type="button" class="ws-add-anc" data-add-anc="${di}">＋ 加锚点</button>
                     </div>
+                    ${renderDayLogisticsBar(card, ws, di)}
                     <div class="ws-anc-list">
                       ${d.anchors.map((a, ai) => `
                         <div class="ws-anc-item">
@@ -849,27 +896,30 @@ const CastWorkspace = (() => {
             <div class="ws-card">
               <div class="ws-sec-head">
                 <div>
-                  <h3 class="serif">J人精密时刻表</h3>
-                  <p>按具体时间段细化行程与交通衔接 · 导出日历时自动带入精准日程</p>
+                  <h3 class="serif">行程规划 · J人精密时刻表</h3>
+                  <p>已同步日期、周几与已订机酒 · 导出日历自动写入精准时段</p>
                 </div>
                 <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
                   ${modeSwitchHtml}
                   <button type="button" class="mini-btn" id="ws-j-sync">↻ 从轻锚点重置</button>
                 </div>
               </div>
+              ${tripSummaryBar}
               <div class="ws-days-list">
                 ${Array.from({ length: ws.days }, (_, di) => {
                   const dayNum = di + 1;
+                  const dayISO = addDaysISO(ws.startDate, di);
                   const dw = wxCached && wxCached.days ? wxCached.days.find(x => x.day === dayNum) : null;
                   const rows = (ws.jSchedule || []).filter(x => x.day === dayNum).sort((a, b) => String(a.time || '').localeCompare(String(b.time || '')));
                   return `
                   <div class="ws-day-card">
                     <div class="ws-day-hd">
                       <strong>Day ${dayNum}</strong>
-                      <span>${formatCNDate(addDaysISO(ws.startDate, di))}</span>
+                      <span>${formatCNDateWithWeekday(dayISO)}</span>
                       <span class="ws-day-wx-pill" data-day-wx="${dayNum}">${dw ? `${dw.ico} ${dw.tMin}°~${dw.tMax}° ${dw.text}` : ''}</span>
                       <button type="button" class="ws-add-anc" data-j-add="${dayNum}">＋ 加时段</button>
                     </div>
+                    ${renderDayLogisticsBar(card, ws, di)}
                     <div class="ws-anc-list">
                       ${rows.map(r => `
                         <div class="ws-j-row">
@@ -914,13 +964,10 @@ const CastWorkspace = (() => {
 
         tabBodyHtml += `
           <div class="ws-card">
-            <div class="ws-sec-head"><div><h3 class="serif">已订票务与住宿备忘</h3><p>随手记下航班号、车次与酒店名，导出日历时会自动带入</p></div></div>
+            <div class="ws-sec-head"><div><h3 class="serif">已订票务与住宿备忘</h3><p>填写后将自动同步至上方每日行程（Day 1 抵达 / 中途下榻 / 末日返程）及日历导出</p></div></div>
             <div class="ws-book-grid">
               <label class="pl-field"><span>航班 / 高铁车次</span><input type="text" id="ws-bk-trans" value="${(ws.bookings.transport || '').replaceAll('"', '&quot;')}" placeholder="如：MU523 09:20 浦东T1 → 关西"/></label>
               <label class="pl-field"><span>核心住宿 / 民宿</span><input type="text" id="ws-bk-hotel" value="${(ws.bookings.hotel || '').replaceAll('"', '&quot;')}" placeholder="如：京都祇园某町屋（已付可退）"/></label>
-            </div>
-            <div class="pl-links" style="margin-top:10px">
-              ${trans.links.map(l => `<a class="pl-link" href="${l.url}" target="_blank" rel="noopener">↗ ${l.label}</a>`).join('')}
             </div>
           </div>`;
       }
@@ -957,9 +1004,9 @@ const CastWorkspace = (() => {
           </aside>
           <section class="ws-right-col">
             <nav class="ws-tabs">
+              <button type="button" class="pool-tab ${activeTab === 'route' ? 'on' : ''}" data-ws-tab="route">◈ 行程规划 (${ws.days}天)</button>
               <button type="button" class="pool-tab ${activeTab === 'timeline' ? 'on' : ''}" data-ws-tab="timeline">✦ 筹备清单 (${doneCnt}/${ms.length})</button>
               <button type="button" class="pool-tab ${activeTab === 'leave' ? 'on' : ''}" data-ws-tab="leave">✈ 拼假与同行 (${ws.companions.count}人)</button>
-              <button type="button" class="pool-tab ${activeTab === 'route' ? 'on' : ''}" data-ws-tab="route">◈ ${(AtlasEngine.getProfileStats().profile.planStyle || 'P') === 'J' ? '精密日程与账单' : '轻锚点路线'} (${ws.days}天)</button>
             </nav>
             <div class="ws-tab-panel">${tabBodyHtml}</div>
           </section>
@@ -1157,8 +1204,8 @@ const CastWorkspace = (() => {
         };
       });
       const bkT = ov.querySelector('#ws-bk-trans'), bkH = ov.querySelector('#ws-bk-hotel');
-      if (bkT) bkT.onchange = () => { ws.bookings.transport = bkT.value.trim(); persist(); };
-      if (bkH) bkH.onchange = () => { ws.bookings.hotel = bkH.value.trim(); persist(); };
+      if (bkT) bkT.onchange = () => { ws.bookings.transport = bkT.value.trim(); persist(); render(); };
+      if (bkH) bkH.onchange = () => { ws.bookings.hotel = bkH.value.trim(); persist(); render(); };
 
       // 异步拉取 Open-Meteo 实时预报 / 去年同期实测气象并原地无刷新回填
       if (!wxCached && ws.startDate) {
