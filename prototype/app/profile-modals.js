@@ -132,11 +132,28 @@ function openOnboardingModal(onDone) {
         </div>`;
 
       ov.querySelector('#ob-prev').onclick = () => { step = 1; render(); };
+      const titleEl = ov.querySelector('.pl-head h2');
+      const finishBtn = ov.querySelector('#ob-finish');
       ov.querySelectorAll('[data-vis]').forEach(b => {
         b.onclick = () => {
           const id = b.dataset.vis;
-          if (selectedIds.has(id)) selectedIds.delete(id); else selectedIds.add(id);
-          render();
+          const card = AtlasEngine.getCard(id);
+          const lbl = card ? card.title : b.textContent.replace(/^✦\s*/, '');
+          if (selectedIds.has(id)) {
+            selectedIds.delete(id);
+            b.classList.remove('on');
+            b.textContent = lbl;
+          } else {
+            selectedIds.add(id);
+            b.classList.add('on');
+            b.textContent = `✦ ${lbl}`;
+          }
+          if (titleEl) titleEl.textContent = `点亮过往足迹（已选 ${selectedIds.size} 处）`;
+          if (finishBtn) {
+            finishBtn.textContent = selectedIds.size
+              ? `✦ 建档并点亮 ${selectedIds.size} 处足迹`
+              : '✦ 完成建档，从零启程';
+          }
         };
       });
       ov.querySelector('#ob-finish').onclick = () => {

@@ -106,8 +106,8 @@ const AtlasEngine = (() => {
     return include3Star || c.isDefaultActive;
   }
 
-  // 构建当前有效候选池
-  function getEligiblePool({ poolKey, month, include3Star, maxBudget, cats, seasonalTier }) {
+  // 构建当前有效候选池（默认严格排除所有已点亮/补录地点；当季限定可开启 allowRevisitChroma 重游刷未解锁炫彩）
+  function getEligiblePool({ poolKey, month, include3Star, maxBudget, cats, seasonalTier, allowRevisitChroma = false }) {
     return cards.filter(c => {
       if (isActive(c.id)) return false;
       if (!isCardUnlockedByPack(c, include3Star)) return false;
@@ -115,18 +115,21 @@ const AtlasEngine = (() => {
       if (cats && cats.length && !cats.includes(c.category)) return false;
 
       const col = getCol(c.id);
+      const isLit = !!(col && col.status === 'lit');
       const activeRune = getActiveRuneForMonth(c, month);
 
       if (poolKey === 'seasonal') {
         if (!activeRune) return false;
         if (seasonalTier && seasonalTier !== 'all' && c.tier !== seasonalTier) return false;
-        // 已点亮但该月对应炫彩未解锁 → 允许重游进当季池
-        if (col && col.status === 'lit' && col.unlockedChromaIds.includes(activeRune.id)) return false;
+        if (isLit) {
+          if (!allowRevisitChroma) return false;
+          if ((col.unlockedChromaIds || []).includes(activeRune.id)) return false;
+        }
         return true;
       } else {
         if (c.tier !== poolKey) return false;
         if (c.seasonMode === 'exclusive_only' && !activeRune) return false;
-        if (col && col.status === 'lit') return false;
+        if (isLit) return false;
         return true;
       }
     });
@@ -340,6 +343,9 @@ const AtlasEngine = (() => {
       isBackfill
     });
     state.collection[cardId] = prev;
+    if (state.draft && Array.isArray(state.draft.options) && state.draft.options.some(o => o.cardId === cardId)) {
+      state.draft = null;
+    }
     const rewardMsg = isBackfill ? '' : rewardAfterLit(c.tier);
     save();
     return { ok: true, unlockedRune, rewardMsg };
@@ -505,6 +511,9 @@ const AtlasEngine = (() => {
         logs: [{ date: today, actualBudgetCNY: null, personalNote: '建档追忆足迹', stampTag: '还会再来', photos: [], litChromaId: null, isBackfill: true }]
       };
     });
+    if (state.draft && Array.isArray(state.draft.options) && state.draft.options.some(o => visitedIds.includes(o.cardId))) {
+      state.draft = null;
+    }
     save();
     return { ok: true, profile: state.profile };
   }

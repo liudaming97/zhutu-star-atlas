@@ -227,29 +227,7 @@ function bind3DCards(root, onPickCard = null) {
         openPhotoLightbox(e.target.src);
         return;
       }
-      const scene = el.closest('.scene');
-      if (e.target.closest && e.target.closest('.touch-close-btn')) {
-        e.stopPropagation();
-        if (scene) scene.classList.remove('touch-peek');
-        return;
-      }
-      if (e.target.closest && e.target.closest('.touch-action-btn')) {
-        e.stopPropagation();
-        if (onPickCard) onPickCard(el.dataset.cardid);
-        return;
-      }
       if (isPick && onPickCard) {
-        const isTouchLike = window.matchMedia && (window.matchMedia('(hover: none)').matches || window.innerWidth <= 768);
-        if (isTouchLike && veil && scene) {
-          // 手机触屏下点击卡面只展开/收起详情层（可安心滑看风物图集不误触），点底部主钮才确认选定
-          if (!scene.classList.contains('touch-peek')) {
-            root.querySelectorAll('.scene.touch-peek').forEach(s => s.classList.remove('touch-peek'));
-            scene.classList.add('touch-peek');
-          } else if (!e.target.closest('.hover-detail-veil')) {
-            scene.classList.remove('touch-peek');
-          }
-          return;
-        }
         onPickCard(el.dataset.cardid);
       } else {
         el.style.transform = '';
@@ -381,7 +359,69 @@ function showAwakenCeremony(card, res, isBackfill = false) {
   });
 }
 
-/* 图鉴大图详情弹窗（支持在陈列馆切换已解锁季节炫彩皮肤 & 查看卡背） */
+/* 独立风物详情弹层（由卡下独立「详情」按钮触发，彻底释放卡面本身为直接选卡/筹备交互） */
+function openQuickInspectSheet(card, opts = {}) {
+  if (!card) return;
+  const { activeMonth = null, mode = 'pick', onPrimary = null } = opts;
+  const old = document.getElementById('app-modal-overlay');
+  if (old) old.remove();
+
+  const ti = TIER_META[card.tier];
+  const ci = CAT_META[card.category];
+  const activeRune = activeMonth ? AtlasEngine.getActiveRuneForMonth(card, activeMonth) : (card.runes && card.runes[0]);
+  const photos = getLocalPhotosForCard(card);
+
+  const ov = document.createElement('div');
+  ov.id = 'app-modal-overlay';
+  ov.className = 'planner-overlay';
+  ov.innerHTML = `
+    <div class="planner-modal pl-clean-modal inspect-sheet">
+      <div class="pl-head">
+        <div>
+          <h2 class="serif">${card.title}</h2>
+          <p>${ti.short} · ${'✦'.repeat(card.stars)} · ${ci.icon}${ci.label}${activeRune ? ` · ❖ ${activeRune.label}` : ''}</p>
+        </div>
+        <button class="pl-close" id="qi-x" title="关闭返回">×</button>
+      </div>
+      <div class="hd-grid" style="margin-top:12px">
+        <div><span>上海门到门</span><strong>${card.travelHours.toFixed(1)} 小时</strong></div>
+        <div><span>建议天数</span><strong>${card.minDays} 天</strong></div>
+        <div><span>平季参考</span><strong>¥${card.budgetCNY.toLocaleString()}</strong></div>
+        <div><span>最佳航季</span><strong>${card.bestSeason}</strong></div>
+      </div>
+      <p class="hd-hl" style="margin-top:12px;font-size:14px;line-height:1.7">${card.highlight || card.subtitle}</p>
+      <div class="hd-ritual" style="margin-top:8px;font-size:13px"><strong>推荐微仪式：</strong>${card.ritualTask}</div>
+      ${card.softTags && card.softTags.length ? `<div class="hd-tags" style="margin-top:8px">${card.softTags.map(t => `<span>${t}</span>`).join('')}</div>` : ''}
+      <div class="hd-gallery-block" style="margin-top:12px">
+        <div class="hd-gal-label">风物图集（点击图片放大）</div>
+        <div class="inspect-photo-grid">
+          ${photos.map(p => `
+            <figure class="hd-photo-card">
+              <img src="${p.url}" alt="${p.cap}" class="hd-local-img"/>
+              <figcaption>${p.cap}</figcaption>
+            </figure>`).join('')}
+        </div>
+      </div>
+      <div class="modal-footer-bar">
+        <button class="craft-btn back-btn" id="qi-back">← 返回</button>
+        ${onPrimary ? `<button class="craft-btn craft-gold" id="qi-go" style="padding:10px 22px;min-height:44px;font-size:15px">${mode === 'cast' ? '✦ 进入启程筹备' : '✦ 选定此卡 · 落印浇筑'}</button>` : ''}
+      </div>
+    </div>`;
+
+  ov.addEventListener('click', e => {
+    if (e.target === ov) ov.remove();
+  });
+  ov.querySelector('#qi-x').onclick = () => ov.remove();
+  ov.querySelector('#qi-back').onclick = () => ov.remove();
+  const goBtn = ov.querySelector('#qi-go');
+  if (goBtn) goBtn.onclick = () => { ov.remove(); onPrimary(); };
+  ov.querySelectorAll('.hd-local-img').forEach(img => {
+    img.onclick = e => { e.stopPropagation(); openPhotoLightbox(img.src); };
+  });
+  document.body.appendChild(ov);
+}
+
+/* 图鉴大图详情弹窗（支持在陈列馆切换已解锁季节炫彩皮肤、查看卡背、竖屏顶部常驻返回 & 横屏左右双栏） */
 function openCardDetailModal(card, onUpdate) {
   const old = document.getElementById('app-modal-overlay');
   if (old) old.remove();
@@ -393,37 +433,46 @@ function openCardDetailModal(card, onUpdate) {
   const cid = `det_${card.id}`;
 
   const chromaBtns = isLit && card.runes.length
-    ? `<div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center">
-         <button class="pool-tab ${!curChroma ? 'on' : ''}" style="padding:9px 18px;font-size:14px" data-eq="">基础全彩</button>
+    ? `<div class="detail-chroma-bar">
+         <button class="pool-tab ${!curChroma ? 'on' : ''}" style="padding:8px 15px;font-size:13px" data-eq="">基础全彩</button>
          ${card.runes.map(r => {
            const own = col.unlockedChromaIds.includes(r.id);
            return own
-             ? `<button class="pool-tab seasonal ${curChroma === r.id ? 'on' : ''}" style="padding:9px 18px;font-size:14px" data-eq="${r.id}">
+             ? `<button class="pool-tab seasonal ${curChroma === r.id ? 'on' : ''}" style="padding:8px 15px;font-size:13px" data-eq="${r.id}">
                   ❖ ${r.label} (${r.monthsText})
                 </button>`
-             : `<button class="pool-tab seasonal is-unlockable" style="padding:9px 18px;font-size:14px" data-unlock-rune="${r.id}" title="点击补充该季旅行档案以解锁此炫彩">
-                  🔒 ${r.label} (${r.monthsText}) · 点击解锁
+             : `<button class="pool-tab seasonal is-unlockable" style="padding:8px 15px;font-size:13px" data-unlock-rune="${r.id}" title="点击补充该季旅行档案以解锁此炫彩">
+                  🔒 ${r.label} (${r.monthsText}) · 解锁
                 </button>`;
          }).join('')}
        </div>` : '';
 
   const overlay = document.createElement('div');
   overlay.id = 'app-modal-overlay';
-  overlay.className = 'planner-overlay';
+  overlay.className = 'planner-overlay detail-modal-overlay';
   overlay.innerHTML = `
-    <div class="grand-slot" style="width:auto;padding-top:16px;gap:16px">
-      ${renderFullCardHTML(card, { domId: cid, state: st, chromaId: curChroma, col })}
-      ${chromaBtns}
-      <div class="modal-footer-bar" style="min-width:340px;max-width:600px;border-top-color:rgba(244,210,125,.24)">
-        <div style="display:flex;gap:8px;align-items:center">
-          <button class="craft-btn back-btn" id="det-close">← 返回</button>
-          ${isLit ? `<button type="button" class="mini-btn" id="det-unlight" style="color:#fca5a5;border-color:rgba(248,113,113,.42);padding:7px 11px;font-size:12px" title="误点亮时放归待抽池">放归星池</button>` : ''}
-        </div>
-        <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end">
-          <button class="craft-btn craft-azure" id="det-plan" style="padding:10px 18px;min-height:44px;font-size:15px">${iconSpan('compass')}<span>启程筹备</span></button>
-          ${!isLit
-            ? `<button class="craft-btn craft-gold" id="det-backfill" style="padding:10px 18px;min-height:44px;font-size:15px">${iconSpan('awaken')}<span>补登足迹</span></button>`
-            : `<button class="craft-btn craft-gold" id="det-archive" style="padding:10px 18px;min-height:44px;font-size:15px">${iconSpan('atlas')}<span>补充旅行档案</span></button>`}
+    <div class="detail-top-bar">
+      <button class="craft-btn back-btn" id="det-top-close">← 返回收藏</button>
+      <span class="detail-flip-tip">轻点卡面翻转看卡背</span>
+      <button class="pl-close" id="det-x" title="关闭">×</button>
+    </div>
+    <div class="detail-modal-layout">
+      <div class="detail-card-col grand-slot">
+        ${renderFullCardHTML(card, { domId: cid, state: st, chromaId: curChroma, col })}
+      </div>
+      <div class="detail-side-col">
+        ${chromaBtns}
+        <div class="modal-footer-bar detail-footer-bar">
+          <div style="display:flex;gap:8px;align-items:center">
+            <button class="craft-btn back-btn" id="det-close">← 返回</button>
+            ${isLit ? `<button type="button" class="mini-btn" id="det-unlight" style="color:#fca5a5;border-color:rgba(248,113,113,.42);padding:7px 11px;font-size:12px" title="误点亮时放归待抽池">放归星池</button>` : ''}
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end">
+            <button class="craft-btn craft-azure" id="det-plan" style="padding:10px 16px;min-height:42px;font-size:14px">${iconSpan('compass')}<span>启程筹备</span></button>
+            ${!isLit
+              ? `<button class="craft-btn craft-gold" id="det-backfill" style="padding:10px 16px;min-height:42px;font-size:14px">${iconSpan('awaken')}<span>补登足迹</span></button>`
+              : `<button class="craft-btn craft-gold" id="det-archive" style="padding:10px 16px;min-height:42px;font-size:14px">${iconSpan('atlas')}<span>旅行档案</span></button>`}
+          </div>
         </div>
       </div>
     </div>`;
@@ -442,6 +491,8 @@ function openCardDetailModal(card, onUpdate) {
   }
 
   overlay.querySelector('#det-close').onclick = () => overlay.remove();
+  overlay.querySelector('#det-top-close').onclick = () => overlay.remove();
+  overlay.querySelector('#det-x').onclick = () => overlay.remove();
   const ul = overlay.querySelector('#det-unlight');
   if (ul) ul.onclick = () => confirmUnlightCard(card, () => { if (onUpdate) onUpdate(); });
   overlay.querySelector('#det-plan').onclick = () => openAppPlanner(card, onUpdate);

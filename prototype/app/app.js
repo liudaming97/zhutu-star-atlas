@@ -4,11 +4,13 @@ const UI = {
   atlasMode: 'gallery', // 'gallery' | 'map'
   atlasDensity: (typeof localStorage !== 'undefined' && localStorage.getItem('zhutu_atlas_density')) || 'showcase', // 'showcase' | 'compact'
   pwaPrompt: null,
+  pendingDrawFocusIdx: null,
   drawFilter: {
     poolKey: 'stone',
     month: new Date().getMonth() + 1,
     include3Star: false,
     prefer5Star: false,
+    allowRevisitChroma: false,
     maxBudget: '',
     cats: [],
     seasonalTier: 'all'
@@ -46,12 +48,16 @@ function goView(v) {
 }
 
 function renderApp() {
+  const prevY = UI.view === 'atlas' ? window.scrollY : 0;
   ExpeditionMap.refresh();
   const root = document.getElementById('app-shell');
   if (UI.view === 'home') renderHomeLobby(root);
   else if (UI.view === 'draw') renderDrawStage(root);
   else if (UI.view === 'active') renderActiveVault(root);
-  else renderAtlasGallery(root);
+  else {
+    renderAtlasGallery(root);
+    if (prevY > 0) requestAnimationFrame(() => window.scrollTo({ top: prevY, behavior: 'instant' }));
+  }
 }
 
 /* ==================== 1. 首页大厅：全屏 3D 立体远征地图（支持分大区点击放大）+ 3 枚主线大入口 ==================== */
@@ -149,24 +155,31 @@ function renderDrawStage(root) {
   let bodyHtml = '';
   if (s.draft && s.draft.options && s.draft.options.length) {
     const dMonth = s.draft.filterCfg.month;
+    const isSeasonalDraft = (s.draft.filterCfg && s.draft.filterCfg.poolKey === 'seasonal') || f.poolKey === 'seasonal';
     bodyHtml = `
       <div class="grand-cards-row">
         ${s.draft.options.map((opt, idx) => {
           const card = AtlasEngine.getCard(opt.cardId);
+          const activeRune = AtlasEngine.getActiveRuneForMonth(card, dMonth);
+          const drawState = (isSeasonalDraft && activeRune) ? 'chroma' : 'preview';
+          const drawChromaId = (isSeasonalDraft && activeRune) ? activeRune.id : null;
           return `
-            <div class="grand-slot">
-              ${renderFullCardHTML(card, { domId: `hex_${idx}_${card.id}`, state: 'preview', activeMonth: dMonth, pickMode: true })}
-              <button class="craft-round" data-reroll="${idx}" title="${opt.rerolled ? '已轮换' : '轮换此张'}" ${opt.rerolled ? 'disabled' : ''}>
-                ${iconSpan('reroll')}
-              </button>
+            <div class="grand-slot" data-slot-idx="${idx}">
+              ${renderFullCardHTML(card, { domId: `hex_${idx}_${card.id}`, state: drawState, chromaId: drawChromaId, activeMonth: dMonth, pickMode: true })}
+              <div class="slot-quick-actions">
+                <button type="button" class="seg-pill slot-detail-btn" data-inspect-card="${card.id}" data-inspect-month="${dMonth}" data-inspect-mode="pick" title="查看风物详情与实拍图集">ℹ 详情</button>
+                <button class="craft-round" data-reroll="${idx}" title="${opt.rerolled ? '已轮换' : '轮换此张'}" ${opt.rerolled ? 'disabled' : ''}>
+                  ${iconSpan('reroll')}
+                </button>
+              </div>
             </div>`;
         }).join('')}
       </div>
       <div class="mobile-swipe-dots" id="swipe-dots">
         ${s.draft.options.map((_, i) => `<button type="button" class="ms-dot ${i===0?'on':''}" data-dot="${i}" aria-label="第${i+1}张"></button>`).join('')}
       </div>
-      <div class="mobile-swipe-hint">← 左右滑动对比三张候选 · 轻点卡面看详情 →</div>
-      <div style="margin-top:22px">
+      <div class="mobile-swipe-hint">← 左右滑动对比 · 点卡直接选定 · 点「详情」看风物 →</div>
+      <div style="margin-top:20px">
         <button class="craft-btn craft-bronze" id="btn-recast" style="min-width:250px">
           ${iconSpan('reroll')}<span>重铸星盘（余 ${s.tokens.recast}）</span>
         </button>
@@ -193,7 +206,8 @@ function renderDrawStage(root) {
       ${pools.map(p => `<button class="pool-tab ${p.cls||''} ${f.poolKey===p.k?'on':''}" data-pool="${p.k}">${p.label}</button>`).join('')}
     </div>
     <div class="draw-quick-strip">
-      <button class="seg-pill ${f.prefer5Star?'on':''}" id="btn-prefer5">★ 五星优先${f.prefer5Star ? ' · 已开启' : ''}</button>
+      <button class="seg-pill ${f.prefer5Star?'on':''}" id="btn-prefer5">★ 五星优先${f.prefer5Star ? ' · 开' : ''}</button>
+      ${f.poolKey === 'seasonal' ? `<button class="seg-pill ${f.allowRevisitChroma?'on':''}" id="btn-revisit-chroma" title="开启后允许重游已点亮地点以解锁当季未拥有炫彩">❖ 重游刷炫彩${f.allowRevisitChroma ? ' · 开' : ''}</button>` : ''}
       <button class="direct-search-link" id="btn-top-direct">⌕ 定向寻卡</button>
     </div>
     <main class="grand-stage">${bodyHtml}</main>`;
@@ -222,6 +236,23 @@ function renderDrawStage(root) {
     showToast(UI.drawFilter.prefer5Star ? '已开启「五星优先」' : '已恢复均衡概率');
     renderApp();
   };
+  const rvBtn = root.querySelector('#btn-revisit-chroma');
+  if (rvBtn) rvBtn.onclick = () => {
+    UI.drawFilter.allowRevisitChroma = !UI.drawFilter.allowRevisitChroma;
+    AtlasEngine.getState().draft = null;
+    showToast(UI.drawFilter.allowRevisitChroma ? '已允许当季池重游刷未解锁炫彩' : '已过滤所有已去过/补录地点');
+    renderApp();
+  };
+  root.querySelectorAll('[data-inspect-card]').forEach(b => {
+    b.onclick = () => {
+      const card = AtlasEngine.getCard(b.dataset.inspectCard);
+      openQuickInspectSheet(card, {
+        activeMonth: Number(b.dataset.inspectMonth) || f.month,
+        mode: b.dataset.inspectMode || 'pick',
+        onPrimary: () => handlePickCard(card.id)
+      });
+    };
+  });
   root.querySelectorAll('[data-pool]').forEach(b => b.onclick = () => {
     UI.drawFilter.poolKey = b.dataset.pool;
     AtlasEngine.getState().draft = null;
@@ -247,8 +278,10 @@ function renderDrawStage(root) {
     renderApp();
   };
   root.querySelectorAll('[data-reroll]').forEach(b => b.onclick = () => {
-    const res = AtlasEngine.rerollSlot(Number(b.dataset.reroll));
+    const idx = Number(b.dataset.reroll);
+    const res = AtlasEngine.rerollSlot(idx);
     if (!res.ok) return showToast(res.msg);
+    UI.pendingDrawFocusIdx = idx;
     showToast(`已轮换为【${res.card.title}】`);
     renderApp();
   });
@@ -279,6 +312,7 @@ function renderActiveVault(root) {
                ${planHtml}
                <div class="clean-meta-line">⏳ 距封匣余 <strong style="color:#fce3a2">${leftDays} 天</strong> · ${ti.name}</div>
                <div class="clean-actions">
+                 <button type="button" class="craft-round" data-inspect-card="${card.id}" title="查看风物详情与图集" style="font-size:15px;font-weight:700">ℹ</button>
                  <button class="craft-btn craft-gold" data-lit="${slot.uid}" data-cid="${card.id}">${iconSpan('awaken')}<span>浇筑点亮</span></button>
                  <button class="craft-round" data-more="${slot.uid}" title="延期或暂封归匣">${iconSpan('more')}</button>
                </div>
@@ -289,7 +323,7 @@ function renderActiveVault(root) {
          <div class="mobile-swipe-dots" id="swipe-dots">
            ${s.activeSlots.map((_, i) => `<button type="button" class="ms-dot ${i===0?'on':''}" data-dot="${i}" aria-label="第${i+1}张"></button>`).join('')}
          </div>
-         <div class="mobile-swipe-hint">← 左右滑动切换在途星卡 · 轻点卡面筹备启程 →</div>` : ''}`;
+         <div class="mobile-swipe-hint">← 左右滑动切换在途星卡 · 点卡直接筹备启程 →</div>` : ''}`;
 
   root.innerHTML = `
     <header class="sub-topbar">
@@ -306,6 +340,15 @@ function renderActiveVault(root) {
   // 点击浇筑卡面或计划槽直接进入启程筹备
   bind3DCards(root, cardId => openAppPlanner(AtlasEngine.getCard(cardId), renderApp));
   bindMobileSwipeDots(root);
+  root.querySelectorAll('[data-inspect-card]').forEach(b => {
+    b.onclick = () => {
+      const card = AtlasEngine.getCard(b.dataset.inspectCard);
+      openQuickInspectSheet(card, {
+        mode: 'cast',
+        onPrimary: () => openAppPlanner(card, renderApp)
+      });
+    };
+  });
   root.querySelectorAll('[data-plan]').forEach(b => b.onclick = () => openAppPlanner(AtlasEngine.getCard(b.dataset.plan), renderApp));
   root.querySelector('#btn-back').onclick = () => goView('home');
   const gd = root.querySelector('#go-draw-now'); if (gd) gd.onclick = () => goView('draw');
@@ -546,8 +589,11 @@ function openDrawFilterDrawer() {
         <option value="metropolis" ${f.cats[0]==='metropolis'?'selected':''}>✦ 都市</option>
       </select>
     </div>
-    <label style="display:flex;align-items:center;gap:8px;font-size:14px;margin:12px 0;cursor:pointer">
+    <label style="display:flex;align-items:center;gap:8px;font-size:14px;margin:12px 0 8px;cursor:pointer">
       <input type="checkbox" id="df-5" ${f.prefer5Star?'checked':''}/> ★ 五星优先（优先出现 5★ 典藏）
+    </label>
+    <label style="display:flex;align-items:center;gap:8px;font-size:14px;margin:0 0 8px;cursor:pointer">
+      <input type="checkbox" id="df-rv" ${f.allowRevisitChroma?'checked':''}/> ❖ 当季限定允许重游已点亮地点（刷未解锁炫彩）
     </label>
     <label style="display:flex;align-items:center;gap:8px;font-size:14px;margin:0 0 6px;cursor:pointer">
       <input type="checkbox" id="df-3" ${f.include3Star?'checked':''}/> 纳入 3★ 备选库（扩容至全量 298 城）
@@ -564,7 +610,9 @@ function openDrawFilterDrawer() {
       const c = ov.querySelector('#df-c').value;
       f.cats = c ? [c] : [];
       f.prefer5Star = ov.querySelector('#df-5').checked;
+      f.allowRevisitChroma = ov.querySelector('#df-rv').checked;
       f.include3Star = ov.querySelector('#df-3').checked;
+      AtlasEngine.getState().draft = null;
       ov.remove(); renderApp();
     };
   });
@@ -798,8 +846,12 @@ function openMapSpotCard(marker, originPt) {
   ov.id = 'map-spot-overlay';
   ov.className = 'map-pop-overlay';
   ov.innerHTML = `
-    <div class="map-pop-card grand-slot" id="map-pop-box" style="width:316px;padding-top:0;transform:translate(${dx.toFixed(1)}px,${dy.toFixed(1)}px) scale(0.14);opacity:0">
+    <div class="map-pop-card grand-slot" id="map-pop-box" style="width:min(82vw,316px);padding-top:0;transform:translate(${dx.toFixed(1)}px,${dy.toFixed(1)}px) scale(0.14);opacity:0">
       ${renderFullCardHTML(card, { domId: `spot_${card.id}`, state: 'preview', activeMonth: curMonth, pickMode: true })}
+      <div class="slot-quick-actions" style="margin-top:4px">
+        <button type="button" class="craft-btn back-btn" id="mp-close" style="padding:8px 16px;min-height:38px;font-size:13px">← 返回</button>
+        <button type="button" class="seg-pill slot-detail-btn" id="mp-detail">ℹ 详情</button>
+      </div>
     </div>`;
   document.body.appendChild(ov);
 
@@ -812,6 +864,25 @@ function openMapSpotCard(marker, originPt) {
     }
     setTimeout(() => ov.remove(), 380);
   }
+  const mpClose = ov.querySelector('#mp-close');
+  if (mpClose) mpClose.onclick = e => { e.stopPropagation(); closeWithShrink(); };
+  const mpDet = ov.querySelector('#mp-detail');
+  if (mpDet) mpDet.onclick = e => {
+    e.stopPropagation();
+    openQuickInspectSheet(card, {
+      activeMonth: curMonth,
+      mode: 'pick',
+      onPrimary: () => {
+        const res = AtlasEngine.lockCard(card.id);
+        if (!res.ok) return showToast(res.msg);
+        ov.remove();
+        playCastToMapCeremony(card, {
+          onDepartNow: c => { goView('active'); setTimeout(() => openAppPlanner(c, renderApp), 120); },
+          onWait: c => { showToast(`【${c.title}】已浇筑落位，随时可点击地图上的立体星卡启程`); }
+        });
+      }
+    });
+  };
 
   // 点击卡面直接定向选卡（触发铸模飞落地图过场）
   bind3DCards(ov, cardId => {
@@ -844,8 +915,24 @@ function openMapSpotCard(marker, originPt) {
 function bindMobileSwipeDots(root) {
   const row = root.querySelector('.grand-cards-row');
   const dots = [...root.querySelectorAll('#swipe-dots .ms-dot')];
-  if (!row || !dots.length) return;
+  if (!row) return;
   const slots = [...row.querySelectorAll('.grand-slot')];
+
+  // 单张轮换刷新后：立即保持当前槽位居中（不跳回最左第一张）并触发轻闪烁提示
+  if (UI.pendingDrawFocusIdx != null && slots[UI.pendingDrawFocusIdx]) {
+    const focusIdx = UI.pendingDrawFocusIdx;
+    UI.pendingDrawFocusIdx = null;
+    const targetSlot = slots[focusIdx];
+    requestAnimationFrame(() => {
+      const targetLeft = targetSlot.offsetLeft + targetSlot.offsetWidth / 2 - row.clientWidth / 2;
+      row.scrollTo({ left: Math.max(0, targetLeft), behavior: 'instant' });
+      dots.forEach((dot, i) => dot.classList.toggle('on', i === focusIdx));
+      targetSlot.classList.add('slot-just-swapped');
+      setTimeout(() => targetSlot.classList.remove('slot-just-swapped'), 900);
+    });
+  }
+
+  if (!dots.length) return;
   dots.forEach((d, idx) => {
     d.onclick = () => {
       if (slots[idx]) slots[idx].scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
@@ -884,29 +971,43 @@ ExpeditionMap.setMarkerListener((marker, pt) => openMapSpotCard(marker, pt));
 ExpeditionMap.setPackListener(pack => openPackConfirmModal(pack, renderApp));
 ExpeditionMap.setPhotoCardListener((card, col, photos) => openPhotoShowcaseLightbox(card, col, photos, renderApp));
 
-/* 全局统一 Esc 逐层返回：二次确认 → 图片灯箱 → 弹窗/抽屉 → 地图浮卡 → 收藏地图切回画廊 → 子页面返地图 → 放大返全球 */
-window.addEventListener('keydown', e => {
-  if (e.key !== 'Escape') return;
+/* 全局统一逐层返回（桌面 Esc 与手机物理/手势返回键共用）：二次确认 → 灯箱 → 弹窗/抽屉 → 地图浮卡 → 收藏地图返画廊 → 子页返地图 → 放大返全球 */
+function closeTopLayer() {
   const pickBar = document.getElementById('map-pick-banner');
-  if (pickBar) { const c = pickBar.querySelector('#mp-cancel'); if (c) c.click(); return; }
+  if (pickBar) { const c = pickBar.querySelector('#mp-cancel'); if (c) c.click(); return true; }
   const cf = document.getElementById('app-confirm-overlay');
-  if (cf) { cf.remove(); return; }
+  if (cf) { cf.remove(); return true; }
   const lb = document.getElementById('photo-lightbox');
-  if (lb) { lb.remove(); return; }
+  if (lb) { lb.remove(); return true; }
   const modal = document.getElementById('app-modal-overlay');
   if (modal) {
     if (typeof modal._onEscClose === 'function') modal._onEscClose();
     else modal.remove();
-    return;
+    return true;
   }
   const spot = document.getElementById('map-spot-overlay');
-  if (spot) { spot.click(); return; }
+  if (spot) { spot.click(); return true; }
   const waitBtn = document.getElementById('cast-wait');
-  if (waitBtn) { waitBtn.click(); return; }
-  if (UI.view === 'atlas' && UI.atlasMode === 'map') { UI.atlasMode = 'gallery'; goView('atlas'); return; }
-  if (UI.view !== 'home') { goView('home'); return; }
-  if (ExpeditionMap.getRegion().id !== 'global') { ExpeditionMap.focusRegion('global'); }
+  if (waitBtn) { waitBtn.click(); return true; }
+  if (UI.view === 'atlas' && UI.atlasMode === 'map') { UI.atlasMode = 'gallery'; goView('atlas'); return true; }
+  if (UI.view !== 'home') { goView('home'); return true; }
+  if (ExpeditionMap.getRegion().id !== 'global') { ExpeditionMap.focusRegion('global'); return true; }
+  return false;
+}
+
+window.addEventListener('keydown', e => {
+  if (e.key === 'Escape') closeTopLayer();
 });
+
+// 手机端侧滑返回拦截：优先逐层关闭弹层或退回地图，避免误退出网页
+try {
+  history.replaceState({ zhutuGuard: 1 }, '');
+  history.pushState({ zhutuGuard: 2 }, '');
+  window.addEventListener('popstate', () => {
+    const handled = closeTopLayer();
+    if (handled) history.pushState({ zhutuGuard: 2 }, '');
+  });
+} catch (_) {}
 
 renderApp();
 if (!AtlasEngine.getState().profile.initialized) {
