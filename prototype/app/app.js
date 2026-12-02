@@ -100,6 +100,16 @@ function renderHomeLobby(root) {
         </div>
       </div>
 
+      ${(() => {
+        const lt = typeof OnTripToday !== 'undefined' ? OnTripToday.findActiveTripToday() : null;
+        if (!lt) return '';
+        return `
+          <button type="button" class="home-ontrip-banner" id="btn-home-ontrip" data-ontrip-id="${lt.card.id}">
+            <span>✦ 正在旅途中 · 【${lt.card.title}】Day ${lt.dayIndex + 1}</span>
+            <strong>📍 打开今日随行卡 →</strong>
+          </button>`;
+      })()}
+
       <div class="home-bottom">
         <button class="craft-btn craft-gold lobby-btn" id="enter-draw">
           ${iconSpan('astrolabe')}
@@ -135,6 +145,11 @@ function renderHomeLobby(root) {
   root.querySelector('#btn-home-profile').onclick = () => openProfileModal(renderApp);
   root.querySelector('#btn-home-packs').onclick = () => openPackWorkshopModal(renderApp);
   root.querySelector('#btn-home-settings').onclick = openSettingsDrawer;
+  const otBtn = root.querySelector('#btn-home-ontrip');
+  if (otBtn) otBtn.onclick = () => {
+    const c = AtlasEngine.getCard(otBtn.dataset.ontripId);
+    if (c && typeof OnTripToday !== 'undefined') OnTripToday.open(c, renderApp);
+  };
   const mg = root.querySelector('#btn-map-global');
   if (mg) mg.onclick = () => ExpeditionMap.focusRegion('global');
 }
@@ -948,10 +963,11 @@ function openSettingsDrawer() {
       </div>
     </div>
     <div class="drawer-row">
-      <span>地图羊皮纸地形风格（实时生效）</span>
+      <span>地图羊皮纸地形风格与源（国内无代理推荐「国内极速」）</span>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">
         <button class="seg-pill ${curMapStyle==='physical'?'on':''}" data-ms="physical">古羊皮自然地貌</button>
         <button class="seg-pill ${curMapStyle==='relief'?'on':''}" data-ms="relief">纯雕塑山影浮雕</button>
+        <button class="seg-pill ${curMapStyle==='amap'?'on':''}" data-ms="amap">⚡ 国内极速羊皮图</button>
       </div>
     </div>
     <div class="drawer-row">
@@ -964,6 +980,7 @@ function openSettingsDrawer() {
     </div>
     <div style="display:flex;flex-direction:column;gap:10px;margin-top:14px">
       <button class="craft-btn craft-bronze" id="st-pwa" style="min-height:46px;padding:10px 18px;font-size:15px">📱 添加到手机主屏幕（PWA 全屏模式）</button>
+      <button class="craft-btn" id="st-tut" style="min-height:44px;padding:10px 18px;font-size:14.5px;border-color:rgba(126,242,214,.48);color:#b8fff0">✦ 重温六幕新手教程（模拟点亮）</button>
       <button class="craft-btn craft-azure" id="st-profile" style="min-height:46px;padding:10px 18px;font-size:15px">查看 / 重新建档行者资料</button>
       <button class="craft-btn craft-gold" id="st-demo" style="min-height:46px;padding:10px 18px;font-size:15px">载入四卡标杆示范档</button>
       <button class="craft-btn" id="st-reset" style="min-height:46px;padding:10px 18px;font-size:15px">清空本地存档重新建档</button>
@@ -1028,6 +1045,8 @@ function openSettingsDrawer() {
         ? 'iPhone：点底部「分享」按钮 → 选择「添加到主屏幕」即可全屏运行'
         : '手机浏览器点右上角菜单 →「添加到主屏幕 / 安装应用」即可全屏运行');
     };
+    const tutBtn = ov.querySelector('#st-tut');
+    if (tutBtn) tutBtn.onclick = () => { ov.remove(); if (typeof StarTutorial !== 'undefined') StarTutorial.start(); };
     ov.querySelector('#st-profile').onclick = () => { ov.remove(); openProfileModal(renderApp); };
     ov.querySelector('#st-demo').onclick = () => { AtlasEngine.seedDemoData(); ov.remove(); showToast('已载入四卡标杆示范档'); renderApp(); };
     ov.querySelector('#st-reset').onclick = () => { AtlasEngine.resetAll(); ov.remove(); showToast('存档已清空，进入行者建档'); renderApp(); openOnboardingModal(renderApp); };
@@ -1186,6 +1205,8 @@ ExpeditionMap.setPhotoCardListener((card, col, photos) => openPhotoShowcaseLight
 
 /* 全局统一逐层返回（桌面 Esc 与手机物理/手势返回键共用）：二次确认 → 灯箱 → 弹窗/抽屉 → 地图浮卡 → 收藏地图返画廊 → 子页返地图 → 放大返全球 */
 function closeTopLayer() {
+  const ot = document.getElementById('ontrip-today-overlay');
+  if (ot) { if (typeof ot._onEscClose === 'function') ot._onEscClose(); else ot.remove(); return true; }
   const tut = document.getElementById('tutorial-sandbox-overlay');
   if (tut) { if (typeof tut._onEscClose === 'function') tut._onEscClose(); else tut.remove(); return true; }
   const ai = document.getElementById('ai-planner-overlay');

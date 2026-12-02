@@ -57,6 +57,7 @@ const StarCompanion = (() => {
       document.getElementById('app-modal-overlay') ||
       document.getElementById('ai-planner-overlay') ||
       document.getElementById('invite-poster-overlay') ||
+      document.getElementById('ontrip-today-overlay') ||
       document.getElementById('tutorial-sandbox-overlay')
     );
   }
@@ -167,6 +168,18 @@ const StarCompanion = (() => {
     if (isSilent() || hasBlockingOverlay()) return;
     const diag = getDiagnosis();
     const tutDone = localStorage.getItem('zhutu_tutorial_done_v1') === '1';
+    const liveTrip = (typeof OnTripToday !== 'undefined') ? OnTripToday.findActiveTripToday() : null;
+
+    if (viewName === 'home' && liveTrip) {
+      showBubble(`旅途愉快！今天是【${liveTrip.card.title}】Day ${liveTrip.dayIndex + 1}，已备好单手随行卡：一键导航、打卡、随手拍直通归来点亮！`, {
+        tipId: `ontrip_${liveTrip.card.id}_${new Date().toISOString().slice(0, 10)}`,
+        mood: 'excited',
+        actions: [
+          { label: '📍 打开今日随行卡', primary: true, onClick: () => OnTripToday.open(liveTrip.card, () => typeof renderApp === 'function' && renderApp()) }
+        ]
+      });
+      return;
+    }
 
     if (viewName === 'home' && !tutDone && diag.st.litCount === 0 && diag.s.activeSlots.length === 0) {
       showBubble('初会星海，行者安好。我乃司仪星灵「玑衡」，要不要花 60 秒先亲手体验一次模拟点亮？', {

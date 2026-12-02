@@ -966,7 +966,10 @@ const CastWorkspace = (() => {
 
         tabBodyHtml += `
           <div class="ws-card">
-            <div class="ws-sec-head"><div><h3 class="serif">已订票务与住宿备忘</h3><p>填写后将自动同步至上方每日行程（Day 1 抵达 / 中途下榻 / 末日返程）及日历导出</p></div></div>
+            <div class="ws-sec-head">
+              <div><h3 class="serif">已订票务与住宿备忘</h3><p>填写后将自动同步至上方每日行程（Day 1 抵达 / 中途下榻 / 末日返程）及日历导出</p></div>
+              <button type="button" class="mini-btn on" id="ws-parse-sms" style="padding:6px 12px;font-size:12px">✦ 粘贴订单短信识别</button>
+            </div>
             <div class="ws-book-grid">
               <label class="pl-field"><span>航班 / 高铁车次</span><input type="text" id="ws-bk-trans" value="${(ws.bookings.transport || '').replaceAll('"', '&quot;')}" placeholder="如：MU523 09:20 浦东T1 → 关西"/></label>
               <label class="pl-field"><span>核心住宿 / 民宿</span><input type="text" id="ws-bk-hotel" value="${(ws.bookings.hotel || '').replaceAll('"', '&quot;')}" placeholder="如：京都祇园某町屋（已付可退）"/></label>
@@ -982,6 +985,7 @@ const CastWorkspace = (() => {
             <span>${TIER_META[card.tier].short} · ${'✦'.repeat(card.stars)} · ${countdownTxt}</span>
           </div>
           <div class="ws-top-actions">
+            <button type="button" class="seg-pill on" id="ws-top-ontrip" title="打开单手「旅途中今日随行卡」：打卡、直达导航、随手拍直通归档">📍 今日随行</button>
             <button type="button" class="seg-pill" id="ws-top-poster">✦ 邀约海报</button>
             ${isInActive ? `<button type="button" class="craft-btn craft-gold ws-lit-btn" id="ws-lit-now">${iconSpan('awaken')}<span>归来点亮</span></button>` : ''}
           </div>
@@ -1018,6 +1022,13 @@ const CastWorkspace = (() => {
       const closeAll = () => { persist(); ov.remove(); if (onChanged) onChanged(); };
       ov._onEscClose = closeAll;
       ov.querySelector('#ws-close').onclick = closeAll;
+      const otTop = ov.querySelector('#ws-top-ontrip');
+      if (otTop) otTop.onclick = () => {
+        persist();
+        if (typeof OnTripToday !== 'undefined') {
+          OnTripToday.open(card, () => { render(); if (onChanged) onChanged(); });
+        }
+      };
       ov.querySelector('#ws-top-poster').onclick = () => { persist(); openInvitePosterModal(card, ws); };
       const litBtn = ov.querySelector('#ws-lit-now');
       if (litBtn && activeSlot) {
@@ -1211,6 +1222,19 @@ const CastWorkspace = (() => {
           persist(); render();
         };
       });
+      const smsBtn = ov.querySelector('#ws-parse-sms');
+      if (smsBtn) smsBtn.onclick = () => {
+        if (typeof AIPlanner !== 'undefined' && AIPlanner.openBookingParserModal) {
+          AIPlanner.openBookingParserModal({
+            card, ws,
+            onApplied: () => {
+              ws.dayItems = ensureDayItems(card, ws);
+              persist();
+              render();
+            }
+          });
+        }
+      };
       const bkT = ov.querySelector('#ws-bk-trans'), bkH = ov.querySelector('#ws-bk-hotel');
       if (bkT) bkT.onchange = () => { ws.bookings.transport = bkT.value.trim(); persist(); render(); };
       if (bkH) bkH.onchange = () => { ws.bookings.hotel = bkH.value.trim(); persist(); render(); };

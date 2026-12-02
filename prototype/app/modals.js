@@ -242,6 +242,36 @@ function openLightUpModal({ uid = null, card, isBackfill = false, onDone }) {
   let selectedStamp = '';
   let uploadedPhotos = [];
   const today = fmtISO(new Date());
+  let prefillDate = today;
+  let prefillCost = '';
+  let prefillNote = '';
+  let prefillBanner = '';
+
+  // 归来点亮时自动读取浇筑工作台与「今日随行卡」里沉淀的随手拍照片、手记与实际花销！
+  if (!isBackfill && typeof AtlasEngine !== 'undefined' && AtlasEngine.isActive(card.id)) {
+    const ws = AtlasEngine.getSlotWorkspace(card.id);
+    if (ws.startDate) prefillDate = ws.startDate;
+    const totalExp = (ws.jExpenses || []).reduce((acc, x) => acc + (Number(x.amount) || 0), 0);
+    if (totalExp > 0) {
+      prefillCost = String(Math.round(totalExp / Math.max(1, (ws.companions && ws.companions.count) || 1)));
+    }
+    const td = ws.tripDraft;
+    if (td) {
+      if (Array.isArray(td.photos) && td.photos.length) {
+        uploadedPhotos = td.photos.map(p => AtlasEngine.resolvePhoto(p)).filter(Boolean).slice(0, 6);
+      }
+      if (Array.isArray(td.notes) && td.notes.length) {
+        prefillNote = td.notes.map(n => n.text).join('；').slice(0, 40);
+      }
+    }
+    const autoParts = [];
+    if (uploadedPhotos.length) autoParts.push(`${uploadedPhotos.length} 张旅途实拍`);
+    if (prefillNote) autoParts.push('随行手记');
+    if (prefillCost) autoParts.push(`人均花销 ¥${Number(prefillCost).toLocaleString()}`);
+    if (autoParts.length) {
+      prefillBanner = `<div style="margin-top:10px;padding:8px 11px;border-radius:9px;font-size:12.5px;background:rgba(126,242,214,0.12);border:1px solid rgba(126,242,214,0.38);color:#b8fff0">✦ 已自动带入旅途中记录的 ${autoParts.join('、')}，确认即可点亮！</div>`;
+    }
+  }
 
   const overlay = document.createElement('div');
   overlay.id = 'app-modal-overlay';
@@ -257,18 +287,19 @@ function openLightUpModal({ uid = null, card, isBackfill = false, onDone }) {
         </div>
         <button class="pl-close" id="lu-x">×</button>
       </div>
+      ${prefillBanner}
       <div class="pl-card" style="margin-top:12px">
         <div class="pl-grid" style="margin-top:0">
-          <label class="pl-field"><span>出行日期</span><input type="date" id="lu-date" value="${today}"/></label>
-          <label class="pl-field"><span>实际人均花费 ¥（选填）</span><input type="number" id="lu-cost" placeholder="参考 ¥${card.budgetCNY}" style="background:#0c0d14;color:#fff;border:1px solid rgba(231,196,117,.35);border-radius:7px;padding:6px 10px;font-size:13px"/></label>
+          <label class="pl-field"><span>出行日期</span><input type="date" id="lu-date" value="${prefillDate}"/></label>
+          <label class="pl-field"><span>实际人均花费 ¥（选填）</span><input type="number" id="lu-cost" value="${prefillCost}" placeholder="参考 ¥${card.budgetCNY}" style="background:#0c0d14;color:#fff;border:1px solid rgba(231,196,117,.35);border-radius:7px;padding:6px 10px;font-size:13px"/></label>
         </div>
         <div id="lu-chroma-tip" style="margin-top:8px"></div>
         <label class="pl-field" style="margin-top:10px">
           <span>行者私注（选填，≤40字）</span>
-          <input type="text" id="lu-note" maxlength="40" placeholder="记下一句此刻的现场印象..." style="background:#0c0d14;color:#fff;border:1px solid rgba(231,196,117,.35);border-radius:7px;padding:8px 10px;font-size:13px"/>
+          <input type="text" id="lu-note" maxlength="40" value="${prefillNote.replaceAll('"', '&quot;')}" placeholder="记下一句此刻的现场印象..." style="background:#0c0d14;color:#fff;border:1px solid rgba(231,196,117,.35);border-radius:7px;padding:8px 10px;font-size:13px"/>
         </label>
         <div class="pl-field" style="margin-top:12px">
-          <span>上传此行实拍照片（选填，最多 3 张）</span>
+          <span>上传此行实拍照片（选填，最多 6 张）</span>
           <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:5px">
             <label class="photo-upload-box" id="lu-photo-label">
               <input type="file" id="lu-photo-input" accept="image/*" multiple style="display:none"/>
@@ -305,11 +336,12 @@ function openLightUpModal({ uid = null, card, isBackfill = false, onDone }) {
       b.onclick = () => { uploadedPhotos.splice(Number(b.dataset.delp), 1); renderPhotoThumbs(); };
     });
     const lbl = overlay.querySelector('#lu-photo-label');
-    if (lbl) lbl.style.display = uploadedPhotos.length >= 3 ? 'none' : 'inline-flex';
+    if (lbl) lbl.style.display = uploadedPhotos.length >= 6 ? 'none' : 'inline-flex';
   }
+  renderPhotoThumbs();
 
   overlay.querySelector('#lu-photo-input').onchange = async e => {
-    const files = Array.from(e.target.files || []).slice(0, 3 - uploadedPhotos.length);
+    const files = Array.from(e.target.files || []).slice(0, 6 - uploadedPhotos.length);
     for (const f of files) {
       try { uploadedPhotos.push(await compressPhotoFile(f)); } catch {}
     }
@@ -325,7 +357,7 @@ function openLightUpModal({ uid = null, card, isBackfill = false, onDone }) {
       ? `<span class="pl-badge chroma">✦ ${m} 月恰逢【${r.label}】，将同步解锁季节炫彩</span>`
       : (card.runes.length ? `<span style="font-size:12px;color:#9c9484">炫彩时节：${card.runes.map(x => `${x.label} ${x.monthsText}`).join(' / ')}</span>` : '');
   }
-  updateChromaTip(today);
+  updateChromaTip(prefillDate);
 
   overlay.querySelector('#lu-x').onclick = () => overlay.remove();
   overlay.querySelector('#lu-cancel').onclick = () => overlay.remove();

@@ -140,6 +140,42 @@ export async function onRequestPost({ request, env }) {
     return jsonResp({ ok: false, msg: `玑衡传讯受阻：${chatErr}` }, 502);
   }
 
+  // 机酒订单短信解析模式：抽取出发日期、时刻、天数、航班/高铁车次与酒店名称
+  if (body.mode === 'parse_booking') {
+    const raw = String(body.rawText || '').trim().slice(0, 1500);
+    if (!raw) return jsonResp({ ok: false, msg: '请粘贴机票、高铁或酒店确认短信' }, 400);
+    const parsePrompt = `从以下中文或英文旅行确认短信/订单文本中提取结构化行程信息。仅返回合法 JSON，未提及的字段置为空字符串 "" 或 null：
+{
+  "startDate": "YYYY-MM-DD（出发或入住日期，若无年份默认今年或明年最近日期）",
+  "departTime": "HH:MM（起飞或发车时间，如 09:20）",
+  "days": null,
+  "transport": "简洁的大交通摘要（如：MU523 09:20 浦东T1 → 关西T1，或 G123 08:15 上海虹桥 → 杭州东）",
+  "hotel": "简洁的酒店/民宿名称与区域"
+}
+订单文本：
+${raw}`;
+    let pErr = '';
+    for (const model of models) {
+      try {
+        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+        const resp = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts: [{ text: parsePrompt }] }],
+            generationConfig: { responseMimeType: 'application/json', temperature: 0.1, maxOutputTokens: 512 }
+          })
+        });
+        const payload = await resp.json().catch(() => ({}));
+        if (!resp.ok) { pErr = payload?.error?.message || `HTTP ${resp.status}`; continue; }
+        const txt = payload?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';
+        const parsed = extractJson(txt);
+        return jsonResp({ ok: true, model, parsed });
+      } catch (e) { pErr = e.message; }
+    }
+    return jsonResp({ ok: false, msg: `AI 解析失败：${pErr}` }, 502);
+  }
+
   if (!body.destination) {
     return jsonResp({ ok: false, code: 'MISSING_DEST', msg: '缺少目的地名称' }, 400);
   }

@@ -121,9 +121,9 @@ const StarTutorial = (() => {
       const addIf = (sel, title, description, side = 'top') => {
         if (document.querySelector(sel)) steps.push({ element: sel, popover: { title, description, side, align: 'center' } });
       };
-      addIf('#go-draw', '① 星盘 · 选定下一次远行', '按周末、短假、长假或当季炫彩池「三选一」抽出下一站，告别刷不完的攻略焦虑。');
-      addIf('#go-active', '② 浇筑 · 邀请、规划与随行', '落印后在工作台完成拼假邀约、AI 每日排程、天气查询与清单提醒，把心动变成真成行。');
-      addIf('#go-atlas', '③ 收藏 · 归来点亮与海报分享', '旅途归来上传照片沿矿脉渗染点亮全彩，一键出典藏明信片、主题展柜与年度战报。');
+      addIf('#enter-draw', '① 星盘 · 选定下一次远行', '按周末、短假、长假或当季炫彩池「三选一」抽出下一站，告别刷不完的攻略焦虑。');
+      addIf('#enter-active', '② 浇筑 · 邀请、规划与随行', '落印后在工作台完成拼假邀约、AI 每日排程、天气查询与清单提醒，把心动变成真成行。');
+      addIf('#enter-atlas', '③ 收藏 · 归来点亮与海报分享', '旅途归来上传照片沿矿脉渗染点亮全彩，一键出典藏明信片、主题展柜与年度战报。');
       addIf('#comp-orb', '✦ 司仪星灵 · 玑衡', '我平时停驻右下角绝不打扰，随时点我可重开教程、诊断行程或问我旅行灵感。', 'left');
       if (!steps.length) { if (onFinish) onFinish(); return; }
 

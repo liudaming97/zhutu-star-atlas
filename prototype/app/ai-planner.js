@@ -403,5 +403,107 @@ const AIPlanner = (() => {
     render();
   }
 
-  return { openModal };
+  /* 机酒订单短信：离线正则秒解析 + 云端 Gemini Flash 精准识别双引擎 */
+  function localParseBooking(raw) {
+    const t = String(raw || '').replace(/\s+/g, ' ').trim();
+    const out = { startDate: '', departTime: '', days: null, transport: '', hotel: '' };
+    const isoM = t.match(/(202\d)[-\/.年](\d{1,2})[-\/.月](\d{1,2})/);
+    if (isoM) {
+      out.startDate = `${isoM[1]}-${String(isoM[2]).padStart(2, '0')}-${String(isoM[3]).padStart(2, '0')}`;
+    } else {
+      const mdM = t.match(/(\d{1,2})月(\d{1,2})日/);
+      if (mdM) {
+        const y = new Date().getFullYear();
+        out.startDate = `${y}-${String(mdM[1]).padStart(2, '0')}-${String(mdM[2]).padStart(2, '0')}`;
+      }
+    }
+    const timeM = t.match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/);
+    if (timeM) out.departTime = `${String(timeM[1]).padStart(2, '0')}:${timeM[2]}`;
+
+    const codeM = t.match(/\b([A-Z]{2}\d{3,4}|[GDCZTKY]\d{1,4})\b/);
+    const routeM = t.match(/([\u4e00-\u9fa5A-Za-z0-9]{2,10}(?:机场|航站楼|T[123]|站|浦东|虹桥))\s*(?:[-→至到—]+)\s*([\u4e00-\u9fa5A-Za-z0-9]{2,12}(?:机场|航站楼|T[123]|站)?)/);
+    if (codeM || routeM) {
+      out.transport = [codeM ? codeM[1] : '', out.departTime, routeM ? `${routeM[1]} → ${routeM[2]}` : ''].filter(Boolean).join(' ');
+    }
+    const hotelM = t.match(/([\u4e00-\u9fa5A-Za-z0-9·\s]{2,22}(?:酒店|民宿|旅馆|度假村|客栈|Hotel|Resort|Inn|Ryokan))/i);
+    if (hotelM) out.hotel = hotelM[1].trim();
+    const nightM = t.match(/(\d+)\s*晚/);
+    if (nightM) out.days = Math.min(21, Math.max(2, Number(nightM[1]) + 1));
+    return out;
+  }
+
+  function openBookingParserModal({ card, ws, onApplied = null }) {
+    const old = document.getElementById('ai-planner-overlay');
+    if (old) old.remove();
+    const ov = document.createElement('div');
+    ov.id = 'ai-planner-overlay';
+    ov.className = 'planner-overlay';
+    ov.style.zIndex = '360';
+    ov.innerHTML = `
+      <div class="planner-modal pl-clean-modal" style="max-width:560px">
+        <div class="pl-head">
+          <div>
+            <h2 class="serif">✦ 粘贴机酒确认短信 · 一键识别回填</h2>
+            <p>支持携程、航旅纵横、12306、飞猪、Booking 短信或行程片段（离线正则 + 云端 Flash 双引擎）</p>
+          </div>
+          <button type="button" class="pl-close" id="bp-x">×</button>
+        </div>
+        <textarea id="bp-raw" rows="5" class="arc-input" style="margin-top:12px" placeholder="例如：【携程】您预订的2026年5月1日 MU523 09:20 上海浦东T1→大阪关西T1 航班已出票；入住京都祇园某町屋酒店3晚..."></textarea>
+        <div id="bp-status" style="font-size:12px;color:#9cf5df;margin-top:8px;min-height:18px"></div>
+        <div class="modal-footer-bar">
+          <button type="button" class="craft-btn back-btn" id="bp-cancel">← 返回</button>
+          <button type="button" class="craft-btn craft-gold" id="bp-go" style="padding:10px 22px;min-height:44px;font-size:14.5px">✦ 识别并自动同步到行程</button>
+        </div>
+      </div>`;
+    const close = () => ov.remove();
+    ov._onEscClose = close;
+    ov.onclick = e => { if (e.target === ov) close(); };
+    ov.querySelector('#bp-x').onclick = close;
+    ov.querySelector('#bp-cancel').onclick = close;
+    ov.querySelector('#bp-go').onclick = async () => {
+      const raw = (ov.querySelector('#bp-raw').value || '').trim();
+      if (!raw) return showToast('请先粘贴订单短信内容');
+      const stEl = ov.querySelector('#bp-status');
+      stEl.textContent = '✦ 正在解析航班、日期与住宿信息...';
+      let parsed = localParseBooking(raw);
+      const userKey = getSavedKey();
+      try {
+        const resp = await fetch('/api/ai-plan', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode: 'parse_booking', rawText: raw, apiKey: userKey || undefined })
+        });
+        if (resp.ok) {
+          const j = await resp.json().catch(() => null);
+          if (j && j.ok && j.parsed) {
+            parsed = {
+              startDate: j.parsed.startDate || parsed.startDate,
+              departTime: j.parsed.departTime || parsed.departTime,
+              days: j.parsed.days || parsed.days,
+              transport: j.parsed.transport || parsed.transport,
+              hotel: j.parsed.hotel || parsed.hotel
+            };
+          }
+        }
+      } catch (_) {}
+
+      const hits = [];
+      if (parsed.startDate && /^\d{4}-\d{2}-\d{2}$/.test(parsed.startDate)) { ws.startDate = parsed.startDate; hits.push(`出发日 ${parsed.startDate}`); }
+      if (parsed.departTime && /^\d{2}:\d{2}$/.test(parsed.departTime)) { ws.departTime = parsed.departTime; hits.push(`时刻 ${parsed.departTime}`); }
+      if (parsed.days && Number(parsed.days) >= 1) { ws.days = Math.min(21, Number(parsed.days)); hits.push(`${ws.days}天`); }
+      if (parsed.transport) { ws.bookings.transport = parsed.transport; hits.push('大交通'); }
+      if (parsed.hotel) { ws.bookings.hotel = parsed.hotel; hits.push('住宿'); }
+
+      if (!hits.length) {
+        stEl.textContent = '⚠ 未识别到明确日期/航班/酒店信息，请检查文本或直接手动填写';
+        return;
+      }
+      close();
+      if (typeof showToast === 'function') showToast(`已自动识别并回填：${hits.join(' · ')}`);
+      if (onApplied) onApplied(parsed);
+    };
+    document.body.appendChild(ov);
+  }
+
+  return { openModal, openBookingParserModal };
 })();
