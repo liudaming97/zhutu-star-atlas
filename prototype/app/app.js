@@ -479,7 +479,9 @@ function renderAtlasGallery(root) {
   root.querySelector('#btn-lines').onclick = openLinkLinesDrawer;
   const af = root.querySelector('#btn-atlas-filter');
   if (af) af.onclick = openAtlasFilterDrawer;
-  root.querySelectorAll('[data-open]').forEach(el => el.onclick = () => openCardDetailModal(AtlasEngine.getCard(el.dataset.open), renderApp));
+  root.querySelectorAll('[data-open]').forEach(el => {
+    el.onclick = () => openCardDetailModal(AtlasEngine.getCard(el.dataset.open), renderApp, filtered);
+  });
 }
 
 /* ==================== 5. 收纳低频项的极简浮层抽屉 ==================== */

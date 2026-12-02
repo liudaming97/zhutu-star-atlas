@@ -421,16 +421,31 @@ function openQuickInspectSheet(card, opts = {}) {
   document.body.appendChild(ov);
 }
 
-/* 图鉴大图详情弹窗（支持在陈列馆切换已解锁季节炫彩皮肤、查看卡背、竖屏顶部常驻返回 & 横屏左右双栏） */
-function openCardDetailModal(card, onUpdate) {
+/* 图鉴大图详情弹窗（电脑端左卡右控博物馆双栏 + 键盘 ←/→/空格逛展 + 手机竖屏常驻返回 & 横屏双栏） */
+function openCardDetailModal(card, onUpdate, cardList = null) {
   const old = document.getElementById('app-modal-overlay');
-  if (old) old.remove();
+  if (old) {
+    if (typeof old._cleanupKeys === 'function') old._cleanupKeys();
+    old.remove();
+  }
 
   const col = AtlasEngine.getCol(card.id);
   const isLit = col && col.status === 'lit';
   const curChroma = isLit ? col.equippedChromaId : null;
   const st = !isLit ? 'cast' : (curChroma ? 'chroma' : 'awakened');
   const cid = `det_${card.id}`;
+  const ti = TIER_META[card.tier];
+  const ci = CAT_META[card.category];
+
+  const list = Array.isArray(cardList) && cardList.length > 1 ? cardList : null;
+  const curIdx = list ? list.findIndex(x => x.id === card.id) : -1;
+  const navHtml = list && curIdx !== -1
+    ? `<div class="detail-nav-group">
+         <button type="button" class="mini-btn" id="det-prev" title="上一张 (←)">← 上一张</button>
+         <span class="detail-nav-idx">${curIdx + 1} / ${list.length}</span>
+         <button type="button" class="mini-btn" id="det-next" title="下一张 (→)">下一张 →</button>
+       </div>`
+    : `<span class="detail-flip-tip">轻点卡面翻转看卡背</span>`;
 
   const chromaBtns = isLit && card.runes.length
     ? `<div class="detail-chroma-bar">
@@ -447,25 +462,42 @@ function openCardDetailModal(card, onUpdate) {
          }).join('')}
        </div>` : '';
 
+  const infoPanelHtml = `
+    <div class="detail-info-card">
+      <div class="detail-info-head">
+        <h3 class="serif">${card.title}</h3>
+        <span class="detail-info-tier">${ti.short} · ${'✦'.repeat(card.stars)} · ${ci.icon}${ci.label}</span>
+      </div>
+      <p class="detail-info-sub">${card.highlight || card.subtitle}</p>
+      <div class="hd-grid">
+        <div><span>上海门到门</span><strong>${card.travelHours.toFixed(1)} 小时</strong></div>
+        <div><span>建议天数</span><strong>${card.minDays} 天</strong></div>
+        <div><span>平季参考</span><strong>¥${card.budgetCNY.toLocaleString()}</strong></div>
+        <div><span>最佳航季</span><strong>${card.bestSeason}</strong></div>
+      </div>
+      <div class="hd-ritual" style="margin-top:8px;font-size:12.5px"><strong>微仪式：</strong>${card.ritualTask}</div>
+      <div class="detail-kbd-hint">快捷键：← / → 切换藏品 · 空格翻转卡背 · Esc 关闭</div>
+    </div>`;
+
   const overlay = document.createElement('div');
   overlay.id = 'app-modal-overlay';
   overlay.className = 'planner-overlay detail-modal-overlay';
   overlay.innerHTML = `
     <div class="detail-top-bar">
       <button class="craft-btn back-btn" id="det-top-close">← 返回收藏</button>
-      <span class="detail-flip-tip">轻点卡面翻转看卡背</span>
-      <button class="pl-close" id="det-x" title="关闭">×</button>
+      ${navHtml}
+      <button class="pl-close" id="det-x" title="关闭 (Esc)">×</button>
     </div>
     <div class="detail-modal-layout">
       <div class="detail-card-col grand-slot">
         ${renderFullCardHTML(card, { domId: cid, state: st, chromaId: curChroma, col })}
       </div>
       <div class="detail-side-col">
+        ${infoPanelHtml}
         ${chromaBtns}
         <div class="modal-footer-bar detail-footer-bar">
           <div style="display:flex;gap:8px;align-items:center">
-            <button class="craft-btn back-btn" id="det-close">← 返回</button>
-            ${isLit ? `<button type="button" class="mini-btn" id="det-unlight" style="color:#fca5a5;border-color:rgba(248,113,113,.42);padding:7px 11px;font-size:12px" title="误点亮时放归待抽池">放归星池</button>` : ''}
+            ${isLit ? `<button type="button" class="mini-btn" id="det-unlight" style="color:#fca5a5;border-color:rgba(248,113,113,.42);padding:7px 11px;font-size:12px" title="误点亮时放归待抽池">放归星池</button>` : '<span style="font-size:12px;color:#a79e8d">未点亮 · 可补登或直接筹备</span>'}
           </div>
           <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end">
             <button class="craft-btn craft-azure" id="det-plan" style="padding:10px 16px;min-height:42px;font-size:14px">${iconSpan('compass')}<span>启程筹备</span></button>
@@ -480,36 +512,65 @@ function openCardDetailModal(card, onUpdate) {
   document.body.appendChild(overlay);
   bind3DCards(overlay);
 
+  const onKeyNav = e => {
+    if (!document.body.contains(overlay)) { cleanup(); return; }
+    if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+    if (e.key === 'ArrowLeft' && list && curIdx !== -1) {
+      e.preventDefault();
+      openCardDetailModal(list[(curIdx - 1 + list.length) % list.length], onUpdate, list);
+    } else if (e.key === 'ArrowRight' && list && curIdx !== -1) {
+      e.preventDefault();
+      openCardDetailModal(list[(curIdx + 1) % list.length], onUpdate, list);
+    } else if (e.key === ' ') {
+      e.preventDefault();
+      const cardEl = overlay.querySelector('.card-3d');
+      if (cardEl) { cardEl.style.transform = ''; cardEl.classList.toggle('flipped'); }
+    }
+  };
+  function cleanup() { window.removeEventListener('keydown', onKeyNav); }
+  function closeDetail() { cleanup(); overlay.remove(); }
+  overlay._cleanupKeys = cleanup;
+  overlay._onEscClose = closeDetail;
+  window.addEventListener('keydown', onKeyNav);
+
   function handleArchiveSaved(res) {
     if (onUpdate) onUpdate();
     if (res && res.unlockedRune) {
+      cleanup();
       showAwakenCeremony(card, res, false);
     } else {
-      if (typeof showToast === 'function') showToast(`【${card.title}】旅行档案已更新（点击卡面可翻转查阅）`);
-      openCardDetailModal(card, onUpdate);
+      if (typeof showToast === 'function') showToast(`【${card.title}】旅行档案已更新（按空格或点击卡面翻转查阅）`);
+      openCardDetailModal(card, onUpdate, list);
     }
   }
 
-  overlay.querySelector('#det-close').onclick = () => overlay.remove();
-  overlay.querySelector('#det-top-close').onclick = () => overlay.remove();
-  overlay.querySelector('#det-x').onclick = () => overlay.remove();
+  overlay.querySelector('#det-top-close').onclick = closeDetail;
+  overlay.querySelector('#det-x').onclick = closeDetail;
+  const prevBtn = overlay.querySelector('#det-prev');
+  if (prevBtn) prevBtn.onclick = () => openCardDetailModal(list[(curIdx - 1 + list.length) % list.length], onUpdate, list);
+  const nextBtn = overlay.querySelector('#det-next');
+  if (nextBtn) nextBtn.onclick = () => openCardDetailModal(list[(curIdx + 1) % list.length], onUpdate, list);
   const ul = overlay.querySelector('#det-unlight');
-  if (ul) ul.onclick = () => confirmUnlightCard(card, () => { if (onUpdate) onUpdate(); });
-  overlay.querySelector('#det-plan').onclick = () => openAppPlanner(card, onUpdate);
+  if (ul) ul.onclick = () => confirmUnlightCard(card, () => { cleanup(); if (onUpdate) onUpdate(); });
+  overlay.querySelector('#det-plan').onclick = () => { cleanup(); openAppPlanner(card, onUpdate); };
   const bf = overlay.querySelector('#det-backfill');
-  if (bf) bf.onclick = () => openLightUpModal({ card, isBackfill: true, onDone: res => { showAwakenCeremony(card, res, true); if (onUpdate) onUpdate(); } });
+  if (bf) bf.onclick = () => { cleanup(); openLightUpModal({ card, isBackfill: true, onDone: res => { showAwakenCeremony(card, res, true); if (onUpdate) onUpdate(); } }); };
   const arc = overlay.querySelector('#det-archive');
-  if (arc) arc.onclick = () => openArchiveModal(card, {
-    onSaved: handleArchiveSaved,
-    onBack: () => openCardDetailModal(card, onUpdate)
-  });
+  if (arc) arc.onclick = () => {
+    cleanup();
+    openArchiveModal(card, {
+      onSaved: handleArchiveSaved,
+      onBack: () => openCardDetailModal(card, onUpdate, list)
+    });
+  };
   overlay.querySelectorAll('[data-unlock-rune]').forEach(b => {
     b.onclick = () => {
+      cleanup();
       const r = (card.runes || []).find(x => x.id === b.dataset.unlockRune);
       openArchiveModal(card, {
         targetRune: r,
         onSaved: handleArchiveSaved,
-        onBack: () => openCardDetailModal(card, onUpdate)
+        onBack: () => openCardDetailModal(card, onUpdate, list)
       });
     };
   });
@@ -517,11 +578,11 @@ function openCardDetailModal(card, onUpdate) {
     b.onclick = () => {
       AtlasEngine.equipChroma(card.id, b.dataset.eq || null);
       if (onUpdate) onUpdate();
-      openCardDetailModal(card, onUpdate);
+      openCardDetailModal(card, onUpdate, list);
     };
   });
   overlay.addEventListener('click', e => {
-    if (e.target.closest('.scene') || e.target.closest('button')) return;
-    overlay.remove();
+    if (e.target.closest('.scene') || e.target.closest('button') || e.target.closest('.detail-info-card')) return;
+    closeDetail();
   });
 }

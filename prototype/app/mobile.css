@@ -405,3 +405,77 @@ html, body {
   }
   .planner-modal::before, .drawer-panel::before { display: none; }
 }
+
+/* ==================== 三、电脑端宽屏双栏展台 & 笔记本/分屏防折行 ==================== */
+.detail-nav-group {
+  display: inline-flex; align-items: center; gap: 10px;
+}
+.detail-nav-idx {
+  font-size: 12.5px; color: #dfd4be; font-variant-numeric: tabular-nums; letter-spacing: 0.08em;
+}
+.detail-info-card {
+  display: none;
+  width: 100%; padding: 18px 20px; border-radius: 14px;
+  background: linear-gradient(160deg, rgba(22, 24, 38, 0.90), rgba(11, 13, 22, 0.94));
+  border: 1.2px solid rgba(238, 208, 142, 0.30);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.56);
+  color: #f0e6d2;
+}
+.detail-info-head {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+}
+.detail-info-head h3 { font-size: 24px; color: #fff6dc; letter-spacing: 0.14em; }
+.detail-info-tier { font-size: 12.5px; color: #f4d68c; letter-spacing: 0.08em; }
+.detail-info-sub { font-size: 13.5px; color: #d4cab4; line-height: 1.65; margin: 10px 0 12px; }
+.detail-kbd-hint {
+  margin-top: 12px; padding-top: 10px; border-top: 1px solid rgba(255, 240, 210, 0.12);
+  font-size: 11.5px; color: #9c927f; letter-spacing: 0.06em;
+}
+
+/* 电脑端 ≥860px 收藏大卡：左卡右信息博物馆双栏（任意 13–15 寸笔记本一屏全览、零滚动） */
+@media (min-width: 860px) and (min-height: 541px) {
+  .detail-top-bar { max-width: 960px; }
+  .detail-modal-layout {
+    max-width: 960px;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    gap: 44px;
+  }
+  .detail-card-col {
+    padding-top: 52px !important;
+    flex-shrink: 0;
+  }
+  .detail-card-col .scene {
+    height: clamp(390px, 64vh, 496px);
+    width: calc(clamp(390px, 64vh, 496px) * 0.638);
+  }
+  .detail-side-col {
+    flex: 1;
+    max-width: 440px;
+    align-items: stretch;
+    gap: 14px;
+  }
+  .detail-info-card { display: block; }
+  .detail-chroma-bar { justify-content: flex-start; }
+}
+
+/* 笔记本与浏览器分屏窄窗口（769px–1220px）：选卡三卡同排 + 首页三异形铭牌不折行 */
+@media (min-width: 769px) and (max-width: 1220px) {
+  .home-lobby { padding: 26px 28px 34px; }
+  .home-bottom { flex-wrap: nowrap; gap: clamp(12px, 1.8vw, 22px); }
+  .lobby-btn {
+    min-width: clamp(220px, 26vw, 288px);
+    padding: 15px clamp(20px, 2.5vw, 36px);
+  }
+  .grand-cards-row { gap: 36px clamp(18px, 3vw, 48px); }
+  .grand-slot { width: clamp(232px, 25vw, 316px); }
+  .grand-slot .scene {
+    width: clamp(232px, 25vw, 316px);
+    height: calc(clamp(232px, 25vw, 316px) * 1.56);
+  }
+  .grand-slot .star-crown-wrap.crown-stone  { width: clamp(88px, 9.5vw, 114px); }
+  .grand-slot .star-crown-wrap.crown-bronze { width: clamp(112px, 12vw, 146px); }
+  .grand-slot .star-crown-wrap.crown-silver { width: clamp(134px, 14.5vw, 178px); }
+  .grand-slot .star-crown-wrap.crown-gold   { width: clamp(156px, 16.5vw, 206px); top: -72px; }
+}
