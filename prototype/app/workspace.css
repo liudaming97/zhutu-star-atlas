@@ -242,3 +242,68 @@
   .ws-tabs .pool-tab { flex-shrink: 0; padding: 8px 13px; font-size: 13px; }
   .ws-leave-summary { margin-left: 0; text-align: left; }
 }
+
+/* 万事俱备只待出行仪式横幅 + 清单直达入口 + 票价区间徽标 + 待出行高亮态 */
+.ws-ready-banner {
+  width: 100%; padding: 18px 20px; border-radius: 15px; cursor: pointer; text-align: center;
+  background: linear-gradient(135deg, rgba(64, 30, 86, 0.94) 0%, rgba(28, 16, 46, 0.96) 52%, rgba(16, 48, 42, 0.94) 100%);
+  border: 1.8px solid #f8df98;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.56), 0 0 28px rgba(248, 214, 122, 0.42);
+  animation: readyFloatIn 0.45s cubic-bezier(.22,.88,.28,1), readyGlow 2.8s ease-in-out infinite;
+  transition: transform 0.2s ease;
+}
+.ws-ready-banner:hover { transform: translateY(-2px) scale(1.01); }
+.ws-ready-title {
+  font-size: 24px; font-weight: 700; letter-spacing: 0.22em; color: #fff6d8;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.85), 0 0 18px rgba(252, 218, 128, 0.65);
+}
+.ws-ready-sub { font-size: 12.5px; color: #9cf5df; margin-top: 6px; letter-spacing: 0.08em; }
+@keyframes readyFloatIn {
+  from { opacity: 0; transform: translateY(-10px) scale(0.96); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes readyGlow {
+  0%, 100% { box-shadow: 0 12px 30px rgba(0, 0, 0, 0.54), 0 0 22px rgba(248, 214, 122, 0.34); }
+  50%      { box-shadow: 0 14px 36px rgba(0, 0, 0, 0.62), 0 0 38px rgba(126, 242, 214, 0.52); }
+}
+
+.ws-ms-link {
+  font-size: 11.5px; font-weight: 600; text-decoration: none; white-space: nowrap;
+  padding: 3px 9px; border-radius: 999px;
+  background: rgba(126, 242, 214, 0.14); border: 1px solid rgba(126, 242, 214, 0.42); color: #9bf5de;
+  transition: all 0.18s;
+}
+.ws-ms-link:hover { background: rgba(126, 242, 214, 0.28); color: #fff; }
+
+.ws-prep-links {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(186px, 1fr)); gap: 9px;
+}
+.ws-prep-chip {
+  display: flex; align-items: center; gap: 8px; text-decoration: none;
+  padding: 9px 12px; border-radius: 10px;
+  background: rgba(255, 248, 226, 0.045); border: 1px solid rgba(242, 212, 138, 0.24);
+  color: #f4ead6; transition: all 0.2s;
+}
+.ws-prep-chip:hover {
+  border-color: #f6dc96; background: rgba(244, 212, 124, 0.12); transform: translateY(-1px);
+}
+.ws-prep-chip span {
+  font-size: 10.5px; font-weight: 700; padding: 2px 6px; border-radius: 5px;
+  background: rgba(244, 212, 124, 0.18); color: #ffe49c; flex-shrink: 0;
+}
+.ws-prep-chip strong { font-size: 12.5px; color: #eef7ff; font-weight: 600; }
+
+.ws-win-fare {
+  margin-top: 6px; font-size: 12px; color: #f6e7c4; line-height: 1.45;
+  padding: 4px 7px; border-radius: 7px; background: rgba(255, 255, 255, 0.05);
+}
+.ws-win-fare em {
+  font-style: normal; display: inline-block; margin-left: 4px; padding: 1px 5px; border-radius: 4px;
+  font-size: 10.5px; background: rgba(126, 242, 214, 0.16); color: #8ef5dc;
+}
+.saved-plan-line.is-ready {
+  background: linear-gradient(135deg, rgba(16, 56, 48, 0.88), rgba(38, 22, 58, 0.88)) !important;
+  border-color: #7ef2d6 !important; color: #eafff9 !important; font-weight: 700;
+  box-shadow: 0 0 18px rgba(126, 242, 214, 0.30);
+}
+.vault-forge-bar.is-ready { border-color: rgba(126, 242, 214, 0.65); }

@@ -305,13 +305,19 @@ function renderActiveVault(root) {
            const ti = TIER_META[slot.tier];
            const leftDays = Math.max(0, Math.ceil((slot.deadlineAt - now) / 86400000));
            const prog = AtlasEngine.getSlotProgress(slot);
-           const planHtml = slot.plan && slot.plan.startDate
-             ? `<button type="button" class="saved-plan-line" data-plan="${card.id}" title="进入浇筑筹备工作台">✈ ${slot.plan.startDate} 出发 · ${slot.plan.days}天（${slot.plan.leaveCount === 0 ? '免请假' : `需请${slot.plan.leaveCount}天假`}${slot.plan.hitRuneLabel ? ` · ✦${slot.plan.hitRuneLabel}` : ''}）</button>`
-             : `<button type="button" class="saved-plan-line is-empty" data-plan="${card.id}" title="进入浇筑筹备工作台设定日期与时间轴">＋ 进入浇筑工作台（拼假 / 时间轴 / 邀约）</button>`;
+           const isReady = !!(slot.plan && slot.plan.readyToDepart);
+           const readyDateTxt = slot.plan && slot.plan.startDate
+             ? `${slot.plan.startDate}${slot.plan.departTime ? ` ${slot.plan.departTime}` : ''} · 待出行`
+             : '万事俱备 · 待出行';
+           const planHtml = isReady
+             ? `<button type="button" class="saved-plan-line is-ready" data-plan="${card.id}" title="点击查看或微调筹备工作台">✦ ${readyDateTxt}</button>`
+             : (slot.plan && slot.plan.startDate
+               ? `<button type="button" class="saved-plan-line" data-plan="${card.id}" title="进入浇筑筹备工作台">✈ ${slot.plan.startDate} 出发 · ${slot.plan.days}天（${slot.plan.leaveCount === 0 ? '免请假' : `需请${slot.plan.leaveCount}天假`}${slot.plan.hitRuneLabel ? ` · ✦${slot.plan.hitRuneLabel}` : ''}）</button>`
+               : `<button type="button" class="saved-plan-line is-empty" data-plan="${card.id}" title="进入浇筑筹备工作台设定日期与筹备清单">＋ 进入浇筑工作台（拼假 / 筹备清单 / 邀约）</button>`);
            const forgeBarHtml = `
-             <button type="button" class="vault-forge-bar" data-plan="${card.id}" title="打开完整筹备工作台">
+             <button type="button" class="vault-forge-bar ${isReady ? 'is-ready' : ''}" data-plan="${card.id}" title="打开完整筹备工作台">
                <div class="vault-forge-top">
-                 <span>${prog.daysUntil != null ? (prog.daysUntil > 0 ? `距出发 ${prog.daysUntil} 天` : '已到启程窗口') : `契约余 ${leftDays} 天`} · ${prog.nextTask ? prog.nextTask.title.slice(0, 12) : '筹备就绪'}</span>
+                 <span>${isReady ? `✦ 万事俱备 · ${prog.daysUntil != null && prog.daysUntil > 0 ? `距出发 ${prog.daysUntil} 天` : '静候启程'}` : `${prog.daysUntil != null ? (prog.daysUntil > 0 ? `距出发 ${prog.daysUntil} 天` : '已到启程窗口') : `契约余 ${leftDays} 天`} · ${prog.nextTask ? prog.nextTask.title.slice(0, 12) : '筹备就绪'}`}</span>
                  <strong>${prog.pct}%</strong>
                </div>
                <div class="vault-forge-track"><i style="width:${prog.pct}%"></i></div>
@@ -321,7 +327,7 @@ function renderActiveVault(root) {
                ${renderFullCardHTML(card, { domId: `act_${slot.uid}`, state: 'cast', castPlanMode: true })}
                ${forgeBarHtml}
                ${planHtml}
-               <div class="clean-meta-line">⏳ 距封匣余 <strong style="color:#fce3a2">${leftDays} 天</strong> · ${ti.name}</div>
+               <div class="clean-meta-line">${isReady ? `✦ <strong style="color:#8ef5dc">${readyDateTxt}</strong> · ${ti.name}` : `⏳ 距封匣余 <strong style="color:#fce3a2">${leftDays} 天</strong> · ${ti.name}`}</div>
                <div class="clean-actions">
                  <button type="button" class="craft-round" data-inspect-card="${card.id}" title="查看风物详情与图集" style="font-size:15px;font-weight:700">ℹ</button>
                  <button class="craft-btn craft-gold" data-lit="${slot.uid}" data-cid="${card.id}">${iconSpan('awaken')}<span>浇筑点亮</span></button>

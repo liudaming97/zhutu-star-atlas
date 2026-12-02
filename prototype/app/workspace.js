@@ -13,7 +13,81 @@ const CastWorkspace = (() => {
     return `${Number(m)}/${Number(d)}`;
   }
 
-  /* 1. 扫描未来 180 天，自动推荐 Top 3 最划算拼假窗口（优先免请假 / 高请休比 / 命中季节炫彩） */
+  /* 推算“现在购买该时间段机票/高铁”的往返参考价格区间（综合航程、淡旺季、法定假溢价与提前订票周期） */
+  function estimateWindowFare(card, w) {
+    const h = card.travelHours || 3;
+    const isRail = h <= 3.5 && card.regionId === 'china';
+    if (isRail) {
+      let lo = Math.max(80, Math.round((h * 105) / 20) * 20);
+      let hi = Math.max(lo + 60, Math.round((h * 185) / 20) * 20);
+      if (w.holHits >= 2) hi = Math.round((hi * 1.15) / 20) * 20;
+      return { icon: '🚄', label: `现订往返交通约 ¥${lo}–¥${hi}`, tag: w.holHits >= 2 ? '假期需抢票' : '票价平稳' };
+    }
+    let mult = 1.0;
+    let tag = '平季常规';
+    if (w.holHits >= 3) { mult *= 1.48; tag = '长假高峰'; }
+    else if (w.holHits >= 1) { mult *= 1.24; tag = '假期微涨'; }
+    if (w.hitRune) { mult *= 1.14; if (tag === '平季常规') tag = '热门赏季'; }
+    if (w.offset < 14) { mult *= 1.26; tag = '临近偏贵'; }
+    else if (w.offset >= 30 && w.offset <= 95 && w.holHits === 0) { mult *= 0.88; tag = '早鸟低位'; }
+    else if (w.offset > 95 && w.holHits === 0) { mult *= 0.94; tag = '远期可锁'; }
+    const baseLo = Math.max(500, card.budgetCNY * 0.27);
+    const baseHi = Math.max(baseLo + 400, card.budgetCNY * 0.43);
+    const step = baseLo >= 2000 ? 100 : 50;
+    const lo = Math.round((baseLo * mult) / step) * step;
+    const hi = Math.round((baseHi * mult) / step) * step;
+    return { icon: '✈', label: `现订往返机票 ¥${lo.toLocaleString()}–¥${hi.toLocaleString()}`, tag };
+  }
+
+  /* 按目的地特征生成订票、签证、住宿、流量与攻略直达入口 */
+  function getPrepLinks(card) {
+    const q = encodeURIComponent(`Flights from Shanghai to ${card.title}`);
+    const xhsQ = encodeURIComponent(`${card.title} 旅游攻略`);
+    const isIntl = card.regionId && card.regionId !== 'china';
+    const isRail = (card.travelHours || 3) <= 3.5 && !isIntl;
+    const links = [];
+    if (isRail) {
+      links.push(
+        { cat: '订票', label: '12306 高铁订票', url: 'https://www.12306.cn/index/' },
+        { cat: '住宿', label: '携程民宿/酒店', url: 'https://hotels.ctrip.com/' }
+      );
+    } else if (isIntl) {
+      links.push(
+        { cat: '机票', label: 'Google Flights 查低价', url: `https://www.google.com/travel/flights?q=${q}` },
+        { cat: '机票', label: '携程国际机票', url: 'https://flights.ctrip.com/' },
+        { cat: '签证', label: '携程签证代办', url: 'https://vacations.ctrip.com/visa' },
+        { cat: '政策', label: '领事网查免签/入境', url: 'https://cs.mfa.gov.cn/' },
+        { cat: '住宿', label: 'Booking 国际酒店', url: 'https://www.booking.com/' },
+        { cat: '流量', label: 'Airalo 境外 eSIM', url: 'https://www.airalo.com/' }
+      );
+    } else {
+      links.push(
+        { cat: '机票', label: '携程机票比价', url: 'https://flights.ctrip.com/' },
+        { cat: '机票', label: '去哪儿机票', url: 'https://flight.qunar.com/' },
+        { cat: '高铁', label: '12306 铁路', url: 'https://www.12306.cn/index/' },
+        { cat: '住宿', label: '携程酒店', url: 'https://hotels.ctrip.com/' }
+      );
+    }
+    links.push(
+      { cat: '天气', label: '和风实时天气', url: 'https://www.qweather.com/' },
+      { cat: '攻略', label: '小红书看最新攻略', url: `https://www.xiaohongshu.com/search_result?keyword=${xhsQ}` }
+    );
+    return links;
+  }
+
+  function getMilestoneQuickLink(card, title) {
+    const q = encodeURIComponent(`Flights from Shanghai to ${card.title}`);
+    const isIntl = card.regionId && card.regionId !== 'china';
+    if (/签证|护照/.test(title)) return { label: '办签证↗', url: 'https://vacations.ctrip.com/visa' };
+    if (/机票/.test(title)) return { label: '查机票↗', url: isIntl ? `https://www.google.com/travel/flights?q=${q}` : 'https://flights.ctrip.com/' };
+    if (/高铁|自驾/.test(title)) return { label: '12306↗', url: 'https://www.12306.cn/index/' };
+    if (/酒店|民宿|宿/.test(title)) return { label: '订住宿↗', url: isIntl ? 'https://www.booking.com/' : 'https://hotels.ctrip.com/' };
+    if (/eSIM|流量|保险/.test(title)) return { label: '购eSIM↗', url: 'https://www.airalo.com/' };
+    if (/天气/.test(title)) return { label: '查天气↗', url: 'https://www.qweather.com/' };
+    return null;
+  }
+
+  /* 1. 扫描未来 180 天，自动推荐 Top 3 最划算拼假窗口（优先免请假 / 高请休比 / 命中季节炫彩，附现订票价区间） */
   function findBestLeaveWindows(card, days) {
     const start = new Date();
     start.setHours(0, 0, 0, 0);
@@ -46,6 +120,7 @@ const CastWorkspace = (() => {
     const picked = [];
     for (const c of candidates) {
       if (picked.every(p => Math.abs(p.offset - c.offset) >= 16)) {
+        c.fare = estimateWindowFare(card, c);
         picked.push(c);
         if (picked.length >= 3) break;
       }
@@ -70,16 +145,44 @@ const CastWorkspace = (() => {
       'METHOD:PUBLISH'
     ];
 
-    // 行程主事件
+    // 行程主事件（若用户填写了具体起飞/发车时间，额外生成带精确点位闹钟的启程待办）
     const endExcl = addDaysISO(ws.startDate, ws.days);
     const anchorsText = (ws.dayItems || []).map(d => `D${d.day}: ${(d.anchors || []).join(' / ')}`).join('\n');
     const desc = [
       `目的地：${card.title}（${card.subtitle}）`,
+      ws.departTime ? `出发时间：${ws.startDate} ${ws.departTime}` : '',
       `同行：${ws.companions.mode} ${ws.companions.count}人（${(ws.companions.members || []).join('、')}）`,
       ws.bookings.transport ? `大交通：${ws.bookings.transport}` : '',
       ws.bookings.hotel ? `住宿：${ws.bookings.hotel}` : '',
       anchorsText ? `\n每日轻锚点：\n${anchorsText}` : ''
     ].filter(Boolean).join('\n');
+
+    if (ws.departTime && /^\d{2}:\d{2}$/.test(ws.departTime)) {
+      const hm = ws.departTime.replace(':', '') + '00';
+      const [hh, mm] = ws.departTime.split(':').map(Number);
+      const endH = String(Math.min(23, hh + 1)).padStart(2, '0');
+      const endHM = `${endH}${String(mm).padStart(2, '0')}00`;
+      lines.push(
+        'BEGIN:VEVENT',
+        `UID:depart-${card.id}-${ymd(ws.startDate)}-${hm}@zhutu-atlas`,
+        `DTSTAMP:${stamp}`,
+        `DTSTART:${ymd(ws.startDate)}T${hm}`,
+        `DTEND:${ymd(ws.startDate)}T${endHM}`,
+        `SUMMARY:${esc(`✈ 启程待办：前往【${card.title}】`)}`,
+        `DESCRIPTION:${esc(desc)}`,
+        'BEGIN:VALARM',
+        'TRIGGER:-PT2H',
+        'ACTION:DISPLAY',
+        `DESCRIPTION:${esc(`距出发前往【${card.title}】还有 2 小时，请带好证件与行李！`)}`,
+        'END:VALARM',
+        'BEGIN:VALARM',
+        'TRIGGER:-P1D',
+        'ACTION:DISPLAY',
+        `DESCRIPTION:${esc(`明日 ${ws.departTime} 启程前往【${card.title}】！`)}`,
+        'END:VALARM',
+        'END:VEVENT'
+      );
+    }
 
     lines.push(
       'BEGIN:VEVENT',
@@ -332,6 +435,7 @@ const CastWorkspace = (() => {
     ws.dayItems = ensureDayItems(card, ws);
 
     let activeTab = 'timeline'; // 'timeline' | 'leave' | 'route'
+    let showReadyBanner = false;
     const pf = AtlasEngine.getProfileStats().profile;
 
     const ov = document.createElement('div');
@@ -348,13 +452,61 @@ const CastWorkspace = (() => {
     }
     if (isInActive && !(activeSlot && activeSlot.plan && activeSlot.plan.milestones)) persist();
 
+    function openReadyDepartPrompt() {
+      const oldP = document.getElementById('app-confirm-overlay');
+      if (oldP) oldP.remove();
+      const pop = document.createElement('div');
+      pop.id = 'app-confirm-overlay';
+      pop.className = 'planner-overlay';
+      pop.style.zIndex = '360';
+      pop.innerHTML = `
+        <div class="drawer-panel" style="max-width:460px">
+          <h3 class="serif" style="color:#ffe49c">✦ 万事俱备，只待出行</h3>
+          <p style="font-size:13.5px;color:#dfd4be;line-height:1.7;margin-bottom:14px">
+            筹备清单已全部完成！是否填写具体出发日期与时间，生成一条精确的<strong>手机出行待办提醒（.ics）</strong>？
+          </p>
+          <div class="ws-form-row" style="margin-bottom:14px">
+            <label class="pl-field" style="flex:1"><span>出发日期</span><input type="date" id="rd-date" value="${ws.startDate || defaultNextSat()}"/></label>
+            <label class="pl-field" style="width:130px"><span>起飞/发车时间</span><input type="time" id="rd-time" value="${ws.departTime || '08:30'}"/></label>
+          </div>
+          <div class="modal-footer-bar">
+            <button type="button" class="craft-btn back-btn" id="rd-skip">暂不填写，直接待出行</button>
+            <button type="button" class="craft-btn craft-gold" id="rd-save" style="padding:10px 20px;min-height:44px;font-size:14.5px">📅 填写并生成手机待办</button>
+          </div>
+        </div>`;
+      pop.onclick = e => { if (e.target === pop) pop.remove(); };
+      document.body.appendChild(pop);
+
+      function finishToVault(withICS) {
+        if (withICS) {
+          const dVal = pop.querySelector('#rd-date').value;
+          const tVal = pop.querySelector('#rd-time').value;
+          if (dVal) ws.startDate = dVal;
+          if (tVal) ws.departTime = tVal;
+        }
+        ws.readyToDepart = true;
+        persist();
+        if (withICS) exportTripICS(card, ws);
+        pop.remove();
+        ov.remove();
+        if (typeof showToast === 'function') {
+          showToast(`【${card.title}】已切换为「${ws.startDate || '万事俱备'} · 待出行」状态`);
+        }
+        if (onChanged) onChanged();
+      }
+      pop.querySelector('#rd-skip').onclick = () => finishToVault(false);
+      pop.querySelector('#rd-save').onclick = () => finishToVault(true);
+    }
+
     function render() {
       const info = calcLeaveRange(ws.startDate, ws.days);
       const hitRune = AtlasEngine.getActiveRuneForMonth(card, info.month);
       const cli = estimateClimate(card, info.month);
       const trans = estimateTransport(card);
+      const prepLinks = getPrepLinks(card);
       const ms = ws.milestones || [];
       const doneCnt = ms.filter(m => m.done).length;
+      const allDone = ms.length > 0 && doneCnt === ms.length;
       const pct = Math.round((doneCnt / Math.max(1, ms.length)) * 100);
       const nextMs = ms.find(m => !m.done);
       const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -367,17 +519,23 @@ const CastWorkspace = (() => {
       let tabBodyHtml = '';
       if (activeTab === 'timeline') {
         tabBodyHtml = `
+          ${(showReadyBanner || (allDone && !ws.readyToDepart)) ? `
+            <button type="button" class="ws-ready-banner" id="ws-ready-btn">
+              <div class="ws-ready-title serif">✦ 万事俱备，只待出行 ✦</div>
+              <div class="ws-ready-sub">点击确认出发状态，并可选填写出发时间生成手机出行待办 →</div>
+            </button>` : ''}
           <div class="ws-card">
             <div class="ws-sec-head">
               <div>
-                <h3 class="serif">倒数筹备时间轴</h3>
-                <p>勾选每一项准备，推进卡片铸造度 · 导出 .ics 写入手机日历闹钟</p>
+                <h3 class="serif">筹备清单</h3>
+                <p>逐项勾选推进铸造进度 · 全部勾完即进入「待出行」状态</p>
               </div>
               <button type="button" class="seg-pill on" id="ws-ics-btn">📅 导出手机日历提醒</button>
             </div>
             <div class="ws-ms-list">
               ${ms.map((m, idx) => {
                 const targetDate = m.offsetDays > 0 ? formatCNDate(addDaysISO(ws.startDate, -m.offsetDays)) : formatCNDate(ws.startDate);
+                const qLink = getMilestoneQuickLink(card, m.title);
                 return `
                   <div class="ws-ms-row ${m.done ? 'is-done' : ''}">
                     <label class="ws-ms-check">
@@ -386,6 +544,7 @@ const CastWorkspace = (() => {
                       <span class="ws-ms-title">${m.title}</span>
                     </label>
                     <div class="ws-ms-right">
+                      ${qLink ? `<a class="ws-ms-link" href="${qLink.url}" target="_blank" rel="noopener">${qLink.label}</a>` : ''}
                       <select class="ws-owner-sel" data-ms-owner="${idx}" title="指派负责人">
                         ${members.map(mb => `<option value="${mb.replaceAll('"', '')}" ${m.owner === mb ? 'selected' : ''}>${mb}</option>`).join('')}
                       </select>
@@ -398,6 +557,14 @@ const CastWorkspace = (() => {
               <input type="number" id="ws-new-off" min="0" max="180" value="7" class="ws-inp-sm" title="提前几天提醒"/>
               <input type="text" id="ws-new-txt" maxlength="40" placeholder="新增筹备项（如：换日元 / 约米其林 / 租相机）..." class="ws-inp-flex"/>
               <button type="button" class="seg-pill" id="ws-add-ms">＋ 添加</button>
+            </div>
+          </div>
+          <div class="ws-card">
+            <div class="ws-sec-head" style="margin-bottom:10px">
+              <div><h3 class="serif">订票 · 签证 · 攻略推荐直达</h3><p>已按【${card.title}】的航程与境内外属性自动匹配常用官网</p></div>
+            </div>
+            <div class="ws-prep-links">
+              ${prepLinks.map(lk => `<a class="ws-prep-chip" href="${lk.url}" target="_blank" rel="noopener"><span>${lk.cat}</span><strong>${lk.label} ↗</strong></a>`).join('')}
             </div>
           </div>
           <div class="ws-card ws-tip-grid">
@@ -413,7 +580,7 @@ const CastWorkspace = (() => {
             <div class="ws-sec-head">
               <div>
                 <h3 class="serif">未来 6 个月 · 智能拼假窗口 Top 3</h3>
-                <p>综合法定节假日、周末与该目的地季节炫彩自动推算，点击一键套用</p>
+                <p>综合法定假、季节炫彩与当前购票周期估算往返票价区间，点击一键套用</p>
               </div>
             </div>
             <div class="ws-win-grid">
@@ -423,6 +590,7 @@ const CastWorkspace = (() => {
                   <button type="button" class="ws-win-card ${isCur ? 'on' : ''}" data-pick-win="${w.startDate}">
                     <div class="ws-win-date">${formatCNDate(w.startDate)} – ${formatCNDate(w.endDate)}</div>
                     <div class="ws-win-leave">${w.leaveCount === 0 ? '✦ 免请假（纯假期）' : `请 ${w.leaveCount} 休 ${w.days}`}</div>
+                    ${w.fare ? `<div class="ws-win-fare">${w.fare.icon} ${w.fare.label} <em>${w.fare.tag}</em></div>` : ''}
                     ${w.hitRune ? `<div class="ws-win-rune">❖ 命中【${w.hitRune.label}】</div>` : `<div class="ws-win-muted">${w.month}月常规窗口</div>`}
                   </button>`;
               }).join('')}
@@ -533,7 +701,7 @@ const CastWorkspace = (() => {
           </aside>
           <section class="ws-right-col">
             <nav class="ws-tabs">
-              <button type="button" class="pool-tab ${activeTab === 'timeline' ? 'on' : ''}" data-ws-tab="timeline">⏳ 倒数时间轴 (${doneCnt}/${ms.length})</button>
+              <button type="button" class="pool-tab ${activeTab === 'timeline' ? 'on' : ''}" data-ws-tab="timeline">✦ 筹备清单 (${doneCnt}/${ms.length})</button>
               <button type="button" class="pool-tab ${activeTab === 'leave' ? 'on' : ''}" data-ws-tab="leave">✈ 拼假与同行 (${ws.companions.count}人)</button>
               <button type="button" class="pool-tab ${activeTab === 'route' ? 'on' : ''}" data-ws-tab="route">◈ 轻锚点路线 (${ws.days}天)</button>
             </nav>
@@ -572,10 +740,24 @@ const CastWorkspace = (() => {
       });
 
       // Tab 1 bindings
+      const readyBtn = ov.querySelector('#ws-ready-btn');
+      if (readyBtn) readyBtn.onclick = openReadyDepartPrompt;
       const icsBtn = ov.querySelector('#ws-ics-btn');
       if (icsBtn) icsBtn.onclick = () => { persist(); exportTripICS(card, ws); };
       ov.querySelectorAll('[data-ms-toggle]').forEach(cb => {
-        cb.onchange = () => { ws.milestones[Number(cb.dataset.msToggle)].done = cb.checked; persist(); render(); };
+        cb.onchange = () => {
+          const prevDone = ws.milestones.every(m => m.done);
+          ws.milestones[Number(cb.dataset.msToggle)].done = cb.checked;
+          const nowAllDone = ws.milestones.length > 0 && ws.milestones.every(m => m.done);
+          if (nowAllDone && !prevDone) {
+            showReadyBanner = true;
+          } else if (!nowAllDone) {
+            showReadyBanner = false;
+            ws.readyToDepart = false;
+          }
+          persist();
+          render();
+        };
       });
       ov.querySelectorAll('[data-ms-owner]').forEach(sel => {
         sel.onchange = () => { ws.milestones[Number(sel.dataset.msOwner)].owner = sel.value; persist(); };

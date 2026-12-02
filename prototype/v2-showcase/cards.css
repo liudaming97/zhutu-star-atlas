@@ -336,15 +336,16 @@ body {
 .fx-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 12; opacity: 0; transition: opacity 0.45s ease; }
 .state-chroma .fx-canvas { opacity: 1; }
 
-/* 顶部极简双微章（内收避让四阶直边内轨，石阶额外留出厚石内距） */
+/* 顶部极简双微章（内收避让四阶直边内轨，石阶按 12% 厚石内窗精准留出 34–38px 安全区） */
 .top-hud {
   position: absolute; top: 18px; left: 16px; right: 16px; z-index: 16;
   display: flex; justify-content: space-between; align-items: center; pointer-events: none;
 }
-.tier-stone .top-hud { top: 26px; left: 26px; right: 26px; }
-.tier-stone .bottom-veil { padding: 58px 26px 28px; }
-.tier-stone .hd-fixed-top { padding: 26px 26px 8px; }
-.tier-stone .hd-scroll-body { padding: 18px 26px 28px; }
+.tier-stone .top-hud { top: 34px; left: 34px; right: 34px; }
+.tier-stone .bottom-veil { padding: 58px 34px 36px; }
+.tier-stone .hd-fixed-top { padding: 36px 36px 8px; }
+.tier-stone .hd-scroll-body { padding: 36px 36px 38px; }
+.tier-stone .hd-fixed-top + .hd-scroll-body { padding-top: 8px; }
 .medallion {
   display: inline-flex; align-items: center; gap: 5px;
   padding: 4px 8px; border-radius: 999px; font-size: 10px; letter-spacing: 0.08em;

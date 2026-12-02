@@ -312,6 +312,8 @@ const AtlasEngine = (() => {
     const base = (slot && slot.plan) ? slot.plan : {};
     const ws = {
       startDate: base.startDate || '',
+      departTime: base.departTime || '',
+      readyToDepart: !!base.readyToDepart,
       days: base.days || card.minDays,
       leaveCount: base.leaveCount != null ? base.leaveCount : 0,
       hitRuneLabel: base.hitRuneLabel || null,
