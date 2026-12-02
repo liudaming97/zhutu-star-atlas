@@ -120,7 +120,7 @@ function renderFullCardHTML(card, opts = {}) {
   const lastLog = col && col.logs && col.logs[0];
   const logCount = col && col.logs ? col.logs.length : 0;
   const photosHtml = lastLog && lastLog.photos && lastLog.photos.length
-    ? `<div class="back-photos">${lastLog.photos.map(src => `<img src="${src}" class="back-photo-img" alt="实拍"/>`).join('')}</div>` : '';
+    ? `<div class="back-photos">${lastLog.photos.map(src => `<img src="${AtlasEngine.resolvePhoto(src)}" class="back-photo-img" alt="实拍"/>`).join('')}</div>` : '';
   const metaBits = lastLog ? [
     lastLog.date,
     lastLog.actualDays ? `${lastLog.actualDays}天` : '',

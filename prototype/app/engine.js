@@ -31,13 +31,13 @@ const AtlasEngine = (() => {
   function defaultSave() {
     const now = new Date();
     return {
-      profile: { initialized: false, name: '星图行者', originCity: '上海', createdAt: null },
+      profile: { initialized: false, name: '星图行者', originCity: '上海', planStyle: 'P', createdAt: null },
       enabledPacks: [],       // ['pack_oceania', ...]
       customCards: [],        // 玩家自建的非库内足迹卡片
       tokens: { recast: 3, extend: 3 },
       lastRefillYM: `${now.getFullYear()}-${now.getMonth() + 1}`,
       smallLitCounter: 0,
-      activeSlots: [],        // [{ uid, cardId, tier, lockedAt, deadlineAt, extendedCount }]
+      activeSlots: [],        // [{ uid, cardId, tier, lockedAt, deadlineAt, extendedCount, plan }]
       collection: {},         // { [cardId]: { status:'lit', litOrigin, unlockedChromaIds:[], equippedChromaId:null, logs:[], shelvedCount:0 } }
       shelvedLog: [],         // [{ cardId, date }]
       draft: null             // { poolKey, month, tierFilter, options:[{cardId, rerolled}], seenIds:[] }
@@ -46,24 +46,27 @@ const AtlasEngine = (() => {
 
   let state = load();
   rebuildCardIndex();
+  if (typeof PhotoVault !== 'undefined' && PhotoVault.migrateStatePhotos(state)) {
+    save();
+  }
 
   function load() {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return defaultSave();
-      const parsed = JSON.parse(raw);
+      const parsed = (typeof StorageAdapter !== 'undefined')
+        ? StorageAdapter.read()
+        : JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+      if (!parsed) return defaultSave();
       const s = Object.assign(defaultSave(), parsed);
       s.profile = Object.assign(defaultSave().profile, parsed.profile || {});
+      if (!s.profile.planStyle) s.profile.planStyle = 'P';
       if (!Array.isArray(s.enabledPacks)) s.enabledPacks = [];
       if (s.enabledPacks.includes('pack_americas')) {
         s.enabledPacks = [...new Set(s.enabledPacks.filter(x => x !== 'pack_americas').concat(['pack_northamerica', 'pack_southamerica']))];
       }
       if (!Array.isArray(s.customCards)) s.customCards = [];
-      // 兼容旧版存档：已有收藏或卡槽的旧用户自动视作已建档，避免打断
       if (!parsed.profile && (Object.keys(s.collection || {}).length || (s.activeSlots || []).length)) {
         s.profile.initialized = true;
       }
-      // 每月初自动保底补满至 2 枚
       const now = new Date();
       const ym = `${now.getFullYear()}-${now.getMonth() + 1}`;
       if (s.lastRefillYM !== ym) {
@@ -76,7 +79,8 @@ const AtlasEngine = (() => {
   }
 
   function save() {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
+    if (typeof StorageAdapter !== 'undefined') StorageAdapter.write(state);
+    else { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {} }
   }
 
   function getCard(id) { return cardMap[id]; }
@@ -244,17 +248,110 @@ const AtlasEngine = (() => {
     return { ok: true };
   }
 
+  function storePhotos(list) {
+    if (!Array.isArray(list)) return [];
+    const arr = list.slice(0, 3);
+    if (typeof PhotoVault === 'undefined') return arr;
+    return arr.map(p => (typeof p === 'string' && p.startsWith('data:image/')) ? PhotoVault.savePhoto(p) : p).filter(Boolean);
+  }
+  function resolvePhoto(val) {
+    if (typeof PhotoVault !== 'undefined') return PhotoVault.resolve(val);
+    return val || '';
+  }
+  function getCardPhotos(cardId) {
+    const col = getCol(cardId);
+    if (!col || !col.logs) return [];
+    const out = [];
+    col.logs.forEach(lg => {
+      (lg.photos || []).forEach(p => {
+        const url = resolvePhoto(p);
+        if (url) out.push(url);
+      });
+    });
+    return out;
+  }
+
+  function buildDefaultMilestones(card) {
+    const isLong = card.tier === 'gold' || card.tier === 'silver';
+    const needVisa = card.regionId && card.regionId !== 'china';
+    if (isLong) {
+      const list = [];
+      if (needVisa) list.push({ id: 'ms_visa', offsetDays: 60, title: '核查护照有效期与办理签证', owner: '我', done: false });
+      list.push(
+        { id: 'ms_flight', offsetDays: 45, title: '监控并锁定往返大交通机票', owner: '我', done: false },
+        { id: 'ms_hotel',  offsetDays: 30, title: '预订核心地段酒店 / 特色宿', owner: '我', done: false },
+        { id: 'ms_gear',   offsetDays: 14, title: '备好保险 / 境外流量 eSIM / 路线微调', owner: '我', done: false },
+        { id: 'ms_pack',   offsetDays: 3,  title: '核对天气、换汇与行李清单', owner: '我', done: false }
+      );
+      return list;
+    }
+    return [
+      { id: 'ms_train', offsetDays: 14, title: '锁定高铁票 / 机票或规划自驾路线', owner: '我', done: false },
+      { id: 'ms_stay',  offsetDays: 7,  title: '预订特色民宿与心仪餐厅', owner: '我', done: false },
+      { id: 'ms_pack',  offsetDays: 1,  title: '轻装打包、查实时天气与微仪式道具', owner: '我', done: false }
+    ];
+  }
+
   function saveSlotPlan(cardId, plan) {
     const slot = state.activeSlots.find(s => s.cardId === cardId);
     if (!slot) return { ok: false, msg: '该卡片尚未加入浇筑契约。' };
-    slot.plan = plan; // { startDate, endDate, days, leaveCount }
+    slot.plan = Object.assign({}, slot.plan || {}, plan);
     save();
-    return { ok: true, plan };
+    return { ok: true, plan: slot.plan };
   }
 
   function getSlotPlan(cardId) {
     const slot = state.activeSlots.find(s => s.cardId === cardId);
     return (slot && slot.plan) || null;
+  }
+
+  function getSlotWorkspace(cardId) {
+    const card = getCard(cardId);
+    const slot = state.activeSlots.find(s => s.cardId === cardId);
+    if (!card) return null;
+    const base = (slot && slot.plan) ? slot.plan : {};
+    const ws = {
+      startDate: base.startDate || '',
+      days: base.days || card.minDays,
+      leaveCount: base.leaveCount != null ? base.leaveCount : 0,
+      hitRuneLabel: base.hitRuneLabel || null,
+      companions: Object.assign({ count: 1, mode: '独行', members: ['我'], budgetPerPerson: card.budgetCNY }, base.companions || {}),
+      milestones: Array.isArray(base.milestones) && base.milestones.length ? base.milestones : buildDefaultMilestones(card),
+      dayItems: Array.isArray(base.dayItems) ? base.dayItems : null,
+      bookings: Object.assign({ transport: '', hotel: '', notes: '' }, base.bookings || {}),
+      // 预留 J 人精密时刻表与逐笔账单结构（后续无缝开启双模式）
+      jSchedule: Array.isArray(base.jSchedule) ? base.jSchedule : [],
+      jExpenses: Array.isArray(base.jExpenses) ? base.jExpenses : []
+    };
+    return ws;
+  }
+
+  function updateSlotWorkspace(cardId, patch) {
+    const slot = state.activeSlots.find(s => s.cardId === cardId);
+    if (!slot) return { ok: false, msg: '请先选定此卡加入在途浇筑，即可保存筹备进度。' };
+    const cur = getSlotWorkspace(cardId);
+    slot.plan = Object.assign({}, cur, patch);
+    save();
+    return { ok: true, plan: slot.plan };
+  }
+
+  function getSlotProgress(slot) {
+    if (!slot) return { done: 0, total: 0, pct: 0, nextTask: null, daysUntil: null };
+    const card = getCard(slot.cardId);
+    const ms = (slot.plan && Array.isArray(slot.plan.milestones) && slot.plan.milestones.length)
+      ? slot.plan.milestones
+      : (card ? buildDefaultMilestones(card) : []);
+    const done = ms.filter(m => m.done).length;
+    const total = ms.length || 1;
+    const pct = Math.round((done / total) * 100);
+    const nextTask = ms.find(m => !m.done) || null;
+    let daysUntil = null;
+    if (slot.plan && slot.plan.startDate) {
+      const target = new Date(slot.plan.startDate + 'T00:00:00').getTime();
+      const today = new Date(); today.setHours(0, 0, 0, 0);
+      daysUntil = Math.ceil((target - today.getTime()) / 86400000);
+    }
+    return { done, total, pct, nextTask, daysUntil };
   }
 
   function extendSlot(uid) {
@@ -338,7 +435,7 @@ const AtlasEngine = (() => {
       companions: (companions || '').trim().slice(0, 16),
       personalNote: (personalNote || '').trim().slice(0, 60),
       stampTag: stampTag || '',
-      photos: Array.isArray(photos) ? photos.slice(0, 3) : [],
+      photos: storePhotos(photos),
       litChromaId: hitRune ? hitRune.id : null,
       isBackfill
     });
@@ -368,7 +465,7 @@ const AtlasEngine = (() => {
       companions: (patch.companions || '').trim().slice(0, 16),
       personalNote: (patch.personalNote || '').trim().slice(0, 60),
       stampTag: patch.stampTag || '',
-      photos: Array.isArray(patch.photos) ? patch.photos.slice(0, 3) : (old.photos || []),
+      photos: Array.isArray(patch.photos) ? storePhotos(patch.photos) : (old.photos || []),
       litChromaId: hitRune ? hitRune.id : null
     };
 
@@ -624,7 +721,8 @@ const AtlasEngine = (() => {
   }
 
   function exportSaveJSON() {
-    return JSON.stringify({ app: 'zhu_tu_atlas', exportedAt: new Date().toISOString(), data: state }, null, 2);
+    const photos = typeof PhotoVault !== 'undefined' ? PhotoVault.exportPhotoBundle(state) : {};
+    return JSON.stringify({ app: 'zhu_tu_atlas', version: 2, exportedAt: new Date().toISOString(), data: state, photos }, null, 2);
   }
 
   function importSaveJSON(rawText) {
@@ -634,8 +732,11 @@ const AtlasEngine = (() => {
       if (!data || typeof data !== 'object' || (!data.collection && !data.profile)) {
         return { ok: false, msg: '文件不是有效的《铸途星图》存档格式。' };
       }
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+      if (obj && obj.photos && typeof PhotoVault !== 'undefined') PhotoVault.importPhotoBundle(obj.photos);
+      if (typeof StorageAdapter !== 'undefined') StorageAdapter.write(data);
+      else localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
       state = load();
+      if (typeof PhotoVault !== 'undefined') PhotoVault.migrateStatePhotos(state);
       rebuildCardIndex();
       save();
       return { ok: true, litCount: Object.values(state.collection || {}).filter(x => x.status === 'lit').length };
@@ -647,7 +748,8 @@ const AtlasEngine = (() => {
   function getStorageUsageKB() {
     try {
       const s = localStorage.getItem(STORAGE_KEY) || '';
-      return +(new Blob([s]).size / 1024).toFixed(1);
+      const photoKB = typeof PhotoVault !== 'undefined' ? PhotoVault.getStats().kb : 0;
+      return +(new Blob([s]).size / 1024 + photoKB).toFixed(1);
     } catch { return 0; }
   }
 
@@ -659,8 +761,10 @@ const AtlasEngine = (() => {
     getCard, getCol, isActive, getActiveByTier, getActiveRuneForMonth,
     getPacks, isPackEnabled, enablePack, disablePack, isCardUnlockedByPack,
     getEligiblePool, startHexDraw, rerollSlot, recastAll,
-    lockCard, saveSlotPlan, getSlotPlan, extendSlot, shelveSlot,
+    lockCard, saveSlotPlan, getSlotPlan, getSlotWorkspace, updateSlotWorkspace, getSlotProgress, buildDefaultMilestones,
+    extendSlot, shelveSlot,
     lightUpCard, updateLog, deleteLog, unlightCard, equipChroma,
+    resolvePhoto, getCardPhotos,
     inferGeoMeta, addCustomFootprint,
     exportSaveJSON, importSaveJSON, getStorageUsageKB,
     initProfile, updateProfile, getProfileStats, getRegionLightStats,

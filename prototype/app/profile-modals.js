@@ -215,6 +215,14 @@ function openProfileModal(onUpdate) {
         <button type="button" class="mini-btn on" id="pf-save-name" style="padding:8px 14px;font-size:13px">保存</button>
       </div>
 
+      <div class="drawer-row" style="margin-top:12px">
+        <span>行程筹划风格（按 MBTI 习惯定制浇筑工作台）</span>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">
+          <button type="button" class="seg-pill ${(st.profile.planStyle || 'P') === 'P' ? 'on' : ''}" data-plan-style="P" style="padding:7px 14px;font-size:13px">✦ P人 · 随性锚点模式（已启用）</button>
+          <button type="button" class="seg-pill ${st.profile.planStyle === 'J' ? 'on' : ''}" data-plan-style="J" style="padding:7px 14px;font-size:13px">◈ J人 · 精密时刻表（预留进阶）</button>
+        </div>
+      </div>
+
       <div class="modal-footer-bar">
         <button class="craft-btn back-btn" id="pf-back">← 返回</button>
         <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end">
@@ -235,6 +243,16 @@ function openProfileModal(onUpdate) {
     if (typeof showToast === 'function') showToast(`行者称呼已更新为「${nm}」`);
     if (onUpdate) onUpdate();
   };
+  ov.querySelectorAll('[data-plan-style]').forEach(b => {
+    b.onclick = () => {
+      const ps = b.dataset.planStyle;
+      AtlasEngine.updateProfile({ planStyle: ps });
+      if (typeof showToast === 'function') {
+        showToast(ps === 'J' ? '已记录 J人 偏好（精密时刻表与账单模式将在下期自动为您开启）' : '已切换为 P人 随性锚点模式');
+      }
+      openProfileModal(onUpdate);
+    };
+  });
   ov.querySelector('#pf-custom').onclick = () => {
     ov.remove();
     if (typeof openCustomFootprintModal === 'function') openCustomFootprintModal({}, onUpdate);
@@ -298,10 +316,16 @@ function openPackConfirmModal(pack, onEnabled) {
 /* 5. 收藏地图视角：点击跳动照片后的全屏最大图灯箱（多图切换 + 一键下载原图） */
 function openPhotoShowcaseLightbox(card, col, photos, onUpdate) {
   const old = document.getElementById('photo-lightbox'); if (old) old.remove();
-  const hasUserPhotos = photos && photos.length > 0;
+  const normPhotos = (photos || []).map(p => {
+    if (typeof p === 'string') {
+      return { src: AtlasEngine.resolvePhoto(p), date: col?.logs?.[0]?.date || '', note: col?.logs?.[0]?.personalNote || '', stamp: col?.logs?.[0]?.stampTag || '' };
+    }
+    return { ...p, src: AtlasEngine.resolvePhoto(p.src) };
+  }).filter(x => x && x.src);
+  const hasUserPhotos = normPhotos.length > 0;
   const fallbackArt = typeof getCardArtUrl === 'function' ? getCardArtUrl(card, col?.equippedChromaId) : '';
   const items = hasUserPhotos
-    ? photos
+    ? normPhotos
     : [{ src: fallbackArt, date: col?.logs?.[0]?.date || '', note: col?.logs?.[0]?.personalNote || '尚未上传实拍照片，当前展示典藏卡面', stamp: '' }];
   let idx = 0;
 
@@ -342,7 +366,7 @@ function openPhotoShowcaseLightbox(card, col, photos, onUpdate) {
         </div>
         ${cur.note ? `<p class="photo-show-note serif">“${cur.note}”</p>` : ''}
         <div class="modal-footer-bar" style="margin-top:12px">
-          <button class="craft-btn back-btn" id="ps-close">← 返回地图</button>
+          <button class="craft-btn back-btn" id="ps-close">← 返回</button>
           <div style="display:flex;gap:10px;flex-wrap:wrap">
             <button class="craft-btn craft-azure" id="ps-edit" style="padding:10px 18px;min-height:44px;font-size:14.5px">${hasUserPhotos ? '补充档案 / 传新图' : '＋ 上传此行实拍'}</button>
             <button class="craft-btn craft-gold" id="ps-dl" style="padding:10px 22px;min-height:44px;font-size:15px">⬇ 下载原图</button>

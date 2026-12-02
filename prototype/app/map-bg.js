@@ -90,7 +90,10 @@ const ExpeditionMap = (() => {
     if (!col || !col.logs) return [];
     const list = [];
     col.logs.forEach(lg => {
-      (lg.photos || []).forEach(src => list.push({ src, date: lg.date, note: lg.personalNote || '', stamp: lg.stampTag || '' }));
+      (lg.photos || []).forEach(src => {
+        const resolved = AtlasEngine.resolvePhoto(src);
+        if (resolved) list.push({ src: resolved, date: lg.date, note: lg.personalNote || '', stamp: lg.stampTag || '' });
+      });
     });
     return list;
   }

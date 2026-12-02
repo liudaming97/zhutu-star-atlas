@@ -484,7 +484,7 @@ function openArchiveModal(card, opts = {}) {
             ${draft.photos.length < 3 ? `<label class="photo-upload-box"><input type="file" id="arc-photo-in" accept="image/*" multiple style="display:none"/><span>＋ 添加照片</span></label>` : ''}
             ${draft.photos.map((src, i) => `
               <div class="photo-thumb-item">
-                <img src="${src}" alt="实拍${i+1}"/>
+                <img src="${AtlasEngine.resolvePhoto(src)}" alt="实拍${i+1}"/>
                 <button type="button" data-arc-delp="${i}" title="移除">×</button>
               </div>`).join('')}
           </div>

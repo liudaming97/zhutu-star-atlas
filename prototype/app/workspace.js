@@ -1,0 +1,665 @@
+/* 《铸途星图》浇筑独立筹备工作台（P人轻版先行 · 预留J人双模式）
+   核心：智能拼假推荐 / 分品阶倒数时间轴与铸造进度 / 同行人分摊 / 轻锚点路线 / .ics 系统日历 / 微信邀约海报 */
+const CastWorkspace = (() => {
+  function addDaysISO(isoStr, delta) {
+    const d = new Date(isoStr + 'T00:00:00');
+    d.setDate(d.getDate() + delta);
+    return fmtISO(d);
+  }
+
+  function formatCNDate(isoStr) {
+    if (!isoStr) return '待定';
+    const [, m, d] = isoStr.split('-');
+    return `${Number(m)}/${Number(d)}`;
+  }
+
+  /* 1. 扫描未来 180 天，自动推荐 Top 3 最划算拼假窗口（优先免请假 / 高请休比 / 命中季节炫彩） */
+  function findBestLeaveWindows(card, days) {
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    start.setDate(start.getDate() + 3);
+    const candidates = [];
+    for (let i = 0; i < 180; i++) {
+      const cur = new Date(start);
+      cur.setDate(start.getDate() + i);
+      const iso = fmtISO(cur);
+      const info = calcLeaveRange(iso, days);
+      const hitRune = AtlasEngine.getActiveRuneForMonth(card, info.month);
+      const ratio = days / (info.leaveCount + 0.65);
+      let score = ratio * 18 + info.holHits * 10 - info.leaveCount * 4.5;
+      if (hitRune) score += 28;
+      if (info.leaveCount === 0) score += 22;
+      if (i < 12 && (card.tier === 'gold' || card.tier === 'silver')) score -= 18;
+      candidates.push({
+        startDate: iso,
+        endDate: addDaysISO(iso, days - 1),
+        days,
+        leaveCount: info.leaveCount,
+        holHits: info.holHits,
+        month: info.month,
+        hitRune,
+        score,
+        offset: i
+      });
+    }
+    candidates.sort((a, b) => b.score - a.score);
+    const picked = [];
+    for (const c of candidates) {
+      if (picked.every(p => Math.abs(p.offset - c.offset) >= 16)) {
+        picked.push(c);
+        if (picked.length >= 3) break;
+      }
+    }
+    return picked;
+  }
+
+  /* 2. 一键生成并导出 RFC 5545 .ics 系统日历提醒文件（iPhone/安卓/飞书/Outlook 通用） */
+  function exportTripICS(card, ws) {
+    if (!ws.startDate) {
+      if (typeof showToast === 'function') showToast('请先在「拼假与同行」中设定出发日期');
+      return;
+    }
+    const ymd = iso => iso.replaceAll('-', '');
+    const esc = s => String(s || '').replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/,/g, '\\,').replace(/;/g, '\\;');
+    const stamp = new Date().toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
+    const lines = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//Zhutu Star Atlas//Trip Workspace//ZH',
+      'CALSCALE:GREGORIAN',
+      'METHOD:PUBLISH'
+    ];
+
+    // 行程主事件
+    const endExcl = addDaysISO(ws.startDate, ws.days);
+    const anchorsText = (ws.dayItems || []).map(d => `D${d.day}: ${(d.anchors || []).join(' / ')}`).join('\n');
+    const desc = [
+      `目的地：${card.title}（${card.subtitle}）`,
+      `同行：${ws.companions.mode} ${ws.companions.count}人（${(ws.companions.members || []).join('、')}）`,
+      ws.bookings.transport ? `大交通：${ws.bookings.transport}` : '',
+      ws.bookings.hotel ? `住宿：${ws.bookings.hotel}` : '',
+      anchorsText ? `\n每日轻锚点：\n${anchorsText}` : ''
+    ].filter(Boolean).join('\n');
+
+    lines.push(
+      'BEGIN:VEVENT',
+      `UID:trip-${card.id}-${ymd(ws.startDate)}@zhutu-atlas`,
+      `DTSTAMP:${stamp}`,
+      `DTSTART;VALUE=DATE:${ymd(ws.startDate)}`,
+      `DTEND;VALUE=DATE:${ymd(endExcl)}`,
+      `SUMMARY:${esc(`✦ 启程：${card.title}（${ws.days}天）`)}`,
+      `DESCRIPTION:${esc(desc)}`,
+      'BEGIN:VALARM',
+      'TRIGGER:-P1D',
+      'ACTION:DISPLAY',
+      `DESCRIPTION:${esc(`明日启程前往【${card.title}】，请核对证件与行李！`)}`,
+      'END:VALARM',
+      'END:VEVENT'
+    );
+
+    // 筹备时间轴关键节点提醒（写入未完成节点）
+    const todayISO = fmtISO(new Date());
+    (ws.milestones || []).filter(m => !m.done && m.offsetDays > 0).forEach(m => {
+      const targetISO = addDaysISO(ws.startDate, -m.offsetDays);
+      if (targetISO < todayISO) return;
+      lines.push(
+        'BEGIN:VEVENT',
+        `UID:ms-${card.id}-${m.id}-${ymd(targetISO)}@zhutu-atlas`,
+        `DTSTAMP:${stamp}`,
+        `DTSTART:${ymd(targetISO)}T093000`,
+        `DTEND:${ymd(targetISO)}T100000`,
+        `SUMMARY:${esc(`【${card.title} 筹备】${m.title}`)}`,
+        `DESCRIPTION:${esc(`距出发还有 ${m.offsetDays} 天 · 负责人：${m.owner || '我'}`)}`,
+        'BEGIN:VALARM',
+        'TRIGGER:-PT15M',
+        'ACTION:DISPLAY',
+        `DESCRIPTION:${esc(`铸途星图提醒：${m.title}`)}`,
+        'END:VALARM',
+        'END:VEVENT'
+      );
+    });
+
+    lines.push('END:VCALENDAR');
+    const blob = new Blob([lines.join('\r\n')], { type: 'text/calendar;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `铸途星图-${card.title}-行程提醒.ics`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    if (typeof showToast === 'function') showToast('已导出 .ics 日历文件，点开即可一键写入手机日历提醒');
+  }
+
+  function loadImgSafe(src) {
+    return new Promise(resolve => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = src;
+    });
+  }
+
+  /* 3. Canvas 一键生成「暗夜星图高精灵风」微信邀约同行海报（900×1440 高清竖图） */
+  async function openInvitePosterModal(card, ws) {
+    const old = document.getElementById('invite-poster-overlay');
+    if (old) old.remove();
+
+    const cv = document.createElement('canvas');
+    cv.width = 900; cv.height = 1440;
+    const ctx = cv.getContext('2d');
+
+    // 暗夜星空底色 + 暖金星晕
+    const bg = ctx.createLinearGradient(0, 0, 0, 1440);
+    bg.addColorStop(0, '#0a0d1a'); bg.addColorStop(0.45, '#13172c'); bg.addColorStop(1, '#070912');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, 900, 1440);
+    const halo = ctx.createRadialGradient(450, 440, 40, 450, 440, 460);
+    halo.addColorStop(0, 'rgba(246, 212, 128, 0.22)');
+    halo.addColorStop(0.55, 'rgba(84, 198, 224, 0.08)');
+    halo.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = halo; ctx.fillRect(0, 0, 900, 1000);
+
+    // 外细金双框
+    ctx.strokeStyle = 'rgba(242, 212, 138, 0.45)'; ctx.lineWidth = 2;
+    ctx.strokeRect(28, 28, 844, 1384);
+    ctx.strokeStyle = 'rgba(242, 212, 138, 0.18)'; ctx.lineWidth = 1;
+    ctx.strokeRect(38, 38, 824, 1364);
+
+    // 顶部星图徽题
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#e7c980'; ctx.font = '600 22px Georgia, "Noto Serif SC", serif';
+    ctx.fillText('✦  铸 途 星 图  ·  远 征 邀 约 帖  ✦', 450, 94);
+
+    // 绘制居中实绘大卡 + 神性边框 + 5★星冠
+    const cw = 390, ch = 608, cx = (900 - cw) / 2, cy = 178;
+    const artUrl = getCardArtUrl(card, null);
+    const [artImg, frmImg, crnImg] = await Promise.all([
+      loadImgSafe(artUrl),
+      loadImgSafe(`../assets/craft_frame_${card.tier}.png`),
+      card.stars === 5 ? loadImgSafe(`../assets/craft_crown_${card.tier}.png`) : Promise.resolve(null)
+    ]);
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,0.75)'; ctx.shadowBlur = 34; ctx.shadowOffsetY = 18;
+    ctx.fillStyle = '#0d0f18'; ctx.fillRect(cx, cy, cw, ch);
+    ctx.restore();
+    if (artImg) {
+      const rSrc = artImg.width / artImg.height, rDst = cw / ch;
+      let sx = 0, sy = 0, sw = artImg.width, sh = artImg.height;
+      if (rSrc > rDst) { sw = sh * rDst; sx = (artImg.width - sw) / 2; }
+      else { sh = sw / rDst; sy = (artImg.height - sh) / 2; }
+      ctx.drawImage(artImg, sx, sy, sw, sh, cx + 6, cy + 6, cw - 12, ch - 12);
+    }
+    // 底部渐暗标题
+    const vg = ctx.createLinearGradient(0, cy + ch - 170, 0, cy + ch);
+    vg.addColorStop(0, 'rgba(6,6,12,0)'); vg.addColorStop(1, 'rgba(6,6,12,0.94)');
+    ctx.fillStyle = vg; ctx.fillRect(cx + 6, cy + ch - 170, cw - 12, 164);
+    ctx.fillStyle = '#fff8ea'; ctx.font = '700 36px "Songti SC", "Noto Serif SC", serif';
+    ctx.fillText(card.title, 450, cy + ch - 78);
+    ctx.fillStyle = '#dfd4be'; ctx.font = '500 18px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.fillText(card.subtitle, 450, cy + ch - 42);
+
+    if (frmImg) {
+      const cfg = {
+        stone:  [-0.005, -0.005, 1.01,  1.01],
+        bronze: [-0.145, -0.080, 1.29,  1.16],
+        silver: [-0.078, -0.050, 1.156, 1.10],
+        gold:   [-0.105, -0.072, 1.21,  1.144]
+      }[card.tier] || [-0.005, -0.005, 1.01, 1.01];
+      ctx.drawImage(frmImg, cx + cw * cfg[0], cy + ch * cfg[1], cw * cfg[2], ch * cfg[3]);
+    }
+    if (crnImg) {
+      const scale = { stone: 0.36, bronze: 0.45, silver: 0.55, gold: 0.64 }[card.tier] || 0.5;
+      const kw = cw * scale, kh = kw * (crnImg.height / crnImg.width);
+      ctx.drawImage(crnImg, 450 - kw / 2, cy - kh * 0.64, kw, kh);
+    }
+
+    // 下半区核心行程简报卡片
+    const py = 842;
+    ctx.fillStyle = 'rgba(20, 24, 42, 0.84)';
+    ctx.strokeStyle = 'rgba(242, 212, 138, 0.36)'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.roundRect(76, py, 748, 466, 20); ctx.fill(); ctx.stroke();
+
+    const dateRange = ws.startDate ? `${ws.startDate} 出发 · ${ws.days}天${Math.max(1, ws.days - 1)}晚` : `建议 ${ws.days} 天 · 日期待定`;
+    const leaveTxt = ws.startDate
+      ? (ws.leaveCount === 0 ? '免请假（纯周末/法定假）' : `仅需请 ${ws.leaveCount} 天年假`)
+      : `最佳航季：${card.bestSeason}`;
+    const perBudget = ws.companions.budgetPerPerson || card.budgetCNY;
+    const totalBudget = perBudget * (ws.companions.count || 1);
+
+    ctx.fillStyle = '#ffe59e'; ctx.font = '700 28px "Songti SC", "Noto Serif SC", serif';
+    ctx.fillText(`✈ ${dateRange}`, 450, py + 58);
+    ctx.fillStyle = '#8ef5dc'; ctx.font = '600 21px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.fillText(`${leaveTxt}${ws.hitRuneLabel ? `  ·  ❖ 命中【${ws.hitRuneLabel}】` : ''}`, 450, py + 98);
+
+    // 三项指标横排
+    const cols = [
+      { k: '同行规模', v: `${ws.companions.mode} ${ws.companions.count}人` },
+      { k: '人均参考', v: `¥${Number(perBudget).toLocaleString()}` },
+      { k: '总预算估算', v: `¥${Number(totalBudget).toLocaleString()}` }
+    ];
+    cols.forEach((col, i) => {
+      const bx = 112 + i * 234;
+      ctx.fillStyle = 'rgba(255, 240, 200, 0.06)';
+      ctx.beginPath(); ctx.roundRect(bx, py + 126, 208, 86, 12); ctx.fill();
+      ctx.fillStyle = '#bfb4a0'; ctx.font = '500 17px "PingFang SC", sans-serif';
+      ctx.fillText(col.k, bx + 104, py + 158);
+      ctx.fillStyle = '#fff5d8'; ctx.font = '700 24px "PingFang SC", sans-serif';
+      ctx.fillText(col.v, bx + 104, py + 194);
+    });
+
+    // 轻锚点路线精选（前 3 天）
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#e8cc84'; ctx.font = '600 19px "Songti SC", serif';
+    ctx.fillText('❖ 行程灵感锚点', 112, py + 258);
+    const previewDays = (ws.dayItems || []).slice(0, 3);
+    ctx.fillStyle = '#e8dfd0'; ctx.font = '400 20px "PingFang SC", "Microsoft YaHei", sans-serif';
+    previewDays.forEach((d, idx) => {
+      const line = `D${d.day} · ${(d.anchors || []).join(' / ')}`.slice(0, 32);
+      ctx.fillText(line, 112, py + 298 + idx * 38);
+    });
+    if (!previewDays.length) {
+      ctx.fillText((card.highlight || card.subtitle).slice(0, 32), 112, py + 298);
+    }
+
+    // 底部行者署名
+    ctx.textAlign = 'center';
+    const pf = AtlasEngine.getProfileStats().profile;
+    ctx.fillStyle = '#b4a992'; ctx.font = '500 19px "Songti SC", serif';
+    ctx.fillText(`发起行者：${pf.name}（${pf.originCity || '上海'}出发） · 问问朋友这趟一起去吗？`, 450, 1368);
+
+    const dataUrl = cv.toDataURL('image/png');
+    const inviteText = `【铸途星图 · 远征邀约】\n目的地：${card.title}（${card.subtitle}）\n时间：${dateRange}（${leaveTxt}）\n人数与预算：${ws.companions.mode} ${ws.companions.count}人，人均约 ¥${Number(perBudget).toLocaleString()}\n亮点：${card.highlight || card.subtitle}\n一起走吗？`;
+
+    const ov = document.createElement('div');
+    ov.id = 'invite-poster-overlay';
+    ov.className = 'planner-overlay';
+    ov.style.zIndex = '340';
+    ov.innerHTML = `
+      <div class="planner-modal pl-clean-modal" style="max-width:480px;text-align:center">
+        <div class="pl-head">
+          <div><h2 class="serif">微信邀约同行海报</h2><p>长按或点击保存高清长图，直接发微信群拉人</p></div>
+          <button class="pl-close" id="ip-x">×</button>
+        </div>
+        <img src="${dataUrl}" alt="邀约海报" style="width:100%;max-height:58vh;object-fit:contain;border-radius:12px;margin:10px 0;border:1px solid rgba(242,212,138,.3)"/>
+        <div class="modal-footer-bar">
+          <button class="craft-btn back-btn" id="ip-copy">复制文字邀约</button>
+          <a class="craft-btn craft-gold" href="${dataUrl}" download="铸途星图-邀约-${card.title}.png" style="text-decoration:none;padding:10px 22px;min-height:44px;font-size:15px">↓ 保存高清海报</a>
+        </div>
+      </div>`;
+    ov.onclick = e => { if (e.target === ov) ov.remove(); };
+    ov.querySelector('#ip-x').onclick = () => ov.remove();
+    ov.querySelector('#ip-copy').onclick = () => {
+      if (navigator.clipboard) {
+        navigator.clipboard.writeText(inviteText).then(() => showToast('已复制文字邀约，直接粘贴发微信群')).catch(() => showToast('请长按上方海报保存发送'));
+      }
+    };
+    document.body.appendChild(ov);
+  }
+
+  function ensureDayItems(card, ws) {
+    const targetDays = Math.max(1, ws.days || card.minDays || 2);
+    if (Array.isArray(ws.dayItems) && ws.dayItems.length === targetDays) return ws.dayItems;
+    const month = ws.startDate ? parseInt(ws.startDate.split('-')[1], 10) : (new Date().getMonth() + 1);
+    const hitRune = AtlasEngine.getActiveRuneForMonth(card, month);
+    const rawLines = typeof buildSmartItinerary === 'function'
+      ? buildSmartItinerary(card, targetDays, month, hitRune)
+      : Array.from({ length: targetDays }, (_, i) => i === 0 ? `上海出发抵达 ${card.title}` : i === targetDays - 1 ? `从容返沪` : `核心探索：${card.highlight || card.subtitle}`);
+    const existing = Array.isArray(ws.dayItems) ? ws.dayItems : [];
+    return rawLines.map((line, idx) => {
+      if (existing[idx] && Array.isArray(existing[idx].anchors) && existing[idx].anchors.length) {
+        return { day: idx + 1, anchors: [...existing[idx].anchors] };
+      }
+      const parts = String(line).split(/[，、；]/).map(s => s.trim()).filter(Boolean);
+      return { day: idx + 1, anchors: parts.slice(0, 3).length ? parts.slice(0, 3) : [line] };
+    });
+  }
+
+  /* 4. 独立全屏「浇筑筹备工作台」（桌面双栏 / 手机竖屏与横屏全适配） */
+  function open(card, onChanged = null) {
+    if (!card) return;
+    const old = document.getElementById('cast-workspace-overlay');
+    if (old) old.remove();
+    const oldModal = document.getElementById('app-modal-overlay');
+    if (oldModal) oldModal.remove();
+
+    const isInActive = AtlasEngine.isActive(card.id);
+    const activeSlot = AtlasEngine.getState().activeSlots.find(s => s.cardId === card.id) || null;
+    const ws = AtlasEngine.getSlotWorkspace(card.id);
+    if (!ws.startDate) {
+      const topWin = findBestLeaveWindows(card, ws.days)[0];
+      ws.startDate = topWin ? topWin.startDate : defaultNextSat();
+    }
+    ws.dayItems = ensureDayItems(card, ws);
+
+    let activeTab = 'timeline'; // 'timeline' | 'leave' | 'route'
+    const pf = AtlasEngine.getProfileStats().profile;
+
+    const ov = document.createElement('div');
+    ov.id = 'cast-workspace-overlay';
+    ov.className = 'ws-fullscreen';
+    document.body.appendChild(ov);
+
+    function persist() {
+      const info = calcLeaveRange(ws.startDate, ws.days);
+      const hitRune = AtlasEngine.getActiveRuneForMonth(card, info.month);
+      ws.leaveCount = info.leaveCount;
+      ws.hitRuneLabel = hitRune ? hitRune.label : null;
+      if (isInActive) AtlasEngine.updateSlotWorkspace(card.id, ws);
+    }
+    if (isInActive && !(activeSlot && activeSlot.plan && activeSlot.plan.milestones)) persist();
+
+    function render() {
+      const info = calcLeaveRange(ws.startDate, ws.days);
+      const hitRune = AtlasEngine.getActiveRuneForMonth(card, info.month);
+      const cli = estimateClimate(card, info.month);
+      const trans = estimateTransport(card);
+      const ms = ws.milestones || [];
+      const doneCnt = ms.filter(m => m.done).length;
+      const pct = Math.round((doneCnt / Math.max(1, ms.length)) * 100);
+      const nextMs = ms.find(m => !m.done);
+      const today = new Date(); today.setHours(0, 0, 0, 0);
+      const daysUntil = Math.ceil((new Date(ws.startDate + 'T00:00:00').getTime() - today.getTime()) / 86400000);
+      const countdownTxt = daysUntil > 0 ? `距出发 ${daysUntil} 天` : (daysUntil === 0 ? '今日启程！' : `行程进行中 / 已过 ${Math.abs(daysUntil)} 天`);
+      const perBudget = Number(ws.companions.budgetPerPerson) || card.budgetCNY;
+      const totalBudget = perBudget * (ws.companions.count || 1);
+      const members = (ws.companions.members && ws.companions.members.length) ? ws.companions.members : ['我'];
+
+      let tabBodyHtml = '';
+      if (activeTab === 'timeline') {
+        tabBodyHtml = `
+          <div class="ws-card">
+            <div class="ws-sec-head">
+              <div>
+                <h3 class="serif">倒数筹备时间轴</h3>
+                <p>勾选每一项准备，推进卡片铸造度 · 导出 .ics 写入手机日历闹钟</p>
+              </div>
+              <button type="button" class="seg-pill on" id="ws-ics-btn">📅 导出手机日历提醒</button>
+            </div>
+            <div class="ws-ms-list">
+              ${ms.map((m, idx) => {
+                const targetDate = m.offsetDays > 0 ? formatCNDate(addDaysISO(ws.startDate, -m.offsetDays)) : formatCNDate(ws.startDate);
+                return `
+                  <div class="ws-ms-row ${m.done ? 'is-done' : ''}">
+                    <label class="ws-ms-check">
+                      <input type="checkbox" data-ms-toggle="${idx}" ${m.done ? 'checked' : ''}/>
+                      <span class="ws-ms-tag">${m.offsetDays > 0 ? `T-${m.offsetDays}天` : '出发日'} · ${targetDate}</span>
+                      <span class="ws-ms-title">${m.title}</span>
+                    </label>
+                    <div class="ws-ms-right">
+                      <select class="ws-owner-sel" data-ms-owner="${idx}" title="指派负责人">
+                        ${members.map(mb => `<option value="${mb.replaceAll('"', '')}" ${m.owner === mb ? 'selected' : ''}>${mb}</option>`).join('')}
+                      </select>
+                      <button type="button" class="ws-del-btn" data-ms-del="${idx}" title="移除">×</button>
+                    </div>
+                  </div>`;
+              }).join('')}
+            </div>
+            <div class="ws-add-row">
+              <input type="number" id="ws-new-off" min="0" max="180" value="7" class="ws-inp-sm" title="提前几天提醒"/>
+              <input type="text" id="ws-new-txt" maxlength="40" placeholder="新增筹备项（如：换日元 / 约米其林 / 租相机）..." class="ws-inp-flex"/>
+              <button type="button" class="seg-pill" id="ws-add-ms">＋ 添加</button>
+            </div>
+          </div>
+          <div class="ws-card ws-tip-grid">
+            <div><span>${info.month} 月当地气候</span><strong>${cli.temp} · ${cli.sky}</strong></div>
+            <div><span>建议装备</span><strong>${cli.gear}</strong></div>
+            <div><span>推荐微仪式</span><strong>${card.ritualTask}</strong></div>
+          </div>`;
+      } else if (activeTab === 'leave') {
+        const bestWins = findBestLeaveWindows(card, ws.days);
+        const modes = ['独行', '双人', '好友', '家人'];
+        tabBodyHtml = `
+          <div class="ws-card">
+            <div class="ws-sec-head">
+              <div>
+                <h3 class="serif">未来 6 个月 · 智能拼假窗口 Top 3</h3>
+                <p>综合法定节假日、周末与该目的地季节炫彩自动推算，点击一键套用</p>
+              </div>
+            </div>
+            <div class="ws-win-grid">
+              ${bestWins.map(w => {
+                const isCur = w.startDate === ws.startDate;
+                return `
+                  <button type="button" class="ws-win-card ${isCur ? 'on' : ''}" data-pick-win="${w.startDate}">
+                    <div class="ws-win-date">${formatCNDate(w.startDate)} – ${formatCNDate(w.endDate)}</div>
+                    <div class="ws-win-leave">${w.leaveCount === 0 ? '✦ 免请假（纯假期）' : `请 ${w.leaveCount} 休 ${w.days}`}</div>
+                    ${w.hitRune ? `<div class="ws-win-rune">❖ 命中【${w.hitRune.label}】</div>` : `<div class="ws-win-muted">${w.month}月常规窗口</div>`}
+                  </button>`;
+              }).join('')}
+            </div>
+            <div class="ws-form-row">
+              <label class="pl-field"><span>出发日期</span><input type="date" id="ws-date" value="${ws.startDate}"/></label>
+              <div class="pl-field"><span>行程天数（建议 ≥${card.minDays}天）</span>
+                <div class="pl-stepper"><button type="button" id="ws-dm">−</button><strong>${ws.days}天${Math.max(1, ws.days - 1)}晚</strong><button type="button" id="ws-dp">＋</button></div>
+              </div>
+              <div class="ws-leave-summary">
+                <span>${info.startLabel} → ${info.endLabel}</span>
+                <strong>${info.leaveCount === 0 ? '免请假' : `需请 ${info.leaveCount} 天年假`}${hitRune ? ` · ❖ 命中【${hitRune.label}】` : ''}</strong>
+              </div>
+            </div>
+          </div>
+          <div class="ws-card">
+            <div class="ws-sec-head">
+              <div><h3 class="serif">同行人与预算分摊</h3><p>设定几人一起去，自动折算总预算并支持生成微信邀约海报</p></div>
+              <button type="button" class="seg-pill on" id="ws-poster-btn">✦ 生成微信邀约海报</button>
+            </div>
+            <div class="ws-mode-bar">
+              ${modes.map(md => `<button type="button" class="mini-btn ${ws.companions.mode === md ? 'on' : ''}" data-comp-mode="${md}">${md}</button>`).join('')}
+              <div class="pl-stepper" style="margin-left:auto"><button type="button" id="ws-cm">−</button><strong>${ws.companions.count} 人</strong><button type="button" id="ws-cp">＋</button></div>
+            </div>
+            <div class="ws-form-row" style="margin-top:12px">
+              <label class="pl-field" style="flex:1"><span>同行成员昵称（逗号分隔，可指派给时间轴待办）</span>
+                <input type="text" id="ws-members" value="${members.join('、').replaceAll('"', '')}" placeholder="我、阿远"/>
+              </label>
+              <label class="pl-field"><span>人均预算参考 ¥</span>
+                <input type="number" id="ws-budget" value="${perBudget}" min="200" step="100"/>
+              </label>
+            </div>
+            <div class="ws-budget-strip">
+              <span>人均约 <strong>¥${perBudget.toLocaleString()}</strong></span>
+              <span>团队总预算（${ws.companions.count}人）<strong>¥${totalBudget.toLocaleString()}</strong></span>
+              <span>往返大交通参考 <strong>${trans.price.split('（')[0]}</strong></span>
+            </div>
+          </div>`;
+      } else {
+        tabBodyHtml = `
+          <div class="ws-card">
+            <div class="ws-sec-head">
+              <div>
+                <h3 class="serif">每日轻锚点路线（${pf.planStyle === 'J' ? 'J人预留 · 当前轻版' : 'P人随性锚点模式'}）</h3>
+                <p>每天只定 2–3 个核心想去的点，拒绝打卡式加班表 · 点击文字可直接改写</p>
+              </div>
+              <button type="button" class="mini-btn" id="ws-reset-days">↻ 重置推荐骨架</button>
+            </div>
+            <div class="ws-days-list">
+              ${ws.dayItems.map((d, di) => `
+                <div class="ws-day-card">
+                  <div class="ws-day-hd">
+                    <strong>Day ${d.day}</strong>
+                    <span>${formatCNDate(addDaysISO(ws.startDate, di))}</span>
+                    <button type="button" class="ws-add-anc" data-add-anc="${di}">＋ 加锚点</button>
+                  </div>
+                  <div class="ws-anc-list">
+                    ${d.anchors.map((a, ai) => `
+                      <div class="ws-anc-item">
+                        <input type="text" class="ws-anc-inp" data-anc-d="${di}" data-anc-i="${ai}" value="${String(a).replaceAll('"', '&quot;')}"/>
+                        ${d.anchors.length > 1 ? `<button type="button" class="ws-del-btn" data-del-anc="${di}:${ai}">×</button>` : ''}
+                      </div>`).join('')}
+                  </div>
+                </div>`).join('')}
+            </div>
+          </div>
+          <div class="ws-card">
+            <div class="ws-sec-head"><div><h3 class="serif">已订票务与住宿备忘</h3><p>随手记下航班号、车次与酒店名，导出日历时会自动带入</p></div></div>
+            <div class="ws-book-grid">
+              <label class="pl-field"><span>航班 / 高铁车次</span><input type="text" id="ws-bk-trans" value="${(ws.bookings.transport || '').replaceAll('"', '&quot;')}" placeholder="如：MU523 09:20 浦东T1 → 关西"/></label>
+              <label class="pl-field"><span>核心住宿 / 民宿</span><input type="text" id="ws-bk-hotel" value="${(ws.bookings.hotel || '').replaceAll('"', '&quot;')}" placeholder="如：京都祇园某町屋（已付可退）"/></label>
+            </div>
+            <div class="pl-links" style="margin-top:10px">
+              ${trans.links.map(l => `<a class="pl-link" href="${l.url}" target="_blank" rel="noopener">↗ ${l.label}</a>`).join('')}
+            </div>
+          </div>`;
+      }
+
+      ov.innerHTML = `
+        <header class="ws-topbar">
+          <button class="craft-btn back-btn" id="ws-close">← 返回</button>
+          <div class="ws-top-title">
+            <h2 class="serif">浇筑筹备 · ${card.title}</h2>
+            <span>${TIER_META[card.tier].short} · ${'✦'.repeat(card.stars)} · ${countdownTxt}</span>
+          </div>
+          <div class="ws-top-actions">
+            <button type="button" class="seg-pill" id="ws-top-poster">✦ 邀约海报</button>
+            ${isInActive ? `<button type="button" class="craft-btn craft-gold ws-lit-btn" id="ws-lit-now">${iconSpan('awaken')}<span>归来点亮</span></button>` : ''}
+          </div>
+        </header>
+        <div class="ws-body">
+          <aside class="ws-left-col">
+            <div class="ws-card-stage">
+              ${renderFullCardHTML(card, { domId: `ws_${card.id}`, state: isInActive ? 'cast' : 'preview', activeMonth: info.month })}
+            </div>
+            <div class="ws-forge-box">
+              <div class="ws-forge-top">
+                <span class="serif" style="color:#ffe49c;font-weight:700">铸造筹备度</span>
+                <strong style="color:#8ef5dc;font-size:18px">${pct}%</strong>
+              </div>
+              <div class="ws-forge-track"><div class="ws-forge-fill" style="width:${pct}%"></div></div>
+              <div class="ws-forge-meta">
+                <span>${countdownTxt} · ${ws.startDate}（${ws.days}天）</span>
+                <span>${nextMs ? `下一步：${nextMs.title}` : '✦ 全部筹备项已就绪，随时启程！'}</span>
+              </div>
+            </div>
+            ${!isInActive ? `<button type="button" class="craft-btn craft-gold" id="ws-lock-card" style="width:100%">✦ 选定此卡加入在途浇筑</button>` : ''}
+          </aside>
+          <section class="ws-right-col">
+            <nav class="ws-tabs">
+              <button type="button" class="pool-tab ${activeTab === 'timeline' ? 'on' : ''}" data-ws-tab="timeline">⏳ 倒数时间轴 (${doneCnt}/${ms.length})</button>
+              <button type="button" class="pool-tab ${activeTab === 'leave' ? 'on' : ''}" data-ws-tab="leave">✈ 拼假与同行 (${ws.companions.count}人)</button>
+              <button type="button" class="pool-tab ${activeTab === 'route' ? 'on' : ''}" data-ws-tab="route">◈ 轻锚点路线 (${ws.days}天)</button>
+            </nav>
+            <div class="ws-tab-panel">${tabBodyHtml}</div>
+          </section>
+        </div>`;
+
+      bind3DCards(ov);
+      const closeAll = () => { persist(); ov.remove(); if (onChanged) onChanged(); };
+      ov._onEscClose = closeAll;
+      ov.querySelector('#ws-close').onclick = closeAll;
+      ov.querySelector('#ws-top-poster').onclick = () => { persist(); openInvitePosterModal(card, ws); };
+      const litBtn = ov.querySelector('#ws-lit-now');
+      if (litBtn && activeSlot) {
+        litBtn.onclick = () => {
+          persist(); ov.remove();
+          openLightUpModal({
+            uid: activeSlot.uid, card, isBackfill: false,
+            onDone: res => { if (onChanged) onChanged(); showAwakenCeremony(card, res, false); }
+          });
+        };
+      }
+      const lockBtn = ov.querySelector('#ws-lock-card');
+      if (lockBtn) {
+        lockBtn.onclick = () => {
+          const r = AtlasEngine.lockCard(card.id);
+          if (!r.ok) return showToast(r.msg);
+          AtlasEngine.updateSlotWorkspace(card.id, ws);
+          showToast(`【${card.title}】已加入在途浇筑并同步筹备方案`);
+          ov.remove();
+          open(card, onChanged);
+        };
+      }
+      ov.querySelectorAll('[data-ws-tab]').forEach(b => {
+        b.onclick = () => { activeTab = b.dataset.wsTab; render(); };
+      });
+
+      // Tab 1 bindings
+      const icsBtn = ov.querySelector('#ws-ics-btn');
+      if (icsBtn) icsBtn.onclick = () => { persist(); exportTripICS(card, ws); };
+      ov.querySelectorAll('[data-ms-toggle]').forEach(cb => {
+        cb.onchange = () => { ws.milestones[Number(cb.dataset.msToggle)].done = cb.checked; persist(); render(); };
+      });
+      ov.querySelectorAll('[data-ms-owner]').forEach(sel => {
+        sel.onchange = () => { ws.milestones[Number(sel.dataset.msOwner)].owner = sel.value; persist(); };
+      });
+      ov.querySelectorAll('[data-ms-del]').forEach(btn => {
+        btn.onclick = () => { ws.milestones.splice(Number(btn.dataset.msDel), 1); persist(); render(); };
+      });
+      const addMs = ov.querySelector('#ws-add-ms');
+      if (addMs) addMs.onclick = () => {
+        const txt = (ov.querySelector('#ws-new-txt').value || '').trim();
+        const off = Math.max(0, Number(ov.querySelector('#ws-new-off').value) || 0);
+        if (!txt) return showToast('请输入待办内容');
+        ws.milestones.push({ id: 'ms_' + Date.now().toString(36), offsetDays: off, title: txt, owner: members[0] || '我', done: false });
+        ws.milestones.sort((a, b) => b.offsetDays - a.offsetDays);
+        persist(); render();
+      };
+
+      // Tab 2 bindings
+      ov.querySelectorAll('[data-pick-win]').forEach(btn => {
+        btn.onclick = () => { ws.startDate = btn.dataset.pickWin; persist(); render(); };
+      });
+      const dtIn = ov.querySelector('#ws-date');
+      if (dtIn) dtIn.onchange = () => { if (dtIn.value) { ws.startDate = dtIn.value; persist(); render(); } };
+      const dm = ov.querySelector('#ws-dm'), dp = ov.querySelector('#ws-dp');
+      if (dm) dm.onclick = () => { ws.days = Math.max(1, ws.days - 1); ws.dayItems = ensureDayItems(card, ws); persist(); render(); };
+      if (dp) dp.onclick = () => { ws.days = Math.min(21, ws.days + 1); ws.dayItems = ensureDayItems(card, ws); persist(); render(); };
+      const posterBtn = ov.querySelector('#ws-poster-btn');
+      if (posterBtn) posterBtn.onclick = () => { persist(); openInvitePosterModal(card, ws); };
+      ov.querySelectorAll('[data-comp-mode]').forEach(btn => {
+        btn.onclick = () => {
+          ws.companions.mode = btn.dataset.compMode;
+          if (ws.companions.mode === '独行') ws.companions.count = 1;
+          else if (ws.companions.mode === '双人' && ws.companions.count < 2) ws.companions.count = 2;
+          persist(); render();
+        };
+      });
+      const cm = ov.querySelector('#ws-cm'), cp = ov.querySelector('#ws-cp');
+      if (cm) cm.onclick = () => { ws.companions.count = Math.max(1, (ws.companions.count || 1) - 1); persist(); render(); };
+      if (cp) cp.onclick = () => { ws.companions.count = Math.min(12, (ws.companions.count || 1) + 1); persist(); render(); };
+      const memIn = ov.querySelector('#ws-members');
+      if (memIn) memIn.onchange = () => {
+        const arr = memIn.value.split(/[、,，\s]+/).map(s => s.trim()).filter(Boolean);
+        ws.companions.members = arr.length ? arr.slice(0, 8) : ['我'];
+        persist();
+      };
+      const budIn = ov.querySelector('#ws-budget');
+      if (budIn) budIn.onchange = () => { ws.companions.budgetPerPerson = Math.max(100, Number(budIn.value) || card.budgetCNY); persist(); render(); };
+
+      // Tab 3 bindings
+      const resetDays = ov.querySelector('#ws-reset-days');
+      if (resetDays) resetDays.onclick = () => { ws.dayItems = null; ws.dayItems = ensureDayItems(card, ws); persist(); render(); };
+      ov.querySelectorAll('.ws-anc-inp').forEach(inp => {
+        inp.onchange = () => {
+          ws.dayItems[Number(inp.dataset.ancD)].anchors[Number(inp.dataset.ancI)] = inp.value.trim();
+          persist();
+        };
+      });
+      ov.querySelectorAll('[data-add-anc]').forEach(btn => {
+        btn.onclick = () => {
+          const di = Number(btn.dataset.addAnc);
+          if (ws.dayItems[di].anchors.length >= 5) return showToast('P人轻锚点模式每天建议最多 5 条');
+          ws.dayItems[di].anchors.push('自由漫步 / 随性发现一家好店');
+          persist(); render();
+        };
+      });
+      ov.querySelectorAll('[data-del-anc]').forEach(btn => {
+        btn.onclick = () => {
+          const [di, ai] = btn.dataset.delAnc.split(':').map(Number);
+          ws.dayItems[di].anchors.splice(ai, 1);
+          persist(); render();
+        };
+      });
+      const bkT = ov.querySelector('#ws-bk-trans'), bkH = ov.querySelector('#ws-bk-hotel');
+      if (bkT) bkT.onchange = () => { ws.bookings.transport = bkT.value.trim(); persist(); };
+      if (bkH) bkH.onchange = () => { ws.bookings.hotel = bkH.value.trim(); persist(); };
+    }
+
+    render();
+  }
+
+  return { open, findBestLeaveWindows, exportTripICS, openInvitePosterModal };
+})();
+
+/* 全站统一接管旧 openAppPlanner 入口，直接进入独立全屏浇筑工作台 */
+window.openAppPlanner = function (card, onSaved = null) {
+  CastWorkspace.open(card, onSaved);
+};

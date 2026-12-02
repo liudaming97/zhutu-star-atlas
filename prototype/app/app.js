@@ -19,6 +19,7 @@ const UI = {
     status: 'lit', // 默认只显示已拥有，点击“显示未拥有”切换为 all
     tier: 'all',
     cat: 'all',
+    sort: 'lit_desc', // 'lit_desc' | 'lit_asc' | 'tier_desc' | 'stars_desc' | 'region'
     show3Star: false,
     search: ''
   }
@@ -303,12 +304,22 @@ function renderActiveVault(root) {
            const card = AtlasEngine.getCard(slot.cardId);
            const ti = TIER_META[slot.tier];
            const leftDays = Math.max(0, Math.ceil((slot.deadlineAt - now) / 86400000));
-           const planHtml = slot.plan
-             ? `<button type="button" class="saved-plan-line" data-plan="${card.id}" title="点击修改启程计划">✈ ${slot.plan.startDate} 出发 · ${slot.plan.days}天（${slot.plan.leaveCount === 0 ? '免请假' : `需请${slot.plan.leaveCount}天假`}${slot.plan.hitRuneLabel ? ` · ✦${slot.plan.hitRuneLabel}` : ''}）</button>`
-             : `<button type="button" class="saved-plan-line is-empty" data-plan="${card.id}" title="点击设定出发日期与行程">＋ 设定启程计划</button>`;
+           const prog = AtlasEngine.getSlotProgress(slot);
+           const planHtml = slot.plan && slot.plan.startDate
+             ? `<button type="button" class="saved-plan-line" data-plan="${card.id}" title="进入浇筑筹备工作台">✈ ${slot.plan.startDate} 出发 · ${slot.plan.days}天（${slot.plan.leaveCount === 0 ? '免请假' : `需请${slot.plan.leaveCount}天假`}${slot.plan.hitRuneLabel ? ` · ✦${slot.plan.hitRuneLabel}` : ''}）</button>`
+             : `<button type="button" class="saved-plan-line is-empty" data-plan="${card.id}" title="进入浇筑筹备工作台设定日期与时间轴">＋ 进入浇筑工作台（拼假 / 时间轴 / 邀约）</button>`;
+           const forgeBarHtml = `
+             <button type="button" class="vault-forge-bar" data-plan="${card.id}" title="打开完整筹备工作台">
+               <div class="vault-forge-top">
+                 <span>${prog.daysUntil != null ? (prog.daysUntil > 0 ? `距出发 ${prog.daysUntil} 天` : '已到启程窗口') : `契约余 ${leftDays} 天`} · ${prog.nextTask ? prog.nextTask.title.slice(0, 12) : '筹备就绪'}</span>
+                 <strong>${prog.pct}%</strong>
+               </div>
+               <div class="vault-forge-track"><i style="width:${prog.pct}%"></i></div>
+             </button>`;
            return `
              <div class="grand-slot">
                ${renderFullCardHTML(card, { domId: `act_${slot.uid}`, state: 'cast', castPlanMode: true })}
+               ${forgeBarHtml}
                ${planHtml}
                <div class="clean-meta-line">⏳ 距封匣余 <strong style="color:#fce3a2">${leftDays} 天</strong> · ${ti.name}</div>
                <div class="clean-actions">
@@ -382,6 +393,36 @@ function renderAtlasGallery(root) {
     return true;
   });
 
+  const TIER_RANK = { gold: 4, silver: 3, bronze: 2, stone: 1 };
+  const getLitDate = id => {
+    const col = s.collection[id];
+    if (!col || col.status !== 'lit' || !col.logs || !col.logs.length) return '';
+    return col.logs[0].date || '';
+  };
+  const sortKey = f.sort || 'lit_desc';
+  filtered.sort((a, b) => {
+    const la = getLitDate(a.id), lb = getLitDate(b.id);
+    if (sortKey === 'lit_desc') {
+      if (la !== lb) return lb.localeCompare(la);
+      return (TIER_RANK[b.tier] - TIER_RANK[a.tier]) || (b.stars - a.stars);
+    }
+    if (sortKey === 'lit_asc') {
+      if (!!la !== !!lb) return la ? -1 : 1;
+      if (la !== lb) return la.localeCompare(lb);
+      return (TIER_RANK[b.tier] - TIER_RANK[a.tier]) || (b.stars - a.stars);
+    }
+    if (sortKey === 'tier_desc') {
+      return (TIER_RANK[b.tier] - TIER_RANK[a.tier]) || (b.stars - a.stars) || lb.localeCompare(la);
+    }
+    if (sortKey === 'stars_desc') {
+      return (b.stars - a.stars) || (TIER_RANK[b.tier] - TIER_RANK[a.tier]) || lb.localeCompare(la);
+    }
+    if (sortKey === 'region') {
+      return (a.regionId || '').localeCompare(b.regionId || '') || (TIER_RANK[b.tier] - TIER_RANK[a.tier]);
+    }
+    return 0;
+  });
+
   const availTotal = all.filter(c => AtlasEngine.isCardUnlockedByPack(c, f.show3Star)).length;
   const showUnowned = f.status !== 'lit';
 
@@ -422,8 +463,14 @@ function renderAtlasGallery(root) {
           const compactTierChip = isCompact
             ? `<span class="gal-compact-tier tier-${c.tier}">${TIER_SHORT[c.tier] || '金'}${c.stars === 5 ? '·5★' : ''}</span>`
             : '';
+          const cardPhotos = (!isCompact && isLit) ? AtlasEngine.getCardPhotos(c.id) : [];
+          const photoFanHtml = cardPhotos.length
+            ? `<div class="gal-photo-fan" data-open-photos="${c.id}" title="展开此行 ${cardPhotos.length} 张实拍照片">
+                 ${cardPhotos.slice(0, 3).map(u => `<div class="gal-fan-thumb"><img src="${u}" alt="实拍" loading="lazy"/></div>`).join('')}
+                 <span class="gal-fan-count">📷 ${cardPhotos.length}</span>
+               </div>` : '';
           return `
-            <article class="gal-card tier-${c.tier} star-${c.stars} ${isLit ? 'is-lit' : ''} ${hasChromaFx ? 'has-chroma' : ''}" data-open="${c.id}">
+            <article class="gal-card tier-${c.tier} star-${c.stars} ${isLit ? 'is-lit' : ''} ${hasChromaFx ? 'has-chroma' : ''} ${cardPhotos.length ? 'has-photo-fan' : ''}" data-open="${c.id}">
               ${ornamentHtml}
               <div class="gal-inner">
                 <img src="${art}" alt="${c.title}" loading="lazy" decoding="async"/>
@@ -436,6 +483,7 @@ function renderAtlasGallery(root) {
                   <div class="gal-stars">${'✦'.repeat(c.stars)}</div>
                 </div>
               </div>
+              ${photoFanHtml}
             </article>`;
         }).join('')}
       </div>
@@ -452,6 +500,14 @@ function renderAtlasGallery(root) {
         <button class="seg-pill ${!isMapMode && !isCompact ? 'on' : ''}" id="btn-mode-showcase" title="大卡宽裕展台陈列">✦ 展柜大卡</button>
         <button class="seg-pill ${!isMapMode && isCompact ? 'on' : ''}" id="btn-mode-compact" title="高密度小图快速浏览全部藏品">▦ 精览小图</button>
         <button class="seg-pill ${isMapMode ? 'on' : ''}" id="btn-mode-map">🗺 地图</button>
+        ${!isMapMode ? `
+          <select class="atlas-sort-sel" id="atlas-sort-sel" title="切换典藏排序方式">
+            <option value="lit_desc" ${sortKey==='lit_desc'?'selected':''}>↓ 最新点亮</option>
+            <option value="lit_asc" ${sortKey==='lit_asc'?'selected':''}>↑ 最早点亮</option>
+            <option value="tier_desc" ${sortKey==='tier_desc'?'selected':''}>◆ 按品级</option>
+            <option value="stars_desc" ${sortKey==='stars_desc'?'selected':''}>★ 按星级</option>
+            <option value="region" ${sortKey==='region'?'selected':''}>◎ 按大区</option>
+          </select>` : ''}
         <button class="seg-pill" id="btn-custom-fp" title="自建库外城市足迹并定位点亮">＋ 自建足迹</button>
         ${!isMapMode ? `<button class="seg-pill ${showUnowned ? 'on' : ''}" id="btn-unowned-toggle">显示未拥有</button>` : ''}
         <button class="craft-round" id="btn-lines" title="星线羁绊">${iconSpan('seal')}</button>
@@ -473,12 +529,25 @@ function renderAtlasGallery(root) {
     goView('atlas');
   };
   root.querySelector('#btn-mode-map').onclick = () => { UI.atlasMode = 'map'; goView('atlas'); };
+  const sortSel = root.querySelector('#atlas-sort-sel');
+  if (sortSel) sortSel.onchange = () => { UI.atlasFilter.sort = sortSel.value; renderApp(); };
   root.querySelector('#btn-custom-fp').onclick = () => openCustomFootprintModal({}, () => renderApp());
   const ut = root.querySelector('#btn-unowned-toggle');
   if (ut) ut.onclick = () => { UI.atlasFilter.status = UI.atlasFilter.status === 'lit' ? 'all' : 'lit'; renderApp(); };
   root.querySelector('#btn-lines').onclick = openLinkLinesDrawer;
   const af = root.querySelector('#btn-atlas-filter');
   if (af) af.onclick = openAtlasFilterDrawer;
+  root.querySelectorAll('[data-open-photos]').forEach(el => {
+    el.onclick = e => {
+      e.stopPropagation();
+      const card = AtlasEngine.getCard(el.dataset.openPhotos);
+      const col = AtlasEngine.getCol(card.id);
+      const photos = AtlasEngine.getCardPhotos(card.id);
+      if (photos.length && typeof openPhotoShowcaseLightbox === 'function') {
+        openPhotoShowcaseLightbox(card, col, photos, renderApp);
+      }
+    };
+  });
   root.querySelectorAll('[data-open]').forEach(el => {
     el.onclick = () => openCardDetailModal(AtlasEngine.getCard(el.dataset.open), renderApp, filtered);
   });
@@ -975,6 +1044,8 @@ ExpeditionMap.setPhotoCardListener((card, col, photos) => openPhotoShowcaseLight
 
 /* 全局统一逐层返回（桌面 Esc 与手机物理/手势返回键共用）：二次确认 → 灯箱 → 弹窗/抽屉 → 地图浮卡 → 收藏地图返画廊 → 子页返地图 → 放大返全球 */
 function closeTopLayer() {
+  const poster = document.getElementById('invite-poster-overlay');
+  if (poster) { poster.remove(); return true; }
   const pickBar = document.getElementById('map-pick-banner');
   if (pickBar) { const c = pickBar.querySelector('#mp-cancel'); if (c) c.click(); return true; }
   const cf = document.getElementById('app-confirm-overlay');
@@ -985,6 +1056,12 @@ function closeTopLayer() {
   if (modal) {
     if (typeof modal._onEscClose === 'function') modal._onEscClose();
     else modal.remove();
+    return true;
+  }
+  const wsOv = document.getElementById('cast-workspace-overlay');
+  if (wsOv) {
+    if (typeof wsOv._onEscClose === 'function') wsOv._onEscClose();
+    else wsOv.remove();
     return true;
   }
   const spot = document.getElementById('map-spot-overlay');
@@ -1012,6 +1089,9 @@ try {
 } catch (_) {}
 
 renderApp();
+if (typeof PhotoVault !== 'undefined') {
+  PhotoVault.warmUp().then(n => { if (n > 0) renderApp(); });
+}
 if (!AtlasEngine.getState().profile.initialized) {
   openOnboardingModal(renderApp);
 }
