@@ -102,12 +102,47 @@ export async function onRequestPost({ request, env }) {
       msg: '服务端尚未配置 GEMINI_API_KEY。请在 Cloudflare Pages 环境变量中添加，或在下方面板临时填入个人 Gemini Key。'
     }, 400);
   }
-  if (!body.destination) {
-    return jsonResp({ ok: false, code: 'MISSING_DEST', msg: '缺少目的地名称' }, 400);
-  }
 
   const preferred = (env && env.GEMINI_MODEL) || 'gemini-3.8-flash';
   const models = [...new Set([preferred, 'gemini-3.5-flash', 'gemini-2.5-flash'])];
+
+  // 轻聊向导模式：供星仪向导「玑衡」实时回答旅行灵感与玩法建议
+  if (body.mode === 'chat') {
+    const q = String(body.message || '').trim().slice(0, 300);
+    if (!q) return jsonResp({ ok: false, msg: '请输入问题' }, 400);
+    const ctxText = String(body.context || '').slice(0, 500);
+    const chatPrompt = `你是《铸途星图》（一款暗夜星盘×旅行筹备×收藏卡片PWA）的内置向导器灵「玑衡」（一枚沉静博学、带点大航海浪漫气质的鎏金浑天星仪）。
+请用简体中文、温暖简练的口吻（不超过 120 字，直奔重点，禁止客套废话）回答行者的问题。
+行者当前状态：${ctxText || '上海出发，正在探索星图'}
+行者提问：${q}`;
+    let chatErr = '';
+    for (const model of models) {
+      try {
+        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+        const resp = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts: [{ text: chatPrompt }] }],
+            generationConfig: { temperature: 0.78, maxOutputTokens: 420 }
+          })
+        });
+        const payload = await resp.json().catch(() => ({}));
+        if (!resp.ok) {
+          chatErr = payload?.error?.message || `HTTP ${resp.status}`;
+          if (resp.status === 401 || resp.status === 403) return jsonResp({ ok: false, code: 'AUTH_ERROR', msg: chatErr }, 401);
+          continue;
+        }
+        const reply = (payload?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '').trim();
+        if (reply) return jsonResp({ ok: true, model, reply });
+      } catch (e) { chatErr = e.message; }
+    }
+    return jsonResp({ ok: false, msg: `玑衡传讯受阻：${chatErr}` }, 502);
+  }
+
+  if (!body.destination) {
+    return jsonResp({ ok: false, code: 'MISSING_DEST', msg: '缺少目的地名称' }, 400);
+  }
   const prompt = buildPrompt(body);
   let lastErr = '';
 

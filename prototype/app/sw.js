@@ -1,6 +1,6 @@
 /* 《铸途星图》PWA 离线缓存 Service Worker（App Shell 网络优先降级 + 卡面图片按需缓存） */
-const SHELL_CACHE = 'zhutu-shell-v6-2';
-const ASSET_CACHE = 'zhutu-assets-v6-2';
+const SHELL_CACHE = 'zhutu-shell-v6-3';
+const ASSET_CACHE = 'zhutu-assets-v6-3';
 
 const CORE_SHELL = [
   './',
@@ -8,6 +8,8 @@ const CORE_SHELL = [
   './manifest.webmanifest',
   './vendor/leaflet.min.css',
   './vendor/leaflet.min.js',
+  './vendor/driver.css',
+  './vendor/driver.js.iife.js',
   './app.css',
   './ui-art.css',
   './workspace.css',
@@ -31,9 +33,13 @@ const CORE_SHELL = [
   './card-view.js',
   './poster-studio.js',
   './showcase-binder.js',
+  './companion.js',
+  './tutorial.js',
   './app.js',
   './icons/icon-192.png',
-  './icons/icon-512.png'
+  './icons/icon-512.png',
+  './icons/icon-maskable-512.png',
+  './icons/favicon.ico'
 ];
 
 self.addEventListener('install', event => {

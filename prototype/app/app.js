@@ -1186,6 +1186,14 @@ ExpeditionMap.setPhotoCardListener((card, col, photos) => openPhotoShowcaseLight
 
 /* 全局统一逐层返回（桌面 Esc 与手机物理/手势返回键共用）：二次确认 → 灯箱 → 弹窗/抽屉 → 地图浮卡 → 收藏地图返画廊 → 子页返地图 → 放大返全球 */
 function closeTopLayer() {
+  const tut = document.getElementById('tutorial-sandbox-overlay');
+  if (tut) { if (typeof tut._onEscClose === 'function') tut._onEscClose(); else tut.remove(); return true; }
+  const ai = document.getElementById('ai-planner-overlay');
+  if (ai) { if (typeof ai._onEscClose === 'function') ai._onEscClose(); else ai.remove(); return true; }
+  const cs = document.getElementById('companion-sheet-overlay');
+  if (cs) { if (typeof cs._onEscClose === 'function') cs._onEscClose(); else cs.remove(); return true; }
+  const asd = document.getElementById('atlas-side-overlay');
+  if (asd) { if (typeof asd._onEscClose === 'function') asd._onEscClose(); else asd.remove(); return true; }
   const poster = document.getElementById('invite-poster-overlay');
   if (poster) { poster.remove(); return true; }
   const pickBar = document.getElementById('map-pick-banner');
@@ -1231,9 +1239,22 @@ try {
 } catch (_) {}
 
 renderApp();
+if (typeof StarCompanion !== 'undefined') StarCompanion.mount();
 if (typeof PhotoVault !== 'undefined') {
-  PhotoVault.warmUp().then(n => { if (n > 0) renderApp(); });
+  PhotoVault.warmUp().then(n => {
+    if (n > 0) renderApp();
+    if (typeof window.dismissZhutuSplash === 'function') window.dismissZhutuSplash(false);
+  }).catch(() => {
+    if (typeof window.dismissZhutuSplash === 'function') window.dismissZhutuSplash(false);
+  });
+} else if (typeof window.dismissZhutuSplash === 'function') {
+  window.dismissZhutuSplash(false);
 }
 if (!AtlasEngine.getState().profile.initialized) {
-  openOnboardingModal(renderApp);
+  openOnboardingModal(() => {
+    renderApp();
+    if (typeof StarCompanion !== 'undefined') setTimeout(() => StarCompanion.maybeShowContextualTip('home'), 600);
+  });
+} else if (typeof StarCompanion !== 'undefined') {
+  setTimeout(() => StarCompanion.maybeShowContextualTip(UI.view), 1200);
 }

@@ -75,9 +75,12 @@ function openOnboardingModal(onDone) {
             </div>
           </div>
 
-          <div class="pl-summary-strip" style="margin-top:14px;justify-content:space-between">
-            <span>想先直接看完整效果？可一键载入预设示范档</span>
-            <button type="button" class="mini-btn on" id="ob-demo">载入示范档直接体验</button>
+          <div class="pl-summary-strip" style="margin-top:14px;justify-content:space-between;flex-wrap:wrap;gap:8px">
+            <span>初次来访？可先亲手体验 60 秒模拟点亮，或载入示范档</span>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button type="button" class="mini-btn on" id="ob-tut">✦ 60秒模拟点亮教程</button>
+              <button type="button" class="mini-btn" id="ob-demo">载入示范档</button>
+            </div>
           </div>
 
           <div class="modal-footer-bar">
@@ -86,6 +89,13 @@ function openOnboardingModal(onDone) {
           </div>
         </div>`;
 
+      const obTut = ov.querySelector('#ob-tut');
+      if (obTut) obTut.onclick = () => {
+        ov.remove();
+        if (typeof StarTutorial !== 'undefined') {
+          StarTutorial.start(() => openOnboardingModal(onDone));
+        }
+      };
       ov.querySelector('#ob-demo').onclick = () => {
         AtlasEngine.seedDemoData();
         ov.remove();
