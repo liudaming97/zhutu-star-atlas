@@ -500,6 +500,7 @@ function openCardDetailModal(card, onUpdate, cardList = null) {
             ${isLit ? `<button type="button" class="mini-btn" id="det-unlight" style="color:#fca5a5;border-color:rgba(248,113,113,.42);padding:7px 11px;font-size:12px" title="误点亮时放归待抽池">放归星池</button>` : '<span style="font-size:12px;color:#a79e8d">未点亮 · 可补登或直接筹备</span>'}
           </div>
           <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end">
+            ${isLit ? `<button class="craft-btn" id="det-postcard" style="padding:10px 15px;min-height:42px;font-size:14px;border-color:rgba(246,212,128,.55);color:#ffe8a8">✦ 典藏明信片</button>` : ''}
             <button class="craft-btn craft-azure" id="det-plan" style="padding:10px 16px;min-height:42px;font-size:14px">${iconSpan('compass')}<span>启程筹备</span></button>
             ${!isLit
               ? `<button class="craft-btn craft-gold" id="det-backfill" style="padding:10px 16px;min-height:42px;font-size:14px">${iconSpan('awaken')}<span>补登足迹</span></button>`
@@ -552,6 +553,8 @@ function openCardDetailModal(card, onUpdate, cardList = null) {
   if (nextBtn) nextBtn.onclick = () => openCardDetailModal(list[(curIdx + 1) % list.length], onUpdate, list);
   const ul = overlay.querySelector('#det-unlight');
   if (ul) ul.onclick = () => confirmUnlightCard(card, () => { cleanup(); if (onUpdate) onUpdate(); });
+  const pcBtn = overlay.querySelector('#det-postcard');
+  if (pcBtn) pcBtn.onclick = () => { if (typeof PosterStudio !== 'undefined') PosterStudio.openCardPostcard(card); };
   overlay.querySelector('#det-plan').onclick = () => { cleanup(); openAppPlanner(card, onUpdate); };
   const bf = overlay.querySelector('#det-backfill');
   if (bf) bf.onclick = () => { cleanup(); openLightUpModal({ card, isBackfill: true, onDone: res => { showAwakenCeremony(card, res, true); if (onUpdate) onUpdate(); } }); };

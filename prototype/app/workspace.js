@@ -254,6 +254,11 @@ const CastWorkspace = (() => {
 
     // 行程主事件（若用户填写了具体起飞/发车时间，额外生成带精确点位闹钟的启程待办）
     const endExcl = addDaysISO(ws.startDate, ws.days);
+    const isJ = (AtlasEngine.getProfileStats().profile.planStyle || 'P') === 'J';
+    const jSchedText = isJ && Array.isArray(ws.jSchedule) && ws.jSchedule.length
+      ? ws.jSchedule.slice().sort((a, b) => (a.day - b.day) || String(a.time || '').localeCompare(String(b.time || '')))
+          .map(it => `D${it.day} ${it.time || '--:--'} ${it.title}${it.note ? `（${it.note}）` : ''}`).join('\n')
+      : '';
     const anchorsText = (ws.dayItems || []).map(d => `D${d.day}: ${(d.anchors || []).join(' / ')}`).join('\n');
     const desc = [
       `目的地：${card.title}（${card.subtitle}）`,
@@ -261,7 +266,7 @@ const CastWorkspace = (() => {
       `同行：${ws.companions.mode} ${ws.companions.count}人（${(ws.companions.members || []).join('、')}）`,
       ws.bookings.transport ? `大交通：${ws.bookings.transport}` : '',
       ws.bookings.hotel ? `住宿：${ws.bookings.hotel}` : '',
-      anchorsText ? `\n每日轻锚点：\n${anchorsText}` : ''
+      jSchedText ? `\n精密时刻表：\n${jSchedText}` : (anchorsText ? `\n每日轻锚点：\n${anchorsText}` : '')
     ].filter(Boolean).join('\n');
 
     if (ws.departTime && /^\d{2}:\d{2}$/.test(ws.departTime)) {
@@ -524,6 +529,26 @@ const CastWorkspace = (() => {
     });
   }
 
+  function ensureJSchedule(ws) {
+    if (!Array.isArray(ws.jExpenses)) ws.jExpenses = [];
+    if (Array.isArray(ws.jSchedule) && ws.jSchedule.length) return ws.jSchedule;
+    const slots = ['09:00', '14:00', '18:30', '20:30', '21:30'];
+    const out = [];
+    (ws.dayItems || []).forEach(d => {
+      (d.anchors || []).forEach((a, idx) => {
+        out.push({
+          id: `js_${d.day}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+          day: d.day,
+          time: slots[idx] || '10:00',
+          title: String(a || '').trim() || '自由活动',
+          note: ''
+        });
+      });
+    });
+    ws.jSchedule = out;
+    return out;
+  }
+
   /* 4. 独立全屏「浇筑筹备工作台」（桌面双栏 / 手机竖屏与横屏全适配） */
   function open(card, onChanged = null) {
     if (!card) return;
@@ -770,37 +795,124 @@ const CastWorkspace = (() => {
             </div>
           </div>`;
       } else {
-        tabBodyHtml = `
-          <div class="ws-card">
-            <div class="ws-sec-head">
-              <div>
-                <h3 class="serif">每日轻锚点路线（${pf.planStyle === 'J' ? 'J人预留 · 当前轻版' : 'P人随性锚点模式'}）</h3>
-                <p>每天只定 2–3 个核心想去的点，拒绝打卡式加班表 · 点击文字可直接改写</p>
+        const curStyle = AtlasEngine.getProfileStats().profile.planStyle || 'P';
+        const isJMode = curStyle === 'J';
+        if (isJMode) ensureJSchedule(ws);
+        const modeSwitchHtml = `
+          <div class="ws-mode-switch" role="group" aria-label="行程模式切换">
+            <button type="button" class="${!isJMode ? 'on' : ''}" data-set-pstyle="P">✦ P人 · 随性锚点</button>
+            <button type="button" class="${isJMode ? 'on' : ''}" data-set-pstyle="J">◈ J人 · 精密时刻表与账单</button>
+          </div>`;
+
+        if (!isJMode) {
+          tabBodyHtml = `
+            <div class="ws-card">
+              <div class="ws-sec-head">
+                <div>
+                  <h3 class="serif">每日轻锚点路线</h3>
+                  <p>每天只定 2–3 个核心想去的点，拒绝打卡式加班表 · 点击文字可直接改写</p>
+                </div>
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                  ${modeSwitchHtml}
+                  <button type="button" class="mini-btn" id="ws-reset-days">↻ 重置骨架</button>
+                </div>
               </div>
-              <button type="button" class="mini-btn" id="ws-reset-days">↻ 重置推荐骨架</button>
+              <div class="ws-days-list">
+                ${ws.dayItems.map((d, di) => {
+                  const dw = wxCached && wxCached.days ? wxCached.days.find(x => x.day === d.day) : null;
+                  return `
+                  <div class="ws-day-card">
+                    <div class="ws-day-hd">
+                      <strong>Day ${d.day}</strong>
+                      <span>${formatCNDate(addDaysISO(ws.startDate, di))}</span>
+                      <span class="ws-day-wx-pill" data-day-wx="${d.day}">${dw ? `${dw.ico} ${dw.tMin}°~${dw.tMax}° ${dw.text}` : ''}</span>
+                      <button type="button" class="ws-add-anc" data-add-anc="${di}">＋ 加锚点</button>
+                    </div>
+                    <div class="ws-anc-list">
+                      ${d.anchors.map((a, ai) => `
+                        <div class="ws-anc-item">
+                          <input type="text" class="ws-anc-inp" data-anc-d="${di}" data-anc-i="${ai}" value="${String(a).replaceAll('"', '&quot;')}"/>
+                          ${d.anchors.length > 1 ? `<button type="button" class="ws-del-btn" data-del-anc="${di}:${ai}">×</button>` : ''}
+                        </div>`).join('')}
+                    </div>
+                  </div>`;
+                }).join('')}
+              </div>
+            </div>`;
+        } else {
+          const exps = ws.jExpenses || [];
+          const spentSum = exps.reduce((acc, x) => acc + (Number(x.amount) || 0), 0);
+          const remain = totalBudget - spentSum;
+          const perSpent = Math.round(spentSum / Math.max(1, ws.companions.count || 1));
+          const cats = ['交通', '住宿', '餐饮', '门票', '购物'];
+          tabBodyHtml = `
+            <div class="ws-card">
+              <div class="ws-sec-head">
+                <div>
+                  <h3 class="serif">J人精密时刻表</h3>
+                  <p>按具体时间段细化行程与交通衔接 · 导出日历时自动带入精准日程</p>
+                </div>
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                  ${modeSwitchHtml}
+                  <button type="button" class="mini-btn" id="ws-j-sync">↻ 从轻锚点重置</button>
+                </div>
+              </div>
+              <div class="ws-days-list">
+                ${Array.from({ length: ws.days }, (_, di) => {
+                  const dayNum = di + 1;
+                  const dw = wxCached && wxCached.days ? wxCached.days.find(x => x.day === dayNum) : null;
+                  const rows = (ws.jSchedule || []).filter(x => x.day === dayNum).sort((a, b) => String(a.time || '').localeCompare(String(b.time || '')));
+                  return `
+                  <div class="ws-day-card">
+                    <div class="ws-day-hd">
+                      <strong>Day ${dayNum}</strong>
+                      <span>${formatCNDate(addDaysISO(ws.startDate, di))}</span>
+                      <span class="ws-day-wx-pill" data-day-wx="${dayNum}">${dw ? `${dw.ico} ${dw.tMin}°~${dw.tMax}° ${dw.text}` : ''}</span>
+                      <button type="button" class="ws-add-anc" data-j-add="${dayNum}">＋ 加时段</button>
+                    </div>
+                    <div class="ws-anc-list">
+                      ${rows.map(r => `
+                        <div class="ws-j-row">
+                          <input type="time" data-j-time="${r.id}" value="${r.time || '09:00'}"/>
+                          <input type="text" data-j-title="${r.id}" value="${String(r.title || '').replaceAll('"', '&quot;')}" placeholder="地点 / 行程事项"/>
+                          <input type="text" class="ws-j-note" data-j-note="${r.id}" value="${String(r.note || '').replaceAll('"', '&quot;')}" placeholder="交通/预约备注"/>
+                          <button type="button" class="ws-del-btn" data-j-del="${r.id}">×</button>
+                        </div>`).join('') || `<div style="font-size:12px;color:#8e8676;padding:4px 2px">暂无安排，点击右上角「＋ 加时段」添加</div>`}
+                    </div>
+                  </div>`;
+                }).join('')}
+              </div>
             </div>
-            <div class="ws-days-list">
-              ${ws.dayItems.map((d, di) => {
-                const dw = wxCached && wxCached.days ? wxCached.days.find(x => x.day === d.day) : null;
-                return `
-                <div class="ws-day-card">
-                  <div class="ws-day-hd">
-                    <strong>Day ${d.day}</strong>
-                    <span>${formatCNDate(addDaysISO(ws.startDate, di))}</span>
-                    <span class="ws-day-wx-pill" data-day-wx="${d.day}">${dw ? `${dw.ico} ${dw.tMin}°~${dw.tMax}° ${dw.text}` : ''}</span>
-                    <button type="button" class="ws-add-anc" data-add-anc="${di}">＋ 加锚点</button>
-                  </div>
-                  <div class="ws-anc-list">
-                    ${d.anchors.map((a, ai) => `
-                      <div class="ws-anc-item">
-                        <input type="text" class="ws-anc-inp" data-anc-d="${di}" data-anc-i="${ai}" value="${String(a).replaceAll('"', '&quot;')}"/>
-                        ${d.anchors.length > 1 ? `<button type="button" class="ws-del-btn" data-del-anc="${di}:${ai}">×</button>` : ''}
-                      </div>`).join('')}
-                  </div>
-                </div>`;
-              }).join('')}
-            </div>
-          </div>
+            <div class="ws-card">
+              <div class="ws-sec-head">
+                <div><h3 class="serif">逐笔预算账单（实时对账）</h3><p>逐项记录已付/预计开支，自动对照团队总预算 ¥${totalBudget.toLocaleString()}</p></div>
+              </div>
+              <div class="ws-exp-summary">
+                <div class="ws-exp-kpi"><span>已记账总额</span><strong>¥${spentSum.toLocaleString()}</strong></div>
+                <div class="ws-exp-kpi ${remain < 0 ? 'is-over' : ''}"><span>${remain < 0 ? '超出预算' : '剩余预算'}</span><strong>${remain < 0 ? '-' : ''}¥${Math.abs(remain).toLocaleString()}</strong></div>
+                <div class="ws-exp-kpi"><span>人均已记（${ws.companions.count}人）</span><strong>¥${perSpent.toLocaleString()}</strong></div>
+              </div>
+              <div class="ws-exp-list">
+                ${exps.map(x => `
+                  <div class="ws-exp-row">
+                    <span class="ws-exp-cat">${x.cat}</span>
+                    <span>${x.title}</span>
+                    <span style="font-size:11.5px;color:#a79e8d">· ${x.payer || '我'}</span>
+                    <span class="ws-exp-amt">¥${Number(x.amount || 0).toLocaleString()}</span>
+                    <button type="button" class="ws-del-btn" data-exp-del="${x.id}">×</button>
+                  </div>`).join('') || `<div style="font-size:12.5px;color:#9c927e;text-align:center;padding:8px 0">尚无记账条目，在下方添加机票、酒店或门票开销</div>`}
+              </div>
+              <div class="ws-exp-add">
+                <select id="ws-exp-cat">${cats.map(c => `<option value="${c}">${c}</option>`).join('')}</select>
+                <input type="text" id="ws-exp-title" maxlength="30" placeholder="项目名（如：往返机票 / 温泉旅馆）"/>
+                <input type="number" id="ws-exp-amt" min="1" step="10" placeholder="金额 ¥"/>
+                <select id="ws-exp-payer">${members.map(mb => `<option value="${mb.replaceAll('"', '')}">${mb}</option>`).join('')}</select>
+                <button type="button" class="seg-pill on" id="ws-exp-add-btn">＋ 记一笔</button>
+              </div>
+            </div>`;
+        }
+
+        tabBodyHtml += `
           <div class="ws-card">
             <div class="ws-sec-head"><div><h3 class="serif">已订票务与住宿备忘</h3><p>随手记下航班号、车次与酒店名，导出日历时会自动带入</p></div></div>
             <div class="ws-book-grid">
@@ -847,7 +959,7 @@ const CastWorkspace = (() => {
             <nav class="ws-tabs">
               <button type="button" class="pool-tab ${activeTab === 'timeline' ? 'on' : ''}" data-ws-tab="timeline">✦ 筹备清单 (${doneCnt}/${ms.length})</button>
               <button type="button" class="pool-tab ${activeTab === 'leave' ? 'on' : ''}" data-ws-tab="leave">✈ 拼假与同行 (${ws.companions.count}人)</button>
-              <button type="button" class="pool-tab ${activeTab === 'route' ? 'on' : ''}" data-ws-tab="route">◈ 轻锚点路线 (${ws.days}天)</button>
+              <button type="button" class="pool-tab ${activeTab === 'route' ? 'on' : ''}" data-ws-tab="route">◈ ${(AtlasEngine.getProfileStats().profile.planStyle || 'P') === 'J' ? '精密日程与账单' : '轻锚点路线'} (${ws.days}天)</button>
             </nav>
             <div class="ws-tab-panel">${tabBodyHtml}</div>
           </section>
@@ -950,9 +1062,79 @@ const CastWorkspace = (() => {
       const budIn = ov.querySelector('#ws-budget');
       if (budIn) budIn.onchange = () => { ws.companions.budgetPerPerson = Math.max(100, Number(budIn.value) || card.budgetCNY); persist(); render(); };
 
-      // Tab 3 bindings
+      // Tab 3 bindings (P人轻锚点 + J人精密时刻表与逐笔账单)
+      ov.querySelectorAll('[data-set-pstyle]').forEach(btn => {
+        btn.onclick = () => {
+          const ps = btn.dataset.setPstyle;
+          AtlasEngine.updateProfile({ planStyle: ps });
+          if (ps === 'J') ensureJSchedule(ws);
+          persist();
+          if (typeof showToast === 'function') showToast(ps === 'J' ? '已切换为 J人精密时刻表与逐笔账单' : '已切换为 P人随性轻锚点模式');
+          render();
+        };
+      });
       const resetDays = ov.querySelector('#ws-reset-days');
       if (resetDays) resetDays.onclick = () => { ws.dayItems = null; ws.dayItems = ensureDayItems(card, ws); persist(); render(); };
+      const jSync = ov.querySelector('#ws-j-sync');
+      if (jSync) jSync.onclick = () => { ws.jSchedule = null; ensureJSchedule(ws); persist(); render(); };
+      ov.querySelectorAll('[data-j-add]').forEach(btn => {
+        btn.onclick = () => {
+          ensureJSchedule(ws);
+          ws.jSchedule.push({
+            id: 'js_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+            day: Number(btn.dataset.jAdd),
+            time: '12:00',
+            title: '',
+            note: ''
+          });
+          persist(); render();
+        };
+      });
+      ov.querySelectorAll('[data-j-time]').forEach(inp => {
+        inp.onchange = () => {
+          const item = (ws.jSchedule || []).find(x => x.id === inp.dataset.jTime);
+          if (item) { item.time = inp.value; persist(); render(); }
+        };
+      });
+      ov.querySelectorAll('[data-j-title]').forEach(inp => {
+        inp.onchange = () => {
+          const item = (ws.jSchedule || []).find(x => x.id === inp.dataset.jTitle);
+          if (item) { item.title = inp.value.trim(); persist(); }
+        };
+      });
+      ov.querySelectorAll('[data-j-note]').forEach(inp => {
+        inp.onchange = () => {
+          const item = (ws.jSchedule || []).find(x => x.id === inp.dataset.jNote);
+          if (item) { item.note = inp.value.trim(); persist(); }
+        };
+      });
+      ov.querySelectorAll('[data-j-del]').forEach(btn => {
+        btn.onclick = () => {
+          ws.jSchedule = (ws.jSchedule || []).filter(x => x.id !== btn.dataset.jDel);
+          persist(); render();
+        };
+      });
+      const expAdd = ov.querySelector('#ws-exp-add-btn');
+      if (expAdd) expAdd.onclick = () => {
+        const title = (ov.querySelector('#ws-exp-title').value || '').trim();
+        const amount = Number(ov.querySelector('#ws-exp-amt').value) || 0;
+        if (!title || amount <= 0) return showToast('请填写项目名称和有效金额');
+        ws.jExpenses = ws.jExpenses || [];
+        ws.jExpenses.push({
+          id: 'ex_' + Date.now().toString(36),
+          cat: ov.querySelector('#ws-exp-cat').value,
+          title,
+          amount,
+          payer: ov.querySelector('#ws-exp-payer').value || members[0] || '我'
+        });
+        persist(); render();
+      };
+      ov.querySelectorAll('[data-exp-del]').forEach(btn => {
+        btn.onclick = () => {
+          ws.jExpenses = (ws.jExpenses || []).filter(x => x.id !== btn.dataset.expDel);
+          persist(); render();
+        };
+      });
       ov.querySelectorAll('.ws-anc-inp').forEach(inp => {
         inp.onchange = () => {
           ws.dayItems[Number(inp.dataset.ancD)].anchors[Number(inp.dataset.ancI)] = inp.value.trim();

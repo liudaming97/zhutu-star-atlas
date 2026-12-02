@@ -216,18 +216,19 @@ function openProfileModal(onUpdate) {
       </div>
 
       <div class="drawer-row" style="margin-top:12px">
-        <span>行程筹划风格（按 MBTI 习惯定制浇筑工作台）</span>
+        <span>行程筹划风格（按 MBTI 习惯切换浇筑工作台）</span>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">
-          <button type="button" class="seg-pill ${(st.profile.planStyle || 'P') === 'P' ? 'on' : ''}" data-plan-style="P" style="padding:7px 14px;font-size:13px">✦ P人 · 随性锚点模式（已启用）</button>
-          <button type="button" class="seg-pill ${st.profile.planStyle === 'J' ? 'on' : ''}" data-plan-style="J" style="padding:7px 14px;font-size:13px">◈ J人 · 精密时刻表（预留进阶）</button>
+          <button type="button" class="seg-pill ${(st.profile.planStyle || 'P') === 'P' ? 'on' : ''}" data-plan-style="P" style="padding:7px 14px;font-size:13px">✦ P人 · 随性锚点模式</button>
+          <button type="button" class="seg-pill ${st.profile.planStyle === 'J' ? 'on' : ''}" data-plan-style="J" style="padding:7px 14px;font-size:13px">◈ J人 · 精密时刻表与账单</button>
         </div>
       </div>
 
       <div class="modal-footer-bar">
         <button class="craft-btn back-btn" id="pf-back">← 返回</button>
         <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end">
-          <button class="craft-btn" id="pf-custom" style="padding:10px 16px;min-height:44px;font-size:14px">＋ 自建库外足迹</button>
-          <button class="craft-btn craft-azure" id="pf-reboard" style="padding:10px 18px;min-height:44px;font-size:14px">＋ 批量补勾足迹</button>
+          <button class="craft-btn" id="pf-report" style="padding:10px 15px;min-height:44px;font-size:14px;border-color:rgba(246,212,128,.55);color:#ffe8a8">✦ 远征战报</button>
+          <button class="craft-btn" id="pf-custom" style="padding:10px 15px;min-height:44px;font-size:14px">＋ 自建足迹</button>
+          <button class="craft-btn craft-azure" id="pf-reboard" style="padding:10px 16px;min-height:44px;font-size:14px">＋ 批量补勾</button>
         </div>
       </div>
     </div>`;
@@ -248,11 +249,16 @@ function openProfileModal(onUpdate) {
       const ps = b.dataset.planStyle;
       AtlasEngine.updateProfile({ planStyle: ps });
       if (typeof showToast === 'function') {
-        showToast(ps === 'J' ? '已记录 J人 偏好（精密时刻表与账单模式将在下期自动为您开启）' : '已切换为 P人 随性锚点模式');
+        showToast(ps === 'J' ? '已切换为 J人 精密时刻表与逐笔账单模式' : '已切换为 P人 随性锚点模式');
       }
       openProfileModal(onUpdate);
     };
   });
+  const repBtn = ov.querySelector('#pf-report');
+  if (repBtn) repBtn.onclick = () => {
+    ov.remove();
+    if (typeof PosterStudio !== 'undefined') PosterStudio.openExpeditionReport();
+  };
   ov.querySelector('#pf-custom').onclick = () => {
     ov.remove();
     if (typeof openCustomFootprintModal === 'function') openCustomFootprintModal({}, onUpdate);

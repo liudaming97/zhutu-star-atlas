@@ -34,6 +34,7 @@ const AtlasEngine = (() => {
       profile: { initialized: false, name: '星图行者', originCity: '上海', planStyle: 'P', createdAt: null },
       enabledPacks: [],       // ['pack_oceania', ...]
       customCards: [],        // 玩家自建的非库内足迹卡片
+      binders: [],            // 自定义主题策展展柜 [{ id, title, desc, cardIds:[], createdAt }]
       tokens: { recast: 3, extend: 3 },
       lastRefillYM: `${now.getFullYear()}-${now.getMonth() + 1}`,
       smallLitCounter: 0,
@@ -755,6 +756,31 @@ const AtlasEngine = (() => {
     } catch { return 0; }
   }
 
+  function getBinders() {
+    if (!Array.isArray(state.binders)) state.binders = [];
+    return state.binders;
+  }
+  function saveBinder({ id = null, title, desc = '', cardIds = [] }) {
+    if (!Array.isArray(state.binders)) state.binders = [];
+    const clean = {
+      id: id || `bd_${Date.now().toString(36)}`,
+      title: (title || '我的主题展柜').trim().slice(0, 18),
+      desc: (desc || '').trim().slice(0, 40),
+      cardIds: [...new Set(cardIds)].slice(0, 6),
+      createdAt: new Date().toISOString().slice(0, 10)
+    };
+    const idx = state.binders.findIndex(b => b.id === clean.id);
+    if (idx >= 0) state.binders[idx] = clean;
+    else state.binders.unshift(clean);
+    save();
+    return { ok: true, binder: clean };
+  }
+  function deleteBinder(id) {
+    state.binders = (state.binders || []).filter(b => b.id !== id);
+    save();
+    return { ok: true };
+  }
+
   function resetAll() { state = defaultSave(); rebuildCardIndex(); save(); }
 
   return {
@@ -767,6 +793,7 @@ const AtlasEngine = (() => {
     extendSlot, shelveSlot,
     lightUpCard, updateLog, deleteLog, unlightCard, equipChroma,
     resolvePhoto, getCardPhotos,
+    getBinders, saveBinder, deleteBinder,
     inferGeoMeta, addCustomFootprint,
     exportSaveJSON, importSaveJSON, getStorageUsageKB,
     initProfile, updateProfile, getProfileStats, getRegionLightStats,

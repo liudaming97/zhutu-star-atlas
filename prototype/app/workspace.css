@@ -325,3 +325,220 @@
   font-size: 11.5px; padding: 2px 9px; border-radius: 999px;
   background: rgba(132, 214, 255, 0.14); border: 1px solid rgba(132, 214, 255, 0.34); color: #d8f2ff;
 }
+
+/* ==================== 浇筑 · 星仪契约陈列台分层背景框架 ==================== */
+.vault-slot-strip {
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 10px;
+  max-width: 1180px; width: 100%; margin: 6px auto 4px; padding: 0 24px;
+  pointer-events: auto;
+}
+.vault-tier-pill {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 7px 14px; border-radius: 999px; cursor: pointer;
+  background: linear-gradient(180deg, rgba(20, 24, 42, 0.90), rgba(10, 12, 22, 0.94));
+  border: 1.2px solid rgba(242, 212, 138, 0.28); color: #e8dec8; font-size: 13px;
+  transition: all 0.2s;
+}
+.vault-tier-pill:hover { transform: translateY(-1px); border-color: #f6dc96; color: #fff; }
+.vault-tier-pill .vtp-dot { width: 8px; height: 8px; border-radius: 50%; background: #a8a296; }
+.vault-tier-pill.tier-bronze .vtp-dot { background: #58dbb9; box-shadow: 0 0 8px rgba(88, 219, 185, 0.7); }
+.vault-tier-pill.tier-silver .vtp-dot { background: #b4dcff; box-shadow: 0 0 8px rgba(180, 220, 255, 0.7); }
+.vault-tier-pill.tier-gold   .vtp-dot { background: #f6d57e; box-shadow: 0 0 8px rgba(246, 213, 126, 0.75); }
+.vault-tier-pill strong { color: #ffe59e; font-variant-numeric: tabular-nums; }
+.vault-tier-pill em { font-style: normal; font-size: 11px; padding: 1px 7px; border-radius: 999px; }
+.vault-tier-pill .vtp-add { background: rgba(126, 242, 214, 0.14); color: #8ef5dc; }
+.vault-tier-pill .vtp-full { background: rgba(255, 255, 255, 0.08); color: #a79e8d; }
+
+.vault-stage { padding-top: 10px !important; justify-content: flex-start !important; }
+.vault-altars-stack {
+  width: 100%; max-width: 1340px; display: flex; flex-direction: column; gap: 30px;
+}
+.vault-altar-frame {
+  position: relative; width: 100%; padding: 26px 32px 36px; border-radius: 22px;
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(246, 212, 128, 0.12) 0%, transparent 56%),
+    radial-gradient(circle at 12% 88%, rgba(88, 206, 232, 0.08) 0%, transparent 45%),
+    linear-gradient(180deg, rgba(16, 19, 34, 0.86) 0%, rgba(9, 11, 22, 0.92) 100%);
+  border: 1.4px solid rgba(242, 212, 138, 0.30);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 242, 198, 0.18), inset 0 0 0 6px rgba(242, 212, 138, 0.04);
+  overflow: visible;
+}
+.vault-altar-frame::before {
+  content: ""; position: absolute; inset: 8px; border-radius: 15px; pointer-events: none;
+  border: 1px solid rgba(242, 212, 138, 0.16);
+}
+.vault-altar-frame.altar-ready {
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(92, 238, 204, 0.18) 0%, transparent 56%),
+    radial-gradient(ellipse at 50% 100%, rgba(248, 212, 118, 0.10) 0%, transparent 54%),
+    linear-gradient(180deg, rgba(12, 34, 34, 0.88) 0%, rgba(8, 16, 24, 0.94) 100%);
+  border-color: rgba(126, 242, 214, 0.50);
+}
+.vault-altar-frame.altar-ready::before { border-color: rgba(126, 242, 214, 0.24); }
+.vault-altar-frame.altar-raw {
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(164, 210, 255, 0.13) 0%, transparent 56%),
+    linear-gradient(180deg, rgba(16, 22, 38, 0.86) 0%, rgba(9, 12, 24, 0.92) 100%);
+  border-color: rgba(176, 214, 248, 0.34);
+}
+.vault-altar-frame.altar-raw::before { border-color: rgba(176, 214, 248, 0.18); }
+
+.altar-corner {
+  position: absolute; width: 16px; height: 16px; pointer-events: none;
+  border-color: #f4d892; border-style: solid; border-width: 0;
+}
+.altar-ready .altar-corner { border-color: #7ef2d6; }
+.altar-raw .altar-corner   { border-color: #b8dcff; }
+.altar-corner.tl { top: 8px; left: 8px; border-top-width: 2px; border-left-width: 2px; border-top-left-radius: 6px; }
+.altar-corner.tr { top: 8px; right: 8px; border-top-width: 2px; border-right-width: 2px; border-top-right-radius: 6px; }
+.altar-corner.bl { bottom: 8px; left: 8px; border-bottom-width: 2px; border-left-width: 2px; border-bottom-left-radius: 6px; }
+.altar-corner.br { bottom: 8px; right: 8px; border-bottom-width: 2px; border-right-width: 2px; border-bottom-right-radius: 6px; }
+
+.altar-head {
+  display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap;
+  padding: 0 8px 14px; margin-bottom: 4px;
+  border-bottom: 1px solid rgba(255, 240, 210, 0.12);
+}
+.altar-kicker {
+  display: block; font-size: 10.5px; letter-spacing: 0.24em; color: #e8cc84; font-weight: 700;
+}
+.altar-ready .altar-kicker { color: #8ef5dc; }
+.altar-raw .altar-kicker   { color: #b6dcff; }
+.altar-head h3 { font-size: 21px; color: #fff6dc; letter-spacing: 0.14em; margin-top: 3px; }
+.altar-head h3 em { font-style: normal; font-size: 14px; color: #bfb4a0; }
+.altar-head p { font-size: 13px; color: #b8ae9a; }
+.altar-empty-body { text-align: center; padding: 48px 16px; }
+
+@media (max-width: 768px) {
+  .vault-slot-strip { padding: 0 10px; gap: 6px; }
+  .vault-tier-pill { padding: 5px 10px; font-size: 11.5px; gap: 5px; }
+  .vault-altar-frame { padding: 16px 8px 20px; border-radius: 16px; }
+  .altar-head { padding: 0 10px 10px; }
+  .altar-head h3 { font-size: 17px; }
+  .altar-head p { font-size: 11.5px; }
+}
+
+/* ==================== Phase 2：主题策展展柜 · 星线勋章墙 · J人精密模式 ==================== */
+.bd-list { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
+.bd-item {
+  padding: 14px 16px; border-radius: 14px;
+  background: rgba(255, 248, 226, 0.04); border: 1px solid rgba(242, 212, 138, 0.24);
+}
+.bd-item-hd { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
+.bd-item-hd h4 { font-size: 17px; color: #fff4d2; }
+.bd-item-hd p { font-size: 12px; color: #b8ae9a; margin-top: 3px; }
+.bd-thumbs { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.bd-thumb {
+  width: 66px; text-align: center;
+}
+.bd-thumb img {
+  width: 66px; height: 92px; object-fit: cover; border-radius: 8px; display: block;
+  border: 1px solid rgba(242, 212, 138, 0.34); box-shadow: 0 4px 10px rgba(0,0,0,.55);
+}
+.bd-thumb span { display: block; font-size: 11px; color: #dfd4be; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bd-pick-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 9px;
+  max-height: 290px; overflow-y: auto; padding: 4px 2px;
+}
+.bd-pick-card {
+  position: relative; padding: 5px; border-radius: 10px; cursor: pointer; text-align: center;
+  background: rgba(255, 255, 255, 0.04); border: 1.4px solid rgba(242, 212, 138, 0.20); color: #dfd4be;
+  transition: all 0.18s;
+}
+.bd-pick-card img { width: 100%; aspect-ratio: 3/4; object-fit: cover; border-radius: 6px; display: block; }
+.bd-pick-card span { display: block; font-size: 11.5px; margin-top: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bd-pick-card.on { border-color: #7ef2d6; background: rgba(126, 242, 214, 0.14); color: #fff; box-shadow: 0 0 14px rgba(126, 242, 214, 0.28); }
+.bd-pick-card em {
+  position: absolute; top: 8px; right: 8px; font-style: normal; font-size: 10.5px; font-weight: 700;
+  width: 20px; height: 20px; line-height: 20px; border-radius: 50%;
+  background: #7ef2d6; color: #091d1a;
+}
+
+.medal-wall-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; margin-top: 12px;
+}
+.medal-card {
+  display: flex; gap: 12px; align-items: flex-start; padding: 13px; border-radius: 14px;
+  background: rgba(255, 248, 226, 0.035); border: 1px solid rgba(242, 212, 138, 0.18);
+  transition: all 0.2s;
+}
+.medal-card.is-lit {
+  background: linear-gradient(145deg, rgba(46, 36, 16, 0.72), rgba(16, 32, 34, 0.76));
+  border-color: rgba(248, 216, 128, 0.56); box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+}
+.medal-seal {
+  width: 48px; height: 48px; flex-shrink: 0; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center; font-size: 20px;
+  background: radial-gradient(circle at 35% 30%, #3a3f54, #141826);
+  border: 1.6px solid rgba(190, 200, 220, 0.30); color: #8c96ae;
+}
+.medal-card.is-lit .medal-seal {
+  background: radial-gradient(circle at 35% 30%, #ffe69e, #a56e1e 70%, #4b2d07);
+  border-color: #fff2c4; color: #261402; box-shadow: 0 0 18px rgba(248, 212, 118, 0.55);
+}
+.medal-body { flex: 1; min-width: 0; }
+.medal-body h4 { font-size: 15px; color: #f5ecd6; }
+.medal-body p { font-size: 11.5px; color: #a79e8d; margin-top: 2px; line-height: 1.4; }
+.medal-bar { height: 6px; border-radius: 99px; background: rgba(255,255,255,.08); overflow: hidden; margin: 7px 0 4px; }
+.medal-bar i { display: block; height: 100%; background: linear-gradient(90deg, #d89c36, #7ef2d6); }
+.medal-meta { display: flex; justify-content: space-between; font-size: 11px; color: #bfb4a0; }
+.medal-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.medal-chips span {
+  font-size: 10.5px; padding: 1px 6px; border-radius: 5px;
+  background: rgba(255,255,255,.06); color: #8c8475;
+}
+.medal-chips span.on { background: rgba(126, 242, 214, 0.16); color: #9bf5de; }
+
+.ws-mode-switch {
+  display: inline-flex; gap: 6px; padding: 4px; border-radius: 999px;
+  background: rgba(8, 11, 20, 0.72); border: 1px solid rgba(242, 212, 138, 0.24);
+}
+.ws-mode-switch button {
+  padding: 6px 13px; border-radius: 999px; border: none; cursor: pointer;
+  background: transparent; color: #bfb4a0; font-size: 12.5px; font-weight: 600; transition: all 0.18s;
+}
+.ws-mode-switch button.on {
+  background: linear-gradient(180deg, rgba(244, 212, 124, 0.26), rgba(182, 134, 42, 0.22));
+  color: #fff6dc; box-shadow: 0 0 12px rgba(244, 212, 124, 0.22);
+}
+.ws-j-row {
+  display: grid; grid-template-columns: 96px 1fr 140px 28px; gap: 7px; align-items: center;
+}
+.ws-j-row input {
+  padding: 7px 9px; border-radius: 8px; background: rgba(8, 11, 20, 0.65);
+  border: 1px solid rgba(242, 212, 138, 0.20); color: #f4ead6; font-size: 13px; min-width: 0;
+}
+.ws-exp-summary {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 12px;
+}
+.ws-exp-kpi {
+  padding: 10px 12px; border-radius: 10px; text-align: center;
+  background: rgba(255, 248, 226, 0.045); border: 1px solid rgba(242, 212, 138, 0.20);
+}
+.ws-exp-kpi span { display: block; font-size: 11.5px; color: #b8ae9a; }
+.ws-exp-kpi strong { display: block; font-size: 17px; color: #ffe59e; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.ws-exp-kpi.is-over strong { color: #fca5a5; }
+.ws-exp-list { display: flex; flex-direction: column; gap: 7px; }
+.ws-exp-row {
+  display: flex; align-items: center; gap: 9px; padding: 8px 11px; border-radius: 9px;
+  background: rgba(255, 255, 255, 0.035); border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 13px; color: #ebe2ce;
+}
+.ws-exp-cat {
+  font-size: 11px; padding: 2px 7px; border-radius: 5px;
+  background: rgba(244, 212, 124, 0.16); color: #ffe59e; flex-shrink: 0;
+}
+.ws-exp-amt { margin-left: auto; font-weight: 700; color: #9cf5df; font-variant-numeric: tabular-nums; }
+.ws-exp-add {
+  display: grid; grid-template-columns: 82px 1fr 94px 86px auto; gap: 7px; margin-top: 10px;
+}
+.ws-exp-add input, .ws-exp-add select {
+  padding: 7px 8px; border-radius: 8px; background: rgba(8, 11, 20, 0.7);
+  border: 1px solid rgba(242, 212, 138, 0.24); color: #f4ead6; font-size: 12.5px; min-width: 0;
+}
+@media (max-width: 768px) {
+  .ws-j-row { grid-template-columns: 86px 1fr 28px; }
+  .ws-j-row .ws-j-note { grid-column: 1 / -1; }
+  .ws-exp-summary { grid-template-columns: 1fr; }
+  .ws-exp-add { grid-template-columns: 1fr 1fr; }
+}

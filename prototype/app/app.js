@@ -288,75 +288,122 @@ function renderDrawStage(root) {
   });
 }
 
-/* ==================== 3. 纯净在途契约殿（大号纯材质浮雕卡 + 两大主线美工钮） ==================== */
+/* ==================== 3. 浇筑 · 星仪契约陈列台（按状态分殿展架 + 四阶契约槽位栏） ==================== */
 function renderActiveVault(root) {
   const s = AtlasEngine.getState();
   const now = Date.now();
+  const tierKeys = ['stone', 'bronze', 'silver', 'gold'];
+
+  const slotStripHtml = `
+    <div class="vault-slot-strip">
+      ${tierKeys.map(tk => {
+        const tm = TIER_META[tk];
+        const used = AtlasEngine.getActiveByTier(tk).length;
+        const full = used >= tm.slots;
+        return `
+          <button type="button" class="vault-tier-pill tier-${tk} ${full ? 'is-full' : ''}" data-go-tier="${tk}" title="${full ? `${tm.short}槽位已满` : `点击前往${tm.name}选卡`}">
+            <span class="vtp-dot"></span>
+            <span class="vtp-name">${tm.short}契约槽</span>
+            <strong>${used} / ${tm.slots}</strong>
+            ${!full ? '<em class="vtp-add">＋ 选卡</em>' : '<em class="vtp-full">已满</em>'}
+          </button>`;
+      }).join('')}
+    </div>`;
+
+  function renderSlotCard(slot) {
+    const card = AtlasEngine.getCard(slot.cardId);
+    const ti = TIER_META[slot.tier];
+    const leftDays = Math.max(0, Math.ceil((slot.deadlineAt - now) / 86400000));
+    const prog = AtlasEngine.getSlotProgress(slot);
+    const isReady = !!(slot.plan && slot.plan.readyToDepart);
+    const readyDateTxt = slot.plan && slot.plan.startDate
+      ? `${slot.plan.startDate}${slot.plan.departTime ? ` ${slot.plan.departTime}` : ''} · 待出行`
+      : '万事俱备 · 待出行';
+    const planHtml = isReady
+      ? `<button type="button" class="saved-plan-line is-ready" data-plan="${card.id}" title="点击查看或微调筹备工作台">✦ ${readyDateTxt}</button>`
+      : (slot.plan && slot.plan.startDate
+        ? `<button type="button" class="saved-plan-line" data-plan="${card.id}" title="进入浇筑筹备工作台">✈ ${slot.plan.startDate} 出发 · ${slot.plan.days}天（${slot.plan.leaveCount === 0 ? '免请假' : `需请${slot.plan.leaveCount}天假`}${slot.plan.hitRuneLabel ? ` · ✦${slot.plan.hitRuneLabel}` : ''}）</button>`
+        : `<button type="button" class="saved-plan-line is-empty" data-plan="${card.id}" title="进入浇筑筹备工作台设定日期与筹备清单">＋ 进入浇筑工作台（拼假 / 筹备清单 / 邀约）</button>`);
+    const forgeBarHtml = `
+      <button type="button" class="vault-forge-bar ${isReady ? 'is-ready' : ''}" data-plan="${card.id}" title="打开完整筹备工作台">
+        <div class="vault-forge-top">
+          <span>${isReady ? `✦ 万事俱备 · ${prog.daysUntil != null && prog.daysUntil > 0 ? `距出发 ${prog.daysUntil} 天` : '静候启程'}` : `${prog.daysUntil != null ? (prog.daysUntil > 0 ? `距出发 ${prog.daysUntil} 天` : '已到启程窗口') : `契约余 ${leftDays} 天`} · ${prog.nextTask ? prog.nextTask.title.slice(0, 12) : '筹备就绪'}`}</span>
+          <strong>${prog.pct}%</strong>
+        </div>
+        <div class="vault-forge-track"><i style="width:${prog.pct}%"></i></div>
+      </button>`;
+    return `
+      <div class="grand-slot">
+        ${renderFullCardHTML(card, { domId: `act_${slot.uid}`, state: 'cast', castPlanMode: true })}
+        ${forgeBarHtml}
+        ${planHtml}
+        <div class="clean-meta-line">${isReady ? `✦ <strong style="color:#8ef5dc">${readyDateTxt}</strong> · ${ti.name}` : `⏳ 距封匣余 <strong style="color:#fce3a2">${leftDays} 天</strong> · ${ti.name}`}</div>
+        <div class="clean-actions">
+          <button type="button" class="craft-round" data-inspect-card="${card.id}" title="查看风物详情与图集" style="font-size:15px;font-weight:700">ℹ</button>
+          <button class="craft-btn craft-gold" data-lit="${slot.uid}" data-cid="${card.id}">${iconSpan('awaken')}<span>浇筑点亮</span></button>
+          <button class="craft-round" data-more="${slot.uid}" title="延期或暂封归匣">${iconSpan('more')}</button>
+        </div>
+      </div>`;
+  }
+
+  const readySlots = s.activeSlots.filter(sl => sl.plan && sl.plan.readyToDepart);
+  const forgingSlots = s.activeSlots.filter(sl => !(sl.plan && sl.plan.readyToDepart) && sl.plan && (sl.plan.startDate || (sl.plan.milestones && sl.plan.milestones.some(m => m.done))));
+  const rawSlots = s.activeSlots.filter(sl => !readySlots.includes(sl) && !forgingSlots.includes(sl));
+
+  const sections = [
+    { key: 'ready',   cls: 'altar-ready',   badge: '✦ READY TO DEPART', title: '启程在即 · 待出行展台', sub: '万事俱备，静候启程日到来后归来点亮', items: readySlots },
+    { key: 'forging', cls: 'altar-forging', badge: '⚒ FORGING IN PROGRESS', title: '铸造中 · 筹备展台', sub: '已启动拼假或筹备清单，点卡继续完善时间表', items: forgingSlots },
+    { key: 'raw',     cls: 'altar-raw',     badge: '◎ AWAITING PLAN', title: '待启封 · 素坯展台', sub: '刚刚落印锁定，点卡进入浇筑工作台设定日期', items: rawSlots }
+  ].filter(sec => sec.items.length > 0);
 
   const bodyHtml = !s.activeSlots.length
-    ? `<div style="text-align:center;padding:64px 20px">
-         <p class="serif" style="font-size:22px;color:#fff2cf;margin-bottom:14px">当前在途卡槽空置中</p>
-         <p style="font-size:15px;color:#bfb4a0;margin-bottom:28px">前往星盘锁定一张目的地，即可开启启程筹备与倒计时。</p>
-         <button class="craft-btn craft-gold" id="go-draw-now">${iconSpan('astrolabe')}<span>前往星盘选卡</span></button>
-       </div>`
-    : `<div class="grand-cards-row">
-         ${s.activeSlots.map(slot => {
-           const card = AtlasEngine.getCard(slot.cardId);
-           const ti = TIER_META[slot.tier];
-           const leftDays = Math.max(0, Math.ceil((slot.deadlineAt - now) / 86400000));
-           const prog = AtlasEngine.getSlotProgress(slot);
-           const isReady = !!(slot.plan && slot.plan.readyToDepart);
-           const readyDateTxt = slot.plan && slot.plan.startDate
-             ? `${slot.plan.startDate}${slot.plan.departTime ? ` ${slot.plan.departTime}` : ''} · 待出行`
-             : '万事俱备 · 待出行';
-           const planHtml = isReady
-             ? `<button type="button" class="saved-plan-line is-ready" data-plan="${card.id}" title="点击查看或微调筹备工作台">✦ ${readyDateTxt}</button>`
-             : (slot.plan && slot.plan.startDate
-               ? `<button type="button" class="saved-plan-line" data-plan="${card.id}" title="进入浇筑筹备工作台">✈ ${slot.plan.startDate} 出发 · ${slot.plan.days}天（${slot.plan.leaveCount === 0 ? '免请假' : `需请${slot.plan.leaveCount}天假`}${slot.plan.hitRuneLabel ? ` · ✦${slot.plan.hitRuneLabel}` : ''}）</button>`
-               : `<button type="button" class="saved-plan-line is-empty" data-plan="${card.id}" title="进入浇筑筹备工作台设定日期与筹备清单">＋ 进入浇筑工作台（拼假 / 筹备清单 / 邀约）</button>`);
-           const forgeBarHtml = `
-             <button type="button" class="vault-forge-bar ${isReady ? 'is-ready' : ''}" data-plan="${card.id}" title="打开完整筹备工作台">
-               <div class="vault-forge-top">
-                 <span>${isReady ? `✦ 万事俱备 · ${prog.daysUntil != null && prog.daysUntil > 0 ? `距出发 ${prog.daysUntil} 天` : '静候启程'}` : `${prog.daysUntil != null ? (prog.daysUntil > 0 ? `距出发 ${prog.daysUntil} 天` : '已到启程窗口') : `契约余 ${leftDays} 天`} · ${prog.nextTask ? prog.nextTask.title.slice(0, 12) : '筹备就绪'}`}</span>
-                 <strong>${prog.pct}%</strong>
-               </div>
-               <div class="vault-forge-track"><i style="width:${prog.pct}%"></i></div>
-             </button>`;
-           return `
-             <div class="grand-slot">
-               ${renderFullCardHTML(card, { domId: `act_${slot.uid}`, state: 'cast', castPlanMode: true })}
-               ${forgeBarHtml}
-               ${planHtml}
-               <div class="clean-meta-line">${isReady ? `✦ <strong style="color:#8ef5dc">${readyDateTxt}</strong> · ${ti.name}` : `⏳ 距封匣余 <strong style="color:#fce3a2">${leftDays} 天</strong> · ${ti.name}`}</div>
-               <div class="clean-actions">
-                 <button type="button" class="craft-round" data-inspect-card="${card.id}" title="查看风物详情与图集" style="font-size:15px;font-weight:700">ℹ</button>
-                 <button class="craft-btn craft-gold" data-lit="${slot.uid}" data-cid="${card.id}">${iconSpan('awaken')}<span>浇筑点亮</span></button>
-                 <button class="craft-round" data-more="${slot.uid}" title="延期或暂封归匣">${iconSpan('more')}</button>
-               </div>
-             </div>`;
-         }).join('')}
-       </div>
-       ${s.activeSlots.length > 1 ? `
-         <div class="mobile-swipe-dots" id="swipe-dots">
-           ${s.activeSlots.map((_, i) => `<button type="button" class="ms-dot ${i===0?'on':''}" data-dot="${i}" aria-label="第${i+1}张"></button>`).join('')}
+    ? `<div class="vault-altar-frame altar-empty">
+         <div class="altar-corner tl"></div><div class="altar-corner tr"></div>
+         <div class="altar-corner bl"></div><div class="altar-corner br"></div>
+         <div class="altar-empty-body">
+           <div class="altar-kicker">✦ ASTROLABE FORGE HALL ✦</div>
+           <p class="serif" style="font-size:24px;color:#fff4d4;margin:8px 0 10px">星仪契约台当前空置中</p>
+           <p style="font-size:14.5px;color:#bfb4a0;margin-bottom:26px">共有 5 席并行契约槽（2 岩 · 1 铜 · 1 银 · 1 金），前往星盘锁卡即落座铸造。</p>
+           <button class="craft-btn craft-gold" id="go-draw-now">${iconSpan('astrolabe')}<span>前往星盘选卡</span></button>
          </div>
-         <div class="mobile-swipe-hint">← 左右滑动切换在途星卡 · 点卡直接筹备启程 →</div>` : ''}`;
+       </div>`
+    : `<div class="vault-altars-stack">
+         ${sections.map(sec => `
+           <section class="vault-altar-frame ${sec.cls}">
+             <div class="altar-corner tl"></div><div class="altar-corner tr"></div>
+             <div class="altar-corner bl"></div><div class="altar-corner br"></div>
+             <header class="altar-head">
+               <div>
+                 <span class="altar-kicker">${sec.badge}</span>
+                 <h3 class="serif">${sec.title} <em>(${sec.items.length})</em></h3>
+               </div>
+               <p>${sec.sub}</p>
+             </header>
+             <div class="grand-cards-row">${sec.items.map(renderSlotCard).join('')}</div>
+           </section>`).join('')}
+       </div>`;
 
   root.innerHTML = `
     <header class="sub-topbar">
       <button class="craft-btn back-btn" id="btn-back">← 返回地图</button>
       <div class="sub-title-center">
-        <h2 class="serif">浇筑 · 在途契约</h2>
+        <h2 class="serif">浇筑 · 在途契约殿</h2>
       </div>
       <div class="sub-right-tools">
         <span class="token-pill">缓期封蜡 <strong>${s.tokens.extend}</strong></span>
       </div>
     </header>
-    <main class="grand-stage">${bodyHtml}</main>`;
+    ${slotStripHtml}
+    <main class="grand-stage vault-stage">${bodyHtml}</main>`;
 
-  // 点击浇筑卡面或计划槽直接进入启程筹备
   bind3DCards(root, cardId => openAppPlanner(AtlasEngine.getCard(cardId), renderApp));
-  bindMobileSwipeDots(root);
+  root.querySelectorAll('[data-go-tier]').forEach(b => {
+    b.onclick = () => {
+      UI.drawFilter.poolKey = b.dataset.goTier;
+      AtlasEngine.getState().draft = null;
+      goView('draw');
+    };
+  });
   root.querySelectorAll('[data-inspect-card]').forEach(b => {
     b.onclick = () => {
       const card = AtlasEngine.getCard(b.dataset.inspectCard);
@@ -514,9 +561,11 @@ function renderAtlasGallery(root) {
             <option value="stars_desc" ${sortKey==='stars_desc'?'selected':''}>★ 按星级</option>
             <option value="region" ${sortKey==='region'?'selected':''}>◎ 按大区</option>
           </select>` : ''}
+        <button class="seg-pill" id="btn-exp-report" title="一键生成年度远征战报长图">✦ 战报</button>
+        <button class="seg-pill" id="btn-binder-hall" title="自定义主题策展展柜与星线勋章墙">❖ 展柜</button>
         <button class="seg-pill" id="btn-custom-fp" title="自建库外城市足迹并定位点亮">＋ 自建足迹</button>
         ${!isMapMode ? `<button class="seg-pill ${showUnowned ? 'on' : ''}" id="btn-unowned-toggle">显示未拥有</button>` : ''}
-        <button class="craft-round" id="btn-lines" title="星线羁绊">${iconSpan('seal')}</button>
+        <button class="craft-round" id="btn-lines" title="星线羁绊勋章墙">${iconSpan('seal')}</button>
         ${!isMapMode ? `<button class="craft-round" id="btn-atlas-filter" title="筛选与搜索">${iconSpan('filter')}</button>` : ''}
       </div>
     </header>
@@ -537,10 +586,19 @@ function renderAtlasGallery(root) {
   root.querySelector('#btn-mode-map').onclick = () => { UI.atlasMode = 'map'; goView('atlas'); };
   const sortSel = root.querySelector('#atlas-sort-sel');
   if (sortSel) sortSel.onchange = () => { UI.atlasFilter.sort = sortSel.value; renderApp(); };
+  root.querySelector('#btn-exp-report').onclick = () => {
+    if (typeof PosterStudio !== 'undefined') PosterStudio.openExpeditionReport();
+  };
+  root.querySelector('#btn-binder-hall').onclick = () => {
+    if (typeof openBinderHallModal === 'function') openBinderHallModal('binders');
+  };
   root.querySelector('#btn-custom-fp').onclick = () => openCustomFootprintModal({}, () => renderApp());
   const ut = root.querySelector('#btn-unowned-toggle');
   if (ut) ut.onclick = () => { UI.atlasFilter.status = UI.atlasFilter.status === 'lit' ? 'all' : 'lit'; renderApp(); };
-  root.querySelector('#btn-lines').onclick = openLinkLinesDrawer;
+  root.querySelector('#btn-lines').onclick = () => {
+    if (typeof openBinderHallModal === 'function') openBinderHallModal('medals');
+    else openLinkLinesDrawer();
+  };
   const af = root.querySelector('#btn-atlas-filter');
   if (af) af.onclick = openAtlasFilterDrawer;
   root.querySelectorAll('[data-open-photos]').forEach(el => {
