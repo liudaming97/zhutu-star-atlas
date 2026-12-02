@@ -27,20 +27,20 @@ const CARDS = [
     prepTags: ['R2顶奢计价', '推荐自驾/高铁接驳', '旺季提前订房'],
     flavorText: '竹影漫过石窗，一盏热茶凉透前，山风已把周六理平。',
     ritualTask: '在无手机信号的竹林古道独行半小时；傍晚于露台听风，喝完一杯热茶不看屏幕。',
-    art: '../assets/moganshan_v2_bright.jpg',
-    artDark: '../assets/moganshan_art.jpg'
+    art: '../assets/moganshan_v2_bright.webp',
+    artDark: '../assets/moganshan_art.webp'
   },
   {
     id: 'B04', tier: 'bronze', stars: 5, category: 'metropolis', subTrack: 'M1 超级都会与美食烟火',
     title: '东京', subtitle: '江户暖帘与晴空铁塔', region: '日本 · 关东',
     minDays: 4, travelHours: 6.5, budgetCNY: 9000, budgetBand: 'B3 丰盛',
     bestSeason: '3–5月 · 10–11月',
-    rune: { label: '夜樱吹雪', months: '3–4月', activeMonths: [3, 4], accent: '#f7a8c4', glow: 'rgba(247,158,194,.6)', filter: 'hue-rotate(316deg) saturate(1.26) brightness(1.07)', fx: 'sakura', chromaArt: '../assets/tokyo_v2_chroma_sakura.jpg', chromaArtDark: '../assets/tokyo_chroma_sakura.jpg', desc: '目黑川与隅田川两岸在夜灯下化作粉白河道，花期短促如一场约定好的雪崩。' },
+    rune: { label: '夜樱吹雪', months: '3–4月', activeMonths: [3, 4], accent: '#f7a8c4', glow: 'rgba(247,158,194,.6)', filter: 'hue-rotate(316deg) saturate(1.26) brightness(1.07)', fx: 'sakura', chromaArt: '../assets/tokyo_v2_chroma_sakura.webp', chromaArtDark: '../assets/tokyo_chroma_sakura.webp', desc: '目黑川与隅田川两岸在夜灯下化作粉白河道，花期短促如一场约定好的雪崩。' },
     prepTags: ['需日本签证', '高预算短假标杆'],
     flavorText: '末班车驶过铁塔，巷口暖帘微晃——今夜只需一碗热汤。',
     ritualTask: '深夜独坐一间不足十席的街头小馆吃一碗热食；在黄昏入夜的十五分钟里，看整座城次第亮灯。',
-    art: '../assets/tokyo_v2_bright.jpg',
-    artDark: '../assets/tokyo_art.jpg'
+    art: '../assets/tokyo_v2_bright.webp',
+    artDark: '../assets/tokyo_art.webp'
   },
   {
     id: 'V01', tier: 'silver', stars: 5, category: 'culture', subTrack: 'C1 世界遗产与古建遗迹',
@@ -51,8 +51,8 @@ const CARDS = [
     prepTags: ['旺季提前30天抢A类票', '大漠昼夜温差大'],
     flavorText: '风沙埋了驼铃与王朝，唯有崖壁那抹青金石，千年未褪。',
     ritualTask: '亲眼凝视至少一窟盛唐彩塑；在鸣沙山日落时听一次风过沙脊，留一张无滤镜现场照。',
-    art: '../assets/dunhuang_v2_bright.jpg',
-    artDark: '../assets/dunhuang_art.jpg'
+    art: '../assets/dunhuang_v2_bright.webp',
+    artDark: '../assets/dunhuang_art.webp'
   },
   {
     id: 'G01', tier: 'gold', stars: 5, category: 'nature', subTrack: 'N2 极地奇观与异星地貌',
@@ -63,8 +63,8 @@ const CARDS = [
     prepTags: ['需申根签证', '强建议自驾', '极寒防风装备'],
     flavorText: '黑沙、裂谷与未熄的冰原。站在极夜之下，借口皆失重。',
     ritualTask: '在黑沙滩听一次北大西洋巨浪拍击玄武岩；关掉车灯在荒原静候夜空，记下亲眼所见的第一行字。',
-    art: '../assets/iceland_art.jpg',
-    artDark: '../assets/iceland_art.jpg'
+    art: '../assets/iceland_art.webp',
+    artDark: '../assets/iceland_art.webp'
   }
 ];
 

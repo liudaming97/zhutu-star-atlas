@@ -53,7 +53,7 @@ function renderAstrolabePortalSVG(poolCount) {
   }
   return `
     <div class="astrolabe-portal" id="btn-draw" role="button" tabindex="0" aria-label="点击开启星盘选卡">
-      <img class="astro-real-img" src="../assets/ui_astrolabe.jpg" alt="" aria-hidden="true" />
+      <img class="astro-real-img" src="../assets/ui_astrolabe.webp" alt="" aria-hidden="true" />
       <svg class="astro-svg" viewBox="0 0 320 320" fill="none" xmlns="http://www.w3.org/2000/svg">
         <defs>
           <radialGradient id="astroCoreBg" cx="50%" cy="46%" r="54%">

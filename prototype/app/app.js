@@ -486,60 +486,65 @@ function renderAtlasGallery(root) {
 
   const isCompact = UI.atlasDensity === 'compact';
   const TIER_SHORT = { stone: '石', bronze: '铜', silver: '银', gold: '金' };
+  const BATCH_SIZE = isCompact ? 36 : 24;
 
+  function renderGalCardHTML(c) {
+    const col = AtlasEngine.getCol(c.id);
+    const isLit = !!(col && col.status === 'lit');
+    const act = AtlasEngine.isActive(c.id);
+    const eqChromaId = isLit ? col.equippedChromaId : null;
+    const activeRune = eqChromaId
+      ? (c.runes || []).find(r => r.id === eqChromaId)
+      : (isLit && col.unlockedChromaIds && col.unlockedChromaIds.length
+        ? (c.runes || []).find(r => r.id === col.unlockedChromaIds[0]) : null);
+    const hasChromaFx = !!(isLit && activeRune);
+    const art = isCompact && typeof getThumbArtUrl === 'function'
+      ? getThumbArtUrl(c, eqChromaId)
+      : getCardArtUrl(c, eqChromaId);
+    const pill = isLit
+      ? (hasChromaFx
+        ? `<span class="gal-pill chroma">${isCompact ? '❖ 炫彩' : `❖ ${activeRune.label}`}</span>`
+        : (col.litOrigin === 'memory_backfill' ? `<span class="gal-pill mem">追忆印</span>` : `<span class="gal-pill lit">${isCompact ? '✦' : '✦ 已拥有'}</span>`))
+      : (act ? `<span class="gal-pill act">在途</span>` : '');
+    const chromaLayer = (!isCompact && hasChromaFx)
+      ? `<div class="gal-chroma-atmo atmo-${activeRune.fx || 'gold_dust'}"></div>
+         <canvas class="gal-fx-canvas" data-chroma-fx="${activeRune.fx || 'gold_dust'}" data-chroma-label="${(activeRune.label || '').replaceAll('"', '')}"></canvas>` : '';
+    const ornamentHtml = isCompact ? '' : renderGalleryFrameOrnament(c.tier, c.stars, isLit);
+    const compactTierChip = isCompact
+      ? `<span class="gal-compact-tier tier-${c.tier}">${TIER_SHORT[c.tier] || '金'}${c.stars === 5 ? '·5★' : ''}</span>`
+      : '';
+    const cardPhotos = (!isCompact && isLit) ? AtlasEngine.getCardPhotos(c.id) : [];
+    const photoFanHtml = cardPhotos.length
+      ? `<div class="gal-photo-fan" data-open-photos="${c.id}" title="展开此行 ${cardPhotos.length} 张实拍照片">
+           ${cardPhotos.slice(0, 3).map(u => `<div class="gal-fan-thumb"><img src="${u}" alt="实拍" loading="lazy"/></div>`).join('')}
+           <span class="gal-fan-count">📷 ${cardPhotos.length}</span>
+         </div>` : '';
+    return `
+      <article class="gal-card tier-${c.tier} star-${c.stars} ${isLit ? 'is-lit' : ''} ${hasChromaFx ? 'has-chroma' : ''} ${cardPhotos.length ? 'has-photo-fan' : ''}" data-open="${c.id}">
+        ${ornamentHtml}
+        <div class="gal-inner">
+          <img src="${art}" alt="${c.title}" loading="lazy" decoding="async"/>
+          ${chromaLayer}
+          ${compactTierChip}
+          ${pill}
+          <div class="gal-veil">
+            <div class="gal-title serif">${c.title}</div>
+            <div class="gal-sub">${c.subtitle}</div>
+            <div class="gal-stars">${'✦'.repeat(c.stars)}</div>
+          </div>
+        </div>
+        ${photoFanHtml}
+      </article>`;
+  }
+
+  let renderedCount = Math.min(filtered.length, BATCH_SIZE);
   const galleryBody = `
     <section class="gallery-wrap ${isCompact ? 'is-compact' : 'is-showcase'}">
-      ${!filtered.length ? `<div style="text-align:center;padding:64px 20px;color:#bfb4a0;font-size:15px">当前尚未拥有符合条件的典藏卡，点击右上角「显示未拥有」可查看全库或补登过往足迹。</div>` : ''}
-      <div class="gallery-grid ${isCompact ? 'mode-compact' : 'mode-showcase'}">
-        ${filtered.map(c => {
-          const col = AtlasEngine.getCol(c.id);
-          const isLit = !!(col && col.status === 'lit');
-          const act = AtlasEngine.isActive(c.id);
-          const eqChromaId = isLit ? col.equippedChromaId : null;
-          const activeRune = eqChromaId
-            ? (c.runes || []).find(r => r.id === eqChromaId)
-            : (isLit && col.unlockedChromaIds && col.unlockedChromaIds.length
-              ? (c.runes || []).find(r => r.id === col.unlockedChromaIds[0]) : null);
-          const hasChromaFx = !!(isLit && activeRune);
-          const art = getCardArtUrl(c, eqChromaId);
-          const pill = isLit
-            ? (hasChromaFx
-              ? `<span class="gal-pill chroma">${isCompact ? '❖ 炫彩' : `❖ ${activeRune.label}`}</span>`
-              : (col.litOrigin === 'memory_backfill' ? `<span class="gal-pill mem">追忆印</span>` : `<span class="gal-pill lit">${isCompact ? '✦' : '✦ 已拥有'}</span>`))
-            : (act ? `<span class="gal-pill act">在途</span>` : '');
-          const chromaLayer = (!isCompact && hasChromaFx)
-            ? `<div class="gal-chroma-atmo atmo-${activeRune.fx || 'gold_dust'}"></div>
-               <canvas class="gal-fx-canvas" data-chroma-fx="${activeRune.fx || 'gold_dust'}" data-chroma-label="${(activeRune.label || '').replaceAll('"', '')}"></canvas>` : '';
-          const ornamentHtml = isCompact
-            ? ''
-            : renderGalleryFrameOrnament(c.tier, c.stars, isLit);
-          const compactTierChip = isCompact
-            ? `<span class="gal-compact-tier tier-${c.tier}">${TIER_SHORT[c.tier] || '金'}${c.stars === 5 ? '·5★' : ''}</span>`
-            : '';
-          const cardPhotos = (!isCompact && isLit) ? AtlasEngine.getCardPhotos(c.id) : [];
-          const photoFanHtml = cardPhotos.length
-            ? `<div class="gal-photo-fan" data-open-photos="${c.id}" title="展开此行 ${cardPhotos.length} 张实拍照片">
-                 ${cardPhotos.slice(0, 3).map(u => `<div class="gal-fan-thumb"><img src="${u}" alt="实拍" loading="lazy"/></div>`).join('')}
-                 <span class="gal-fan-count">📷 ${cardPhotos.length}</span>
-               </div>` : '';
-          return `
-            <article class="gal-card tier-${c.tier} star-${c.stars} ${isLit ? 'is-lit' : ''} ${hasChromaFx ? 'has-chroma' : ''} ${cardPhotos.length ? 'has-photo-fan' : ''}" data-open="${c.id}">
-              ${ornamentHtml}
-              <div class="gal-inner">
-                <img src="${art}" alt="${c.title}" loading="lazy" decoding="async"/>
-                ${chromaLayer}
-                ${compactTierChip}
-                ${pill}
-                <div class="gal-veil">
-                  <div class="gal-title serif">${c.title}</div>
-                  <div class="gal-sub">${c.subtitle}</div>
-                  <div class="gal-stars">${'✦'.repeat(c.stars)}</div>
-                </div>
-              </div>
-              ${photoFanHtml}
-            </article>`;
-        }).join('')}
+      ${!filtered.length ? `<div style="text-align:center;padding:64px 20px;color:#bfb4a0;font-size:15px">当前尚未拥有符合条件的典藏卡，点击右上角「☰ 工具」可开启显示未拥有或补登过往足迹。</div>` : ''}
+      <div class="gallery-grid ${isCompact ? 'mode-compact' : 'mode-showcase'}" id="atlas-gal-grid">
+        ${filtered.slice(0, renderedCount).map(renderGalCardHTML).join('')}
       </div>
+      ${renderedCount < filtered.length ? `<div class="gal-load-sentinel" id="gal-sentinel">下滑加载更多典藏（${renderedCount} / ${filtered.length}）...</div>` : ''}
     </section>`;
 
   const modeMeta = isMapMode
@@ -595,20 +600,52 @@ function renderAtlasGallery(root) {
   const af = root.querySelector('#btn-atlas-filter');
   if (af) af.onclick = openAtlasFilterDrawer;
   root.querySelector('#btn-atlas-sidebar').onclick = () => openAtlasToolsSidebar(showUnowned, isMapMode);
-  root.querySelectorAll('[data-open-photos]').forEach(el => {
-    el.onclick = e => {
-      e.stopPropagation();
-      const card = AtlasEngine.getCard(el.dataset.openPhotos);
-      const col = AtlasEngine.getCol(card.id);
-      const photos = AtlasEngine.getCardPhotos(card.id);
-      if (photos.length && typeof openPhotoShowcaseLightbox === 'function') {
-        openPhotoShowcaseLightbox(card, col, photos, renderApp);
+
+  // 事件委托 + IntersectionObserver 分批懒加载（避免全量挂载百余张卡导致手机卡顿）
+  const galGrid = root.querySelector('#atlas-gal-grid');
+  if (galGrid) {
+    galGrid.onclick = e => {
+      const pf = e.target.closest('[data-open-photos]');
+      if (pf) {
+        e.stopPropagation();
+        const card = AtlasEngine.getCard(pf.dataset.openPhotos);
+        const col = AtlasEngine.getCol(card.id);
+        const photos = AtlasEngine.getCardPhotos(card.id);
+        if (photos.length && typeof openPhotoShowcaseLightbox === 'function') {
+          openPhotoShowcaseLightbox(card, col, photos, renderApp);
+        }
+        return;
+      }
+      const tile = e.target.closest('[data-open]');
+      if (tile) openCardDetailModal(AtlasEngine.getCard(tile.dataset.open), renderApp, filtered);
+    };
+  }
+  const sentinel = root.querySelector('#gal-sentinel');
+  if (sentinel && galGrid && renderedCount < filtered.length) {
+    const appendMore = () => {
+      if (renderedCount >= filtered.length || !document.body.contains(galGrid)) return;
+      const nextEnd = Math.min(filtered.length, renderedCount + BATCH_SIZE);
+      const html = filtered.slice(renderedCount, nextEnd).map(renderGalCardHTML).join('');
+      galGrid.insertAdjacentHTML('beforeend', html);
+      renderedCount = nextEnd;
+      if (!isCompact && typeof ChromaFX !== 'undefined') ChromaFX.mountAll(galGrid);
+      if (renderedCount >= filtered.length) {
+        sentinel.remove();
+        if (io) io.disconnect();
+      } else {
+        sentinel.textContent = `下滑加载更多典藏（${renderedCount} / ${filtered.length}）...`;
       }
     };
-  });
-  root.querySelectorAll('[data-open]').forEach(el => {
-    el.onclick = () => openCardDetailModal(AtlasEngine.getCard(el.dataset.open), renderApp, filtered);
-  });
+    let io = null;
+    if ('IntersectionObserver' in window) {
+      io = new IntersectionObserver(entries => {
+        if (entries.some(en => en.isIntersecting)) appendMore();
+      }, { rootMargin: '420px 0px' });
+      io.observe(sentinel);
+    } else {
+      sentinel.onclick = appendMore;
+    }
+  }
 }
 
 function openAtlasToolsSidebar(showUnowned, isMapMode) {

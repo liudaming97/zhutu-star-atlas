@@ -38,14 +38,17 @@ def main():
             shutil.copy2(src, dst)
         count += 1
 
-    # 2. 复制 icons/
-    icon_src = 'prototype/app/icons'
-    if os.path.isdir(icon_src):
-        for name in sorted(os.listdir(icon_src)):
-            p = os.path.join(icon_src, name)
-            if os.path.isfile(p):
-                shutil.copy2(p, os.path.join(DIST, 'icons', name))
-                count += 1
+    # 2. 复制 icons/ 与 vendor/（本地化 Leaflet 等依赖，消除海外 CDN 抖动）
+    for sub in ('icons', 'vendor'):
+        src_dir = os.path.join('prototype/app', sub)
+        if os.path.isdir(src_dir):
+            dst_dir = os.path.join(DIST, sub)
+            os.makedirs(dst_dir, exist_ok=True)
+            for name in sorted(os.listdir(src_dir)):
+                p = os.path.join(src_dir, name)
+                if os.path.isfile(p):
+                    shutil.copy2(p, os.path.join(dst_dir, name))
+                    count += 1
 
     # 3. 复制 v2-showcase 必需样式与脚本
     for name in sorted(V2_NEEDED):
@@ -56,19 +59,23 @@ def main():
                 f.write(rewrite_paths(txt))
             count += 1
 
-    # 4. 复制已优化的 161 城实绘卡面与核心 UI 资产（排除旧废弃贴图）
-    for name in sorted(os.listdir('prototype/assets')):
-        if name.startswith(('map_region_', 'ui_btn_')):
-            continue
-        src = os.path.join('prototype/assets', name)
-        if os.path.isfile(src):
-            shutil.copy2(src, os.path.join(DIST, 'assets', name))
+    # 4. 复制已优化的卡面资产、WebP 主图/缩略图与核心 UI 资产（排除旧废弃贴图）
+    for root_dir, _, fns in os.walk('prototype/assets'):
+        rel = os.path.relpath(root_dir, 'prototype/assets')
+        target_dir = os.path.join(DIST, 'assets') if rel == '.' else os.path.join(DIST, 'assets', rel)
+        os.makedirs(target_dir, exist_ok=True)
+        for name in sorted(fns):
+            if rel == '.' and name.startswith(('map_region_', 'ui_btn_')):
+                continue
+            src = os.path.join(root_dir, name)
+            shutil.copy2(src, os.path.join(target_dir, name))
             count += 1
 
     # 5. 写入 .nojekyll（确保 GitHub Pages 静态发布兼容）与 _headers（Cloudflare/Netlify 缓存头）
     open(os.path.join(DIST, '.nojekyll'), 'w', encoding='utf-8').write('')
     open(os.path.join(DIST, '_headers'), 'w', encoding='utf-8').write(
         '/assets/*\n  Cache-Control: public, max-age=2592000, immutable\n'
+        '/vendor/*\n  Cache-Control: public, max-age=2592000, immutable\n'
         '/sw.js\n  Cache-Control: no-cache\n'
     )
     count += 2

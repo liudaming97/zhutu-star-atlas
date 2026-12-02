@@ -13,7 +13,7 @@ body {
 }
 #leaflet-map {
   position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1;
-  background: #cbb68e;
+  background: url('../assets/world_map_parchment.webp') center / cover no-repeat #cbb68e;
 }
 /* 羊皮纸复古地形浮雕调色（Esri World Physical / World Shaded Relief 统一转为手绘羊皮纸色相） */
 #leaflet-map .leaflet-tile-pane {
@@ -26,7 +26,7 @@ body {
 #leaflet-map .leaflet-control-attribution { display: none; }
 .parchment-grain-overlay {
   position: absolute; inset: 0; z-index: 410; pointer-events: none;
-  background: url('../assets/world_map_parchment.jpg') center / cover no-repeat;
+  background: url('../assets/world_map_parchment.webp') center / cover no-repeat;
   mix-blend-mode: multiply; opacity: 0.24;
 }
 #expedition-map {
@@ -174,13 +174,13 @@ body {
 }
 .lobby-btn:active { transform: translateY(1px) scale(0.99); }
 .lobby-btn.craft-gold {
-  background: url('../assets/craft_btn_gold.png') center / 100% 100% no-repeat !important;
+  background: url('../assets/craft_btn_gold.webp') center / 100% 100% no-repeat !important;
 }
 .lobby-btn.craft-azure {
-  background: url('../assets/craft_btn_azure.png') center / 100% 100% no-repeat !important;
+  background: url('../assets/craft_btn_azure.webp') center / 100% 100% no-repeat !important;
 }
 .lobby-btn.craft-bronze {
-  background: url('../assets/craft_btn_bronze.png') center / 100% 100% no-repeat !important;
+  background: url('../assets/craft_btn_bronze.webp') center / 100% 100% no-repeat !important;
   min-height: 96px; padding: 18px 36px;
 }
 .lobby-btn .craft-ico {

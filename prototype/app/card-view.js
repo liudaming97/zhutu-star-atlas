@@ -2,35 +2,35 @@
 /* 为悬停详情页提供当地实拍风物切片（优先展示真实实拍图/已有实景图，按目的地气候地形匹配丰富视觉） */
 function getLocalPhotosForCard(card) {
   const custom = {
-    S01: [{ cap: '太湖石花窗与苏绣团扇', url: '../assets/S01_suzhou.jpg' }],
-    S02: [{ cap: '西湖青瓷与三潭晨雾', url: '../assets/S02_hangzhou.jpg' }],
+    S01: [{ cap: '太湖石花窗与苏绣团扇', url: '../assets/S01_suzhou.webp' }],
+    S02: [{ cap: '西湖青瓷与三潭晨雾', url: '../assets/S02_hangzhou.webp' }],
     S09: [
-      { cap: '竹林石阶晨雾', url: '../assets/moganshan_art.jpg' },
-      { cap: '山居青瓷茶席', url: '../assets/moganshan_v2_bright.jpg' }
+      { cap: '竹林石阶晨雾', url: '../assets/moganshan_art.webp' },
+      { cap: '山居青瓷茶席', url: '../assets/moganshan_v2_bright.webp' }
     ],
-    S21: [{ cap: '乌篷暖灯与靛蓝水道', url: '../assets/S21_wuzhen.jpg' }],
+    S21: [{ cap: '乌篷暖灯与靛蓝水道', url: '../assets/S21_wuzhen.webp' }],
     B03: [
-      { cap: '朱红纸伞与枯山水苔庭', url: '../assets/B03_kyoto.jpg' },
-      { cap: '绯红秋枫庭院（炫彩）', url: '../assets/B03_kyoto_chroma_maple.jpg' }
+      { cap: '朱红纸伞与枯山水苔庭', url: '../assets/B03_kyoto.webp' },
+      { cap: '绯红秋枫庭院（炫彩）', url: '../assets/B03_kyoto_chroma_maple.webp' }
     ],
     B04: [
-      { cap: '浅草夜灯五重塔', url: '../assets/tokyo_art.jpg' },
-      { cap: '春樱暮色窗景', url: '../assets/tokyo_v2_chroma_sakura.jpg' },
-      { cap: '目黑川夜樱巷', url: '../assets/tokyo_chroma_sakura.jpg' }
+      { cap: '浅草夜灯五重塔', url: '../assets/tokyo_art.webp' },
+      { cap: '春樱暮色窗景', url: '../assets/tokyo_v2_chroma_sakura.webp' },
+      { cap: '目黑川夜樱巷', url: '../assets/tokyo_chroma_sakura.webp' }
     ],
-    B05: [{ cap: '港岛雨夜叮叮电车与维港暮色', url: '../assets/B05_hongkong.jpg' }],
-    B06: [{ cap: '金碧云海迎客古松', url: '../assets/B06_huangshan.jpg' }],
+    B05: [{ cap: '港岛雨夜叮叮电车与维港暮色', url: '../assets/B05_hongkong.webp' }],
+    B06: [{ cap: '金碧云海迎客古松', url: '../assets/B06_huangshan.webp' }],
     V01: [
-      { cap: '大漠断崖石窟', url: '../assets/dunhuang_art.jpg' },
-      { cap: '盛唐岩彩月牙泉', url: '../assets/dunhuang_v2_bright.jpg' }
+      { cap: '大漠断崖石窟', url: '../assets/dunhuang_art.webp' },
+      { cap: '盛唐岩彩月牙泉', url: '../assets/dunhuang_v2_bright.webp' }
     ],
-    V04: [{ cap: '日光布宫金顶与羊湖绿松石', url: '../assets/V04_lhasa.jpg' }],
-    V06: [{ cap: '多尼船与珊瑚礁玻璃海', url: '../assets/V06_maldives.jpg' }],
-    G01: [{ cap: '黑沙滩与冰河湖', url: '../assets/iceland_art.jpg' }],
-    G02: [{ cap: '红色冰川列车与马特洪峰', url: '../assets/G02_switzerland.jpg' }],
-    G05: [{ cap: '特卡波鲁冰花与牧羊人教堂', url: '../assets/G05_nz_south.jpg' }],
-    G09: [{ cap: '塞纳左岸晨光与铁塔露台', url: '../assets/G09_paris.jpg' }],
-    G16: [{ cap: '爱琴海蓝顶悬崖与三角梅', url: '../assets/G16_santorini.jpg' }]
+    V04: [{ cap: '日光布宫金顶与羊湖绿松石', url: '../assets/V04_lhasa.webp' }],
+    V06: [{ cap: '多尼船与珊瑚礁玻璃海', url: '../assets/V06_maldives.webp' }],
+    G01: [{ cap: '黑沙滩与冰河湖', url: '../assets/iceland_art.webp' }],
+    G02: [{ cap: '红色冰川列车与马特洪峰', url: '../assets/G02_switzerland.webp' }],
+    G05: [{ cap: '特卡波鲁冰花与牧羊人教堂', url: '../assets/G05_nz_south.webp' }],
+    G09: [{ cap: '塞纳左岸晨光与铁塔露台', url: '../assets/G09_paris.webp' }],
+    G16: [{ cap: '爱琴海蓝顶悬崖与三角梅', url: '../assets/G16_santorini.webp' }]
   };
   if (custom[card.id]) return custom[card.id];
   // 其余 246 城使用风格一致的氛围实景卡片预览（后续接实拍图库即自动替换）

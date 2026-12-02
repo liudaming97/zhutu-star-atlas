@@ -414,7 +414,7 @@ const ExpeditionMap = (() => {
       const col = AtlasEngine.getCol(m.card.id);
       const photos = getLitPhotos(col);
       const hasUserPhoto = photos.length > 0;
-      const thumbUrl = hasUserPhoto ? photos[0].src : (typeof getCardArtUrl === 'function' ? getCardArtUrl(m.card, col?.equippedChromaId) : null);
+      const thumbUrl = hasUserPhoto ? photos[0].src : (typeof getThumbArtUrl === 'function' ? getThumbArtUrl(m.card, col?.equippedChromaId) : (typeof getCardArtUrl === 'function' ? getCardArtUrl(m.card, col?.equippedChromaId) : null));
       const imgObj = getCachedImg(thumbUrl);
 
       const bounce = Math.abs(Math.sin(t * 0.0028 + idx * 1.3)) * 9;
@@ -643,7 +643,7 @@ const ExpeditionMap = (() => {
 
     // 断网/离线兜底：自动绘制内置手绘羊皮古海图，绝不白屏
     if (offlineFallback) {
-      const bgImg = getCachedImg('../assets/world_map_parchment.jpg');
+      const bgImg = getCachedImg('../assets/world_map_parchment.webp');
       if (bgImg) {
         const sc = Math.max(w / bgImg.naturalWidth, h / bgImg.naturalHeight);
         const dw = bgImg.naturalWidth * sc, dh = bgImg.naturalHeight * sc;

@@ -1,11 +1,13 @@
 /* 《铸途星图》PWA 离线缓存 Service Worker（App Shell 网络优先降级 + 卡面图片按需缓存） */
-const SHELL_CACHE = 'zhutu-shell-v6-1';
-const ASSET_CACHE = 'zhutu-assets-v6-1';
+const SHELL_CACHE = 'zhutu-shell-v6-2';
+const ASSET_CACHE = 'zhutu-assets-v6-2';
 
 const CORE_SHELL = [
   './',
   './index.html',
   './manifest.webmanifest',
+  './vendor/leaflet.min.css',
+  './vendor/leaflet.min.js',
   './app.css',
   './ui-art.css',
   './workspace.css',
@@ -17,6 +19,7 @@ const CORE_SHELL = [
   './engine.js',
   './itinerary.js',
   './modals.js',
+  './ai-planner.js',
   './workspace.js',
   './profile-modals.js',
   './custom-footprint.js',
@@ -58,8 +61,8 @@ self.addEventListener('fetch', event => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
 
-  // 在线地理编码、实时气象接口与第三方地图瓦片直接走网络（断网由前端本地兜底）
-  if (url.hostname.includes('nominatim.openstreetmap.org') || url.hostname.includes('open-meteo.com')) return;
+  // API 接口、在线地理编码、实时气象接口直接走网络（不走缓存）
+  if (url.pathname.startsWith('/api/') || url.hostname.includes('nominatim.openstreetmap.org') || url.hostname.includes('open-meteo.com')) return;
 
   // 卡面原画、静态图片与 ArcGIS 地形瓦片：Cache-First 按需缓存，二次打开地图与图鉴秒开
   const isMapTile = url.hostname.includes('arcgisonline.com') && url.pathname.includes('/tile/');

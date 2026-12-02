@@ -1,0 +1,407 @@
+/* 《铸途星图》AI 每日候选行程策展工坊（Cloudflare Pages Function + Gemini Flash + 本地 JSON 兜底） */
+const AIPlanner = (() => {
+  const KEY_STORE = 'zhutu_user_gemini_key_v1';
+  const PREF_CHIPS = ['地道美食探店', '绝美出片机位', '小众避人流', '慢节奏咖啡散步', '博物馆与在地文化', '夜景与微醺'];
+
+  function escHtml(s) {
+    return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function addDaysISO(isoStr, delta) {
+    const d = new Date(isoStr + 'T00:00:00');
+    d.setDate(d.getDate() + delta);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  function fmtDayHead(startDate, dayIdx) {
+    if (!startDate) return `Day ${dayIdx + 1}`;
+    const dt = new Date(addDaysISO(startDate, dayIdx) + 'T00:00:00');
+    const wds = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+    return `Day ${dayIdx + 1} · ${dt.getMonth() + 1}月${dt.getDate()}日 ${wds[dt.getDay()]}`;
+  }
+
+  function getSavedKey() {
+    try { return localStorage.getItem(KEY_STORE) || ''; } catch (_) { return ''; }
+  }
+  function saveUserKey(k) {
+    try { if (k) localStorage.setItem(KEY_STORE, k); else localStorage.removeItem(KEY_STORE); } catch (_) {}
+  }
+
+  function buildPayload(card, ws, weather, userNote) {
+    const pf = AtlasEngine.getProfileStats().profile;
+    const pace = pf.planStyle || 'P';
+    return {
+      destination: card.title,
+      subtitle: card.subtitle || '',
+      startDate: ws.startDate || '',
+      days: ws.days || card.minDays || 3,
+      pace,
+      companions: `${(ws.companions && ws.companions.mode) || '双人'} ${(ws.companions && ws.companions.count) || 2}人`,
+      transport: (ws.bookings && ws.bookings.transport) || '',
+      hotel: (ws.bookings && ws.bookings.hotel) || '',
+      weatherDays: weather && Array.isArray(weather.days) ? weather.days : [],
+      weatherSummary: (weather && weather.badge) || card.bestSeason || '',
+      userNote: userNote || ''
+    };
+  }
+
+  function buildCopyablePrompt(payload) {
+    const wx = payload.weatherDays.length
+      ? payload.weatherDays.map(d => `Day${d.day}(${d.date}):${d.text} ${d.tMin}~${d.tMax}°C`).join('；')
+      : payload.weatherSummary;
+    return `请为我规划【${payload.destination}】${payload.days}天行程（${payload.startDate}出发，${payload.companions}，${payload.pace === 'J' ? 'J人精密节奏' : 'P人松弛锚点'}）。已订交通：${payload.transport || '上海常规往返'}；住宿：${payload.hotel || '核心便利区'}；天气：${wx}；偏好：${payload.userNote || '经典与小众兼顾'}。请严格只返回如下 JSON：{"summary":"整体策略","days":[{"day":1,"theme":"主题","items":[{"time":"09:30","title":"景点/餐厅","area":"片区与耗时","why":"推荐理由","rainAlt":"雨天室内备选"}]}]}`;
+  }
+
+  async function requestAIPlan(payload, userKey) {
+    // 1. 优先请求同源 Cloudflare Pages Function (/api/ai-plan)
+    try {
+      const resp = await fetch('/api/ai-plan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(userKey ? { ...payload, apiKey: userKey } : payload)
+      });
+      const ct = resp.headers.get('content-type') || '';
+      if (ct.includes('application/json')) {
+        const data = await resp.json();
+        if (resp.ok && data.ok && data.plan) return { ok: true, model: data.model || 'gemini-flash', plan: data.plan };
+        if (data.code === 'NO_API_KEY' && !userKey) return { ok: false, needKey: true, msg: data.msg };
+        return { ok: false, msg: data.msg || `服务返回异常 (${resp.status})` };
+      }
+    } catch (_) {
+      // 本地纯静态预览无 /api/ai-plan 时，若用户填了本地 Key 则直连 Gemini REST API
+    }
+    if (!userKey) {
+      return { ok: false, needKey: true, msg: '当前为本地静态预览或尚未在 Cloudflare Pages 配置 GEMINI_API_KEY，可在下方填入个人 Gemini Key 直连，或使用「复制提示词 / 粘贴 JSON」。' };
+    }
+    const models = ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-2.5-flash'];
+    let lastErr = '';
+    for (const model of models) {
+      try {
+        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': userKey },
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts: [{ text: buildCopyablePrompt(payload) }] }],
+            generationConfig: { responseMimeType: 'application/json', temperature: 0.72 }
+          })
+        });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) { lastErr = j?.error?.message || `HTTP ${r.status}`; continue; }
+        const txt = j?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';
+        const cleaned = txt.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '');
+        const plan = JSON.parse(cleaned.slice(cleaned.indexOf('{'), cleaned.lastIndexOf('}') + 1));
+        if (plan && Array.isArray(plan.days)) return { ok: true, model, plan };
+      } catch (e) { lastErr = e.message; }
+    }
+    return { ok: false, msg: `直连 Gemini 失败：${lastErr}` };
+  }
+
+  function applyPlanToWorkspace(ws, planState) {
+    const daysData = (planState.days || []).slice().sort((a, b) => a.day - b.day);
+    const newDayItems = [];
+    const newJSchedule = [];
+
+    for (let d = 1; d <= ws.days; d++) {
+      const found = daysData.find(x => Number(x.day) === d);
+      const picked = found ? (found.items || []).filter(it => it._picked !== false) : [];
+      if (picked.length) {
+        newDayItems.push({
+          day: d,
+          anchors: picked.map(it => {
+            const label = it._useRain && it.rainAlt ? it.rainAlt : it.title;
+            return `${it.time ? `${it.time} ` : ''}${label}`;
+          })
+        });
+        picked.forEach((it, idx) => {
+          const label = it._useRain && it.rainAlt ? it.rainAlt : it.title;
+          newJSchedule.push({
+            id: `ai_${d}_${idx}_${Date.now().toString(36)}`,
+            day: d,
+            time: /^\d{2}:\d{2}$/.test(it.time || '') ? it.time : (['09:30', '13:30', '17:30', '20:00'][idx] || '10:00'),
+            title: label,
+            note: [it.area, it.why].filter(Boolean).join(' · ')
+          });
+        });
+      } else {
+        const oldDay = (ws.dayItems || []).find(x => x.day === d);
+        newDayItems.push(oldDay ? { day: d, anchors: [...oldDay.anchors] } : { day: d, anchors: ['自由漫步探索'] });
+      }
+    }
+    ws.dayItems = newDayItems;
+    ws.jSchedule = newJSchedule;
+    ws.aiSummary = planState.summary || '';
+  }
+
+  function openModal({ card, ws, weather = null, onApply = null }) {
+    const old = document.getElementById('ai-planner-overlay');
+    if (old) old.remove();
+
+    let userNote = '';
+    let userKey = getSavedKey();
+    let showKeyBox = false;
+    let showPasteBox = false;
+    let loading = false;
+    let errMsg = '';
+    let serverReady = null; // null | true | false
+    let serverModel = 'gemini-3.8-flash';
+    let planState = null; // { model, summary, days: [{ day, theme, items: [{..., _picked, _useRain}] }] }
+
+    const ov = document.createElement('div');
+    ov.id = 'ai-planner-overlay';
+    ov.className = 'planner-overlay';
+    ov.style.zIndex = '355';
+    document.body.appendChild(ov);
+
+    // 静默探测同源 Cloudflare Pages Function 是否已配置 GEMINI_API_KEY
+    fetch('/api/ai-plan').then(r => r.ok ? r.json() : null).then(d => {
+      if (d && d.ok) {
+        serverReady = !!d.configured;
+        if (d.model) serverModel = d.model;
+        if (!serverReady && !userKey) showKeyBox = true;
+      } else {
+        serverReady = false;
+        if (!userKey) showKeyBox = true;
+      }
+      if (document.body.contains(ov) && !loading) render();
+    }).catch(() => {
+      serverReady = false;
+      if (!userKey) showKeyBox = true;
+      if (document.body.contains(ov) && !loading) render();
+    });
+
+    function normalizePlan(rawPlan, modelName) {
+      return {
+        model: modelName || serverModel,
+        summary: rawPlan.summary || '',
+        days: (rawPlan.days || []).map((d, idx) => ({
+          day: Number(d.day) || (idx + 1),
+          theme: d.theme || '',
+          items: (d.items || []).map(it => ({
+            time: it.time || '',
+            title: it.title || '精选点位',
+            area: it.area || '',
+            why: it.why || '',
+            rainAlt: it.rainAlt || '',
+            _picked: true,
+            _useRain: false
+          }))
+        }))
+      };
+    }
+
+    async function runGenerate() {
+      loading = true; errMsg = '';
+      render();
+      const payload = buildPayload(card, ws, weather, userNote);
+      const res = await requestAIPlan(payload, userKey.trim());
+      loading = false;
+      if (!res.ok) {
+        errMsg = res.msg || '生成失败，请稍后重试';
+        if (res.needKey) showKeyBox = true;
+      } else {
+        planState = normalizePlan(res.plan, res.model);
+      }
+      render();
+    }
+
+    function render() {
+      const payload = buildPayload(card, ws, weather, userNote);
+      const pickedTotal = planState
+        ? planState.days.reduce((sum, d) => sum + d.items.filter(it => it._picked).length, 0) : 0;
+
+      const statusBadge = serverReady === true
+        ? `<span class="ai-status-pill is-ok">✦ 云端 ${escHtml(serverModel)} 已就绪</span>`
+        : (userKey
+          ? `<span class="ai-status-pill is-ok">✦ 已配置本机 Gemini Key</span>`
+          : `<span class="ai-status-pill is-warn">⚙ 待配置 GEMINI_API_KEY（可点此展开）</span>`);
+
+      ov.innerHTML = `
+        <div class="planner-modal pl-clean-modal ai-plan-modal" style="max-width:780px">
+          <div class="pl-head">
+            <div>
+              <h2 class="serif">✦ AI 每日行程策展 · ${escHtml(card.title)}</h2>
+              <p>已自动结合你的日期、机酒、同行与天气预报生成顺路候选，像挑卡一样勾选微调</p>
+            </div>
+            <button type="button" class="pl-close" id="ai-x">×</button>
+          </div>
+
+          <div class="ai-ctx-strip">
+            <span>📅 ${escHtml(payload.startDate)} · ${payload.days}天</span>
+            <span>👥 ${escHtml(payload.companions)} · ${payload.pace === 'J' ? 'J人精密' : 'P人松弛'}</span>
+            ${payload.transport ? `<span>✈ ${escHtml(payload.transport.slice(0, 22))}</span>` : ''}
+            ${payload.hotel ? `<span>🏨 ${escHtml(payload.hotel.slice(0, 18))}</span>` : ''}
+            <button type="button" class="ai-status-btn" id="ai-toggle-key">${statusBadge}</button>
+          </div>
+
+          ${showKeyBox ? `
+            <div class="ai-key-box">
+              <div style="font-size:12px;color:#d8ccb4;line-height:1.5;margin-bottom:8px">
+                <strong>如何免配置开箱即用：</strong>在 Cloudflare Pages 控制台 → <code>Settings → Variables and Secrets</code> 新增变量 <code>GEMINI_API_KEY</code> 后重新部署即可。<br/>
+                或者在此临时填写个人 Gemini Key（仅保存在当前浏览器本地）：
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <input type="password" id="ai-key-inp" class="arc-input" style="flex:1;min-width:200px" value="${escHtml(userKey)}" placeholder="AIzaSy..."/>
+                <button type="button" class="mini-btn on" id="ai-key-save">保存本机 Key</button>
+                <button type="button" class="mini-btn" id="ai-toggle-paste">${showPasteBox ? '收起手动导入' : '📋 复制提示词 / 粘贴JSON'}</button>
+              </div>
+            </div>` : ''}
+
+          ${showPasteBox ? `
+            <div class="ai-key-box">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+                <span style="font-size:12px;color:#ffe49c">手动导入兜底：复制提示词发给任意 AI，再把返回的 JSON 粘贴到下方</span>
+                <button type="button" class="mini-btn on" id="ai-copy-prompt">复制结构化提示词</button>
+              </div>
+              <textarea id="ai-json-paste" rows="3" class="arc-input" placeholder='{"summary":"...","days":[...]}'></textarea>
+              <div style="margin-top:6px;text-align:right">
+                <button type="button" class="mini-btn on" id="ai-import-json">解析并载入候选卡</button>
+              </div>
+            </div>` : ''}
+
+          <div class="ai-pref-box">
+            <div class="ai-chip-row">
+              ${PREF_CHIPS.map(ch => `<button type="button" class="mini-btn ${userNote.includes(ch) ? 'on' : ''}" data-ai-chip="${ch}">＋ ${ch}</button>`).join('')}
+            </div>
+            <div style="display:flex;gap:8px;margin-top:8px">
+              <input type="text" id="ai-note-inp" class="arc-input" style="flex:1" value="${escHtml(userNote)}" placeholder="补充特别要求（如：不想早起 / 想去一家米其林拉面 / 带长辈少爬坡）..."/>
+              <button type="button" class="craft-btn craft-gold" id="ai-run-btn" style="padding:9px 18px;min-height:42px;font-size:14px;white-space:nowrap" ${loading ? 'disabled' : ''}>
+                ${loading ? '✦ 推演动线中...' : (planState ? '↻ 重新推演' : '✦ AI 生成候选方案')}
+              </button>
+            </div>
+          </div>
+
+          ${errMsg ? `<div class="ai-err-box">⚠ ${escHtml(errMsg)}</div>` : ''}
+
+          ${loading ? `
+            <div class="ai-loading-box">
+              <div class="ai-spinner"></div>
+              <p class="serif">正在结合日期、酒店动线与天气预报推演 ${payload.days} 天候选行程...</p>
+            </div>` : ''}
+
+          ${planState && !loading ? `
+            <div class="ai-result-wrap">
+              <div class="ai-summary-bar">
+                <strong class="serif">✦ 策展总策略（${escHtml(planState.model)}）</strong>
+                <p>${escHtml(planState.summary)}</p>
+              </div>
+              <div class="ai-days-list">
+                ${planState.days.map((d, di) => `
+                  <div class="ai-day-group">
+                    <div class="ai-day-hd">
+                      <strong>${fmtDayHead(ws.startDate, di)}</strong>
+                      <span>${escHtml(d.theme)}</span>
+                    </div>
+                    <div class="ai-cand-grid">
+                      ${d.items.map((it, ii) => `
+                        <div class="ai-cand-card ${it._picked ? 'is-picked' : ''}" data-ai-toggle="${di}:${ii}">
+                          <div class="ai-cand-top">
+                            <span class="ai-cand-time">${escHtml(it.time || '建议时段')}</span>
+                            <span class="ai-cand-chk">${it._picked ? '✓ 已选入' : '＋ 点击选入'}</span>
+                          </div>
+                          <div class="ai-cand-title">${escHtml(it._useRain && it.rainAlt ? it.rainAlt : it.title)}</div>
+                          ${it.area ? `<div class="ai-cand-area">📍 ${escHtml(it.area)}</div>` : ''}
+                          ${it.why ? `<div class="ai-cand-why">${escHtml(it.why)}</div>` : ''}
+                          ${it.rainAlt ? `
+                            <button type="button" class="ai-rain-btn ${it._useRain ? 'on' : ''}" data-ai-rain="${di}:${ii}">
+                              ${it._useRain ? '☂ 已切雨天室内备选（点此切回）' : `☂ 雨天备选：${escHtml(it.rainAlt.slice(0, 18))}`}
+                            </button>` : ''}
+                        </div>`).join('')}
+                    </div>
+                  </div>`).join('')}
+              </div>
+            </div>` : ''}
+
+          <div class="modal-footer-bar">
+            <button type="button" class="craft-btn back-btn" id="ai-close">← 返回工作台</button>
+            ${planState && !loading ? `
+              <button type="button" class="craft-btn craft-gold" id="ai-apply-btn" style="padding:10px 22px;min-height:44px;font-size:15px">
+                ✦ 采纳已选 ${pickedTotal} 项写入每日行程
+              </button>` : ''}
+          </div>
+        </div>`;
+
+      const close = () => ov.remove();
+      ov._onEscClose = close;
+      ov.onclick = e => { if (e.target === ov) close(); };
+      ov.querySelector('#ai-x').onclick = close;
+      ov.querySelector('#ai-close').onclick = close;
+      ov.querySelector('#ai-toggle-key').onclick = () => { showKeyBox = !showKeyBox; render(); };
+
+      const keySave = ov.querySelector('#ai-key-save');
+      if (keySave) keySave.onclick = () => {
+        userKey = (ov.querySelector('#ai-key-inp').value || '').trim();
+        saveUserKey(userKey);
+        showToast(userKey ? '已保存个人 Gemini API Key（仅存本机）' : '已清除本机 Key');
+        showKeyBox = false;
+        render();
+      };
+      const tpBtn = ov.querySelector('#ai-toggle-paste');
+      if (tpBtn) tpBtn.onclick = () => { showPasteBox = !showPasteBox; render(); };
+      const cpBtn = ov.querySelector('#ai-copy-prompt');
+      if (cpBtn) cpBtn.onclick = () => {
+        const pr = buildCopyablePrompt(buildPayload(card, ws, weather, userNote));
+        if (navigator.clipboard) navigator.clipboard.writeText(pr).then(() => showToast('已复制结构化提示词，发给任意 AI 后把 JSON 粘贴回来'));
+      };
+      const impBtn = ov.querySelector('#ai-import-json');
+      if (impBtn) impBtn.onclick = () => {
+        try {
+          const raw = ov.querySelector('#ai-json-paste').value.trim();
+          const cleaned = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '');
+          const parsed = JSON.parse(cleaned.slice(cleaned.indexOf('{'), cleaned.lastIndexOf('}') + 1));
+          if (!parsed || !Array.isArray(parsed.days)) throw new Error('缺少 days 字段');
+          planState = normalizePlan(parsed, '手动导入 JSON');
+          errMsg = ''; showPasteBox = false;
+          render();
+        } catch (e) {
+          errMsg = `JSON 解析失败：${e.message}`;
+          render();
+        }
+      };
+
+      const noteInp = ov.querySelector('#ai-note-inp');
+      if (noteInp) noteInp.oninput = () => { userNote = noteInp.value; };
+      ov.querySelectorAll('[data-ai-chip]').forEach(btn => {
+        btn.onclick = () => {
+          const ch = btn.dataset.aiChip;
+          if (userNote.includes(ch)) userNote = userNote.replace(ch, '').replace(/[、，\s]{2,}/g, '、').replace(/^[、，\s]+|[、，\s]+$/g, '');
+          else userNote = userNote ? `${userNote}、${ch}` : ch;
+          render();
+        };
+      });
+
+      const runBtn = ov.querySelector('#ai-run-btn');
+      if (runBtn) runBtn.onclick = runGenerate;
+
+      ov.querySelectorAll('[data-ai-rain]').forEach(btn => {
+        btn.onclick = e => {
+          e.stopPropagation();
+          const [di, ii] = btn.dataset.aiRain.split(':').map(Number);
+          const it = planState.days[di].items[ii];
+          it._useRain = !it._useRain;
+          it._picked = true;
+          render();
+        };
+      });
+      ov.querySelectorAll('[data-ai-toggle]').forEach(el => {
+        el.onclick = () => {
+          const [di, ii] = el.dataset.aiToggle.split(':').map(Number);
+          planState.days[di].items[ii]._picked = !planState.days[di].items[ii]._picked;
+          render();
+        };
+      });
+
+      const applyBtn = ov.querySelector('#ai-apply-btn');
+      if (applyBtn) applyBtn.onclick = () => {
+        if (pickedTotal === 0) return showToast('请至少选入 1 项行程');
+        applyPlanToWorkspace(ws, planState);
+        close();
+        if (typeof showToast === 'function') showToast(`已写入 ${pickedTotal} 项每日行程（P人锚点与J人时刻表同步更新）`);
+        if (onApply) onApply();
+      };
+    }
+
+    render();
+  }
+
+  return { openModal };
+})();

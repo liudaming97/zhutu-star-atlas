@@ -78,8 +78,8 @@ const PosterStudio = (() => {
 
     const [artImg, frmImg, crnImg, ...phImgs] = await Promise.all([
       loadImg(getCardArtUrl(card, chromaId)),
-      loadImg(`../assets/craft_frame_${card.tier}.png`),
-      card.stars === 5 ? loadImg(`../assets/craft_crown_${card.tier}.png`) : Promise.resolve(null),
+      loadImg(`../assets/craft_frame_${card.tier}.webp`),
+      card.stars === 5 ? loadImg(`../assets/craft_crown_${card.tier}.webp`) : Promise.resolve(null),
       ...userPhotos.map(loadImg)
     ]);
 

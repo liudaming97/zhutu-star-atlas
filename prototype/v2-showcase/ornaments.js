@@ -8,7 +8,7 @@ function renderStarCrownSVG(cardId, tier) {
   const t = normalizeCraftTier(tier);
   return `
   <div class="star-crown-wrap crown-${t}" aria-label="5星神性典藏星冠">
-    <img class="craft-crown-img" src="../assets/craft_crown_${t}.png" alt="" draggable="false" />
+    <img class="craft-crown-img" src="../assets/craft_crown_${t}.webp" alt="" draggable="false" />
   </div>`;
 }
 
@@ -22,15 +22,15 @@ function renderGalleryFrameOrnament(tier, stars, isLit) {
   const t = normalizeCraftTier(tier);
   const crown = stars >= 5
     ? `<div class="gal-mini-crown crown-${t}">
-         <img src="../assets/craft_crown_${t}.png" alt="" draggable="false" />
+         <img src="../assets/craft_crown_${t}.webp" alt="" draggable="false" />
        </div>` : '';
   return `
     ${crown}
-    <img class="gal-craft-frame frame-${t} ${isLit ? 'is-lit' : ''}" src="../assets/craft_frame_${t}.png" alt="" aria-hidden="true" draggable="false" />`;
+    <img class="gal-craft-frame frame-${t} ${isLit ? 'is-lit' : ''}" src="../assets/craft_frame_${t}.webp" alt="" aria-hidden="true" draggable="false" />`;
 }
 
 /* 舞台 3D 卡片四阶实体透明边框（石 / 仙青铜 / 星辉秘银 / 法师圣金） */
 function renderBezelEngravingSVG(cardId, tier, stars) {
   const t = normalizeCraftTier(tier);
-  return `<img class="craft-frame-overlay frame-${t} ${stars >= 5 ? 'is-5' : ''}" src="../assets/craft_frame_${t}.png" alt="" aria-hidden="true" draggable="false" />`;
+  return `<img class="craft-frame-overlay frame-${t} ${stars >= 5 ? 'is-5' : ''}" src="../assets/craft_frame_${t}.webp" alt="" aria-hidden="true" draggable="false" />`;
 }

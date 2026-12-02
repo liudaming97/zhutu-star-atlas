@@ -98,3 +98,11 @@ function getCardArtUrl(card, chromaId = null) {
   artCache[key] = uri;
   return uri;
 }
+
+/* 340px 轻量 WebP 缩略图路径（用于精览小图、主题展柜缩略图与地图足迹气泡，体积仅为原图 ~15%） */
+function getThumbArtUrl(card, chromaId = null) {
+  const full = getCardArtUrl(card, chromaId);
+  if (!full || full.startsWith('data:') || !/assets\/[^/]+\.webp$/i.test(full)) return full;
+  if (/assets\/(craft_|world_map_|ui_)/i.test(full)) return full;
+  return full.replace(/assets\/([^/]+\.webp)$/i, 'assets/thumbs/$1');
+}

@@ -426,8 +426,8 @@ const CastWorkspace = (() => {
     const artUrl = getCardArtUrl(card, null);
     const [artImg, frmImg, crnImg] = await Promise.all([
       loadImgSafe(artUrl),
-      loadImgSafe(`../assets/craft_frame_${card.tier}.png`),
-      card.stars === 5 ? loadImgSafe(`../assets/craft_crown_${card.tier}.png`) : Promise.resolve(null)
+      loadImgSafe(`../assets/craft_frame_${card.tier}.webp`),
+      card.stars === 5 ? loadImgSafe(`../assets/craft_crown_${card.tier}.webp`) : Promise.resolve(null)
     ]);
     ctx.save();
     ctx.shadowColor = 'rgba(0,0,0,0.75)'; ctx.shadowBlur = 34; ctx.shadowOffsetY = 18;
@@ -841,8 +841,10 @@ const CastWorkspace = (() => {
             <span class="ws-trip-anchor-chip">📅 ${formatCNDateWithWeekday(ws.startDate)} – ${formatCNDateWithWeekday(endDateISO)} · ${ws.days}天${Math.max(1, ws.days - 1)}晚</span>
             <span class="ws-trip-anchor-chip">✈ ${inferOriginRoute(card, ws)}</span>
             ${ws.bookings && ws.bookings.hotel ? `<span class="ws-trip-anchor-chip is-hotel">🏨 ${ws.bookings.hotel}</span>` : ''}
-          </div>`;
+          </div>
+          ${ws.aiSummary ? `<div style="font-size:12.5px;color:#9cf5df;margin:-4px 0 10px;padding:7px 11px;border-radius:9px;background:rgba(126,242,214,0.08);border:1px solid rgba(126,242,214,0.25)">✦ AI 行程总策略：${ws.aiSummary}</div>` : ''}`;
         const modeSwitchHtml = `
+          <button type="button" class="seg-pill on" id="ws-ai-plan-btn" title="结合日期、机酒与天气用 Gemini Flash 推演每日候选行程">✦ AI 推荐每日行程</button>
           <div class="ws-mode-switch" role="group" aria-label="行程模式切换">
             <button type="button" class="${!isJMode ? 'on' : ''}" data-set-pstyle="P">✦ P人 · 随性锚点</button>
             <button type="button" class="${isJMode ? 'on' : ''}" data-set-pstyle="J">◈ J人 · 精密时刻表与账单</button>
@@ -1109,7 +1111,13 @@ const CastWorkspace = (() => {
       const budIn = ov.querySelector('#ws-budget');
       if (budIn) budIn.onchange = () => { ws.companions.budgetPerPerson = Math.max(100, Number(budIn.value) || card.budgetCNY); persist(); render(); };
 
-      // Tab 3 bindings (P人轻锚点 + J人精密时刻表与逐笔账单)
+      // Tab 3 bindings (P人轻锚点 + J人精密时刻表与逐笔账单 + AI每日候选策展)
+      const aiPlanBtn = ov.querySelector('#ws-ai-plan-btn');
+      if (aiPlanBtn) aiPlanBtn.onclick = () => {
+        if (typeof AIPlanner !== 'undefined') {
+          AIPlanner.openModal({ card, ws, weather: wxCached, onApply: () => { persist(); render(); } });
+        }
+      };
       ov.querySelectorAll('[data-set-pstyle]').forEach(btn => {
         btn.onclick = () => {
           const ps = btn.dataset.setPstyle;

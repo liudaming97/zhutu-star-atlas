@@ -51,7 +51,7 @@ function openBinderHallModal(initialTab = 'binders') {
                        </div>
                      </div>
                      <div class="bd-thumbs">
-                       ${thumbs.map(c => `<div class="bd-thumb"><img src="${getCardArtUrl(c, s.collection[c.id]?.equippedChromaId)}" alt="${c.title}"/><span>${c.title}</span></div>`).join('')}
+                       ${thumbs.map(c => `<div class="bd-thumb"><img src="${getThumbArtUrl(c, s.collection[c.id]?.equippedChromaId)}" alt="${c.title}" loading="lazy"/><span>${c.title}</span></div>`).join('')}
                      </div>
                    </div>`;
                }).join('')}
@@ -73,7 +73,7 @@ function openBinderHallModal(initialTab = 'binders') {
           : `<div class="bd-pick-grid">
                ${litCards.map(c => `
                  <button type="button" class="bd-pick-card ${sel.has(c.id) ? 'on' : ''}" data-bd-pick="${c.id}">
-                   <img src="${getCardArtUrl(c, s.collection[c.id]?.equippedChromaId)}" alt="${c.title}"/>
+                   <img src="${getThumbArtUrl(c, s.collection[c.id]?.equippedChromaId)}" alt="${c.title}" loading="lazy"/>
                    <span>${sel.has(c.id) ? '✦ ' : ''}${c.title}</span>
                  </button>`).join('')}
              </div>`}
