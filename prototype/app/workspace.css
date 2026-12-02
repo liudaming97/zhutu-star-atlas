@@ -307,3 +307,21 @@
   box-shadow: 0 0 18px rgba(126, 242, 214, 0.30);
 }
 .vault-forge-bar.is-ready { border-color: rgba(126, 242, 214, 0.65); }
+
+/* Open-Meteo 逐日天气预报条 & 每日路线行内天气微标 */
+.ws-wx-strip {
+  display: flex; gap: 9px; overflow-x: auto; padding-bottom: 4px;
+  scrollbar-width: thin; scrollbar-color: rgba(242, 212, 138, 0.35) transparent;
+}
+.ws-wx-day {
+  flex: 0 0 auto; min-width: 102px; padding: 10px 10px 9px; border-radius: 11px; text-align: center;
+  background: rgba(255, 248, 226, 0.045); border: 1px solid rgba(168, 218, 255, 0.24);
+}
+.ws-wx-dt { font-size: 11px; color: #bfb4a0; letter-spacing: 0.04em; }
+.ws-wx-ico { font-size: 24px; line-height: 1.25; margin: 3px 0; }
+.ws-wx-temp { font-size: 13.5px; font-weight: 700; color: #fff5d8; font-variant-numeric: tabular-nums; }
+.ws-wx-desc { font-size: 11px; color: #9ae8ff; margin-top: 2px; white-space: nowrap; }
+.ws-day-wx-pill:not(:empty) {
+  font-size: 11.5px; padding: 2px 9px; border-radius: 999px;
+  background: rgba(132, 214, 255, 0.14); border: 1px solid rgba(132, 214, 255, 0.34); color: #d8f2ff;
+}

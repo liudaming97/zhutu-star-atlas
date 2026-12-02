@@ -1,6 +1,6 @@
 /* 《铸途星图》PWA 离线缓存 Service Worker（App Shell 网络优先降级 + 卡面图片按需缓存） */
-const SHELL_CACHE = 'zhutu-shell-v5-1';
-const ASSET_CACHE = 'zhutu-assets-v5-1';
+const SHELL_CACHE = 'zhutu-shell-v5-2';
+const ASSET_CACHE = 'zhutu-assets-v5-2';
 
 const CORE_SHELL = [
   './',
@@ -56,8 +56,8 @@ self.addEventListener('fetch', event => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
 
-  // 在线地理编码与第三方地图瓦片直接走网络（断网由前端羊皮地图兜底）
-  if (url.hostname.includes('nominatim.openstreetmap.org')) return;
+  // 在线地理编码、实时气象接口与第三方地图瓦片直接走网络（断网由前端本地兜底）
+  if (url.hostname.includes('nominatim.openstreetmap.org') || url.hostname.includes('open-meteo.com')) return;
 
   // 卡面原画与静态图片：Cache-First 按需缓存，极大节省手机流量并秒开图鉴
   if (req.destination === 'image' || /\.(jpg|jpeg|png|webp|woff2?)$/i.test(url.pathname)) {

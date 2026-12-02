@@ -13,6 +13,113 @@ const CastWorkspace = (() => {
     return `${Number(m)}/${Number(d)}`;
   }
 
+  /* 0. Open-Meteo 免密钥实时逐日天气预报 + 远期去年同期气象实测（按目的地经纬度与行程日期精准查询） */
+  const weatherCache = new Map();
+  function decodeWMO(code) {
+    const c = Number(code);
+    if (c === 0) return { ico: '☀️', text: '晴朗', wet: false };
+    if (c <= 2) return { ico: '🌤', text: '晴间多云', wet: false };
+    if (c === 3) return { ico: '☁️', text: '阴天', wet: false };
+    if (c === 45 || c === 48) return { ico: '🌫', text: '薄雾', wet: false };
+    if (c >= 51 && c <= 57) return { ico: '🌦', text: '细雨', wet: true };
+    if (c >= 61 && c <= 67) return { ico: '🌧', text: '降雨', wet: true };
+    if (c >= 71 && c <= 77) return { ico: '❄️', text: '降雪', wet: true };
+    if (c >= 80 && c <= 82) return { ico: '🌦', text: '阵雨', wet: true };
+    if (c >= 85 && c <= 86) return { ico: '🌨', text: '阵雪', wet: true };
+    if (c >= 95) return { ico: '⛈', text: '雷雨', wet: true };
+    return { ico: '⛅', text: '多云', wet: false };
+  }
+
+  function shiftYearISO(isoStr, dy) {
+    const [y, m, d] = isoStr.split('-').map(Number);
+    const ny = y + dy;
+    const nd = (m === 2 && d === 29 && ny % 4 !== 0) ? 28 : d;
+    return `${ny}-${String(m).padStart(2, '0')}-${String(nd).padStart(2, '0')}`;
+  }
+
+  function buildLiveGearTip(daysList) {
+    if (!daysList || !daysList.length) return '';
+    const minT = Math.min(...daysList.map(x => x.tMin));
+    const maxT = Math.max(...daysList.map(x => x.tMax));
+    const hasWet = daysList.some(x => x.wet || (x.rainProb != null && x.rainProb >= 40) || (x.rainMm != null && x.rainMm >= 2));
+    const hasSnow = daysList.some(x => x.ico === '❄️' || x.ico === '🌨');
+    const tips = [];
+    if (minT <= 4) tips.push('防风羽绒/抓绒保暖层');
+    else if (minT <= 13) tips.push('早晚偏凉备防风外套');
+    if (maxT >= 28) tips.push('透气夏装与高倍防晒');
+    else if (maxT >= 20 && minT > 13) tips.push('舒适春秋季叠穿');
+    if (hasSnow) tips.push('防滑防水靴与手套');
+    else if (hasWet) tips.push('携带折叠伞/防雨冲锋衣');
+    if (maxT - minT >= 11) tips.push('昼夜温差大建议洋葱穿法');
+    return tips.join(' · ') || '体感舒适，常规轻便出行即可';
+  }
+
+  async function fetchTripWeather(card, startDate, days) {
+    if (!card || !startDate || !Number.isFinite(card.lat) || !Number.isFinite(card.lng)) return null;
+    const key = `${card.id}_${startDate}_${days}`;
+    if (weatherCache.has(key)) return weatherCache.get(key);
+
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const startMs = new Date(startDate + 'T00:00:00').getTime();
+    const diffDays = Math.ceil((startMs - today.getTime()) / 86400000);
+    const useForecast = diffDays >= -1 && diffDays <= 14;
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 5500) : null;
+
+    try {
+      let url = '';
+      if (useForecast) {
+        url = `https://api.open-meteo.com/v1/forecast?latitude=${card.lat}&longitude=${card.lng}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=16`;
+      } else {
+        const endDate = addDaysISO(startDate, Math.max(0, days - 1));
+        const shiftY = diffDays > 14 ? -1 : 0;
+        const qStart = shiftYearISO(startDate, shiftY);
+        const qEnd = shiftYearISO(endDate, shiftY);
+        url = `https://archive-api.open-meteo.com/v1/archive?latitude=${card.lat}&longitude=${card.lng}&start_date=${qStart}&end_date=${qEnd}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum&timezone=auto`;
+      }
+      const resp = await fetch(url, ctrl ? { signal: ctrl.signal } : undefined);
+      if (timer) clearTimeout(timer);
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      const data = await resp.json();
+      const d = data && data.daily;
+      if (!d || !Array.isArray(d.time)) throw new Error('Empty daily');
+
+      const byDate = new Map();
+      d.time.forEach((dt, i) => {
+        const wmo = decodeWMO(d.weather_code[i]);
+        byDate.set(dt, {
+          tMin: Math.round(d.temperature_2m_min[i]),
+          tMax: Math.round(d.temperature_2m_max[i]),
+          ico: wmo.ico,
+          text: wmo.text,
+          wet: wmo.wet,
+          rainProb: d.precipitation_probability_max ? d.precipitation_probability_max[i] : null,
+          rainMm: d.precipitation_sum ? Number((d.precipitation_sum[i] || 0).toFixed(1)) : null
+        });
+      });
+
+      const list = [];
+      for (let i = 0; i < days; i++) {
+        const tripISO = addDaysISO(startDate, i);
+        const lookupISO = useForecast ? tripISO : shiftYearISO(tripISO, diffDays > 14 ? -1 : 0);
+        const hit = byDate.get(lookupISO);
+        if (hit) list.push({ day: i + 1, date: tripISO, ...hit });
+      }
+      if (!list.length) return null;
+      const result = {
+        mode: useForecast ? 'forecast' : 'archive',
+        badge: useForecast ? '✦ 实时逐日天气预报' : '◎ 去年同期实测气象（临近15天自动切实时预报）',
+        days: list,
+        gearTip: buildLiveGearTip(list)
+      };
+      weatherCache.set(key, result);
+      return result;
+    } catch {
+      if (timer) clearTimeout(timer);
+      return null;
+    }
+  }
+
   /* 推算“现在购买该时间段机票/高铁”的往返参考价格区间（综合航程、淡旺季、法定假溢价与提前订票周期） */
   function estimateWindowFare(card, w) {
     const h = card.travelHours || 3;
@@ -498,12 +605,40 @@ const CastWorkspace = (() => {
       pop.querySelector('#rd-save').onclick = () => finishToVault(true);
     }
 
-    function render() {
+  function renderWeatherStripHTML(wx, cli, month, card) {
+    if (!wx || !wx.days || !wx.days.length) {
+      return `
+        <div class="ws-tip-grid">
+          <div><span>${month} 月常年气候</span><strong>${cli.temp} · ${cli.sky}</strong></div>
+          <div><span>建议装备</span><strong>${cli.gear}</strong></div>
+          <div><span>推荐微仪式</span><strong>${card.ritualTask}</strong></div>
+        </div>`;
+    }
+    return `
+      <div class="ws-wx-strip">
+        ${wx.days.map(d => `
+          <div class="ws-wx-day">
+            <div class="ws-wx-dt">D${d.day} · ${formatCNDate(d.date)}</div>
+            <div class="ws-wx-ico">${d.ico}</div>
+            <div class="ws-wx-temp">${d.tMin}° ~ ${d.tMax}°</div>
+            <div class="ws-wx-desc">${d.text}${d.rainProb != null ? ` · ${d.rainProb}%💧` : (d.rainMm > 0 ? ` · ${d.rainMm}mm` : '')}</div>
+          </div>`).join('')}
+      </div>
+      <div class="ws-tip-grid" style="margin-top:12px">
+        <div><span>气象智能穿衣与装备</span><strong style="color:#9cf5df">${wx.gearTip}</strong></div>
+        <div><span>行程气温跨度</span><strong>${Math.min(...wx.days.map(x => x.tMin))}°C – ${Math.max(...wx.days.map(x => x.tMax))}°C</strong></div>
+        <div><span>推荐微仪式</span><strong>${card.ritualTask}</strong></div>
+      </div>`;
+  }
+
+  function render() {
       const info = calcLeaveRange(ws.startDate, ws.days);
       const hitRune = AtlasEngine.getActiveRuneForMonth(card, info.month);
       const cli = estimateClimate(card, info.month);
       const trans = estimateTransport(card);
       const prepLinks = getPrepLinks(card);
+      const wxKey = `${card.id}_${ws.startDate}_${ws.days}`;
+      const wxCached = weatherCache.get(wxKey) || null;
       const ms = ws.milestones || [];
       const doneCnt = ms.filter(m => m.done).length;
       const allDone = ms.length > 0 && doneCnt === ms.length;
@@ -567,10 +702,15 @@ const CastWorkspace = (() => {
               ${prepLinks.map(lk => `<a class="ws-prep-chip" href="${lk.url}" target="_blank" rel="noopener"><span>${lk.cat}</span><strong>${lk.label} ↗</strong></a>`).join('')}
             </div>
           </div>
-          <div class="ws-card ws-tip-grid">
-            <div><span>${info.month} 月当地气候</span><strong>${cli.temp} · ${cli.sky}</strong></div>
-            <div><span>建议装备</span><strong>${cli.gear}</strong></div>
-            <div><span>推荐微仪式</span><strong>${card.ritualTask}</strong></div>
+          <div class="ws-card" id="ws-live-weather-box">
+            <div class="ws-sec-head" style="margin-bottom:10px">
+              <div>
+                <h3 class="serif">行程逐日天气 · ${card.title}</h3>
+                <p id="ws-wx-badge">${wxCached ? wxCached.badge : `正在按坐标 (${card.lat.toFixed(1)}, ${card.lng.toFixed(1)}) 查询 ${ws.startDate} 实况气象...`}</p>
+              </div>
+              <a class="ws-ms-link" href="https://www.qweather.com/" target="_blank" rel="noopener">和风天气↗</a>
+            </div>
+            <div id="ws-wx-body">${renderWeatherStripHTML(wxCached, cli, info.month, card)}</div>
           </div>`;
       } else if (activeTab === 'leave') {
         const bestWins = findBestLeaveWindows(card, ws.days);
@@ -640,11 +780,14 @@ const CastWorkspace = (() => {
               <button type="button" class="mini-btn" id="ws-reset-days">↻ 重置推荐骨架</button>
             </div>
             <div class="ws-days-list">
-              ${ws.dayItems.map((d, di) => `
+              ${ws.dayItems.map((d, di) => {
+                const dw = wxCached && wxCached.days ? wxCached.days.find(x => x.day === d.day) : null;
+                return `
                 <div class="ws-day-card">
                   <div class="ws-day-hd">
                     <strong>Day ${d.day}</strong>
                     <span>${formatCNDate(addDaysISO(ws.startDate, di))}</span>
+                    <span class="ws-day-wx-pill" data-day-wx="${d.day}">${dw ? `${dw.ico} ${dw.tMin}°~${dw.tMax}° ${dw.text}` : ''}</span>
                     <button type="button" class="ws-add-anc" data-add-anc="${di}">＋ 加锚点</button>
                   </div>
                   <div class="ws-anc-list">
@@ -654,7 +797,8 @@ const CastWorkspace = (() => {
                         ${d.anchors.length > 1 ? `<button type="button" class="ws-del-btn" data-del-anc="${di}:${ai}">×</button>` : ''}
                       </div>`).join('')}
                   </div>
-                </div>`).join('')}
+                </div>`;
+              }).join('')}
             </div>
           </div>
           <div class="ws-card">
@@ -833,6 +977,26 @@ const CastWorkspace = (() => {
       const bkT = ov.querySelector('#ws-bk-trans'), bkH = ov.querySelector('#ws-bk-hotel');
       if (bkT) bkT.onchange = () => { ws.bookings.transport = bkT.value.trim(); persist(); };
       if (bkH) bkH.onchange = () => { ws.bookings.hotel = bkH.value.trim(); persist(); };
+
+      // 异步拉取 Open-Meteo 实时预报 / 去年同期实测气象并原地无刷新回填
+      if (!wxCached && ws.startDate) {
+        const reqDate = ws.startDate, reqDays = ws.days;
+        fetchTripWeather(card, reqDate, reqDays).then(wx => {
+          if (!document.body.contains(ov) || ws.startDate !== reqDate || ws.days !== reqDays) return;
+          const badgeEl = ov.querySelector('#ws-wx-badge');
+          const bodyEl = ov.querySelector('#ws-wx-body');
+          if (wx) {
+            if (badgeEl) badgeEl.textContent = wx.badge;
+            if (bodyEl) bodyEl.innerHTML = renderWeatherStripHTML(wx, cli, info.month, card);
+            ov.querySelectorAll('[data-day-wx]').forEach(sp => {
+              const dw = wx.days.find(x => x.day === Number(sp.dataset.dayWx));
+              if (dw) sp.textContent = `${dw.ico} ${dw.tMin}°~${dw.tMax}° ${dw.text}`;
+            });
+          } else if (badgeEl) {
+            badgeEl.textContent = '当前离线或接口超时，已自动展示季节常年气候参考';
+          }
+        });
+      }
     }
 
     render();
