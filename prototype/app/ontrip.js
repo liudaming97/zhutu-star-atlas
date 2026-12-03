@@ -33,9 +33,59 @@ const OnTripToday = (() => {
     }
     if (!ws.tripDraft.checked) ws.tripDraft.checked = {};
     if (!Array.isArray(ws.tripDraft.photos)) ws.tripDraft.photos = [];
+    ws.tripDraft.photos = ws.tripDraft.photos.map((p, idx) => {
+      if (typeof p === 'string') {
+        return { id: `ph_leg_${idx}_${Date.now().toString(36)}`, ref: p, day: 1, title: '', spot: '', caption: '', tags: [], aiStatus: 'idle', at: Date.now() };
+      }
+      return p;
+    }).filter(p => p && p.ref);
     if (!Array.isArray(ws.tripDraft.notes)) ws.tripDraft.notes = [];
     if (!Array.isArray(ws.jExpenses)) ws.jExpenses = [];
     return ws.tripDraft;
+  }
+
+  function compressSnapPhoto(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = reject;
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = reject;
+        img.onload = () => {
+          const maxW = 720;
+          const scale = img.width > maxW ? maxW / img.width : 1;
+          const cw = Math.round(img.width * scale), ch = Math.round(img.height * scale);
+          const c = document.createElement('canvas');
+          c.width = cw; c.height = ch;
+          c.getContext('2d').drawImage(img, 0, 0, cw, ch);
+          resolve(c.toDataURL('image/jpeg', 0.80));
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function requestPhotoAI(dataUrl, card, dayNum, plannedStops) {
+    let savedKey = '';
+    try { savedKey = localStorage.getItem('zhutu_user_gemini_key_v1') || ''; } catch (_) {}
+    const resp = await fetch('/api/ai-plan', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        mode: 'identify_photo',
+        imageBase64: dataUrl,
+        destination: card.title,
+        dayNum,
+        plannedStops: plannedStops || [],
+        apiKey: savedKey || undefined
+      })
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data.ok || !data.photoMeta) {
+      throw new Error(data.msg || `HTTP ${resp.status}`);
+    }
+    return data.photoMeta;
   }
 
   /* 自动检测今天是否正处于某张在途卡片的旅行日期内 */
@@ -103,6 +153,7 @@ const OnTripToday = (() => {
     }
 
     function render() {
+      const prevScroll = ov.scrollTop || 0;
       const dayNum = curDayIdx + 1;
       const dayISO = addDaysISO(ws.startDate, curDayIdx);
       const items = getItemsForDay(dayNum);
@@ -110,14 +161,18 @@ const OnTripToday = (() => {
       const hotel = (ws.bookings && ws.bookings.hotel) || '';
       const transport = (ws.bookings && ws.bookings.transport) || '';
       const totalSpent = (ws.jExpenses || []).reduce((acc, x) => acc + (Number(x.amount) || 0), 0);
-      const resolvedPhotos = (draft.photos || []).map(p => AtlasEngine.resolvePhoto(p)).filter(Boolean);
+      const photoEntries = (draft.photos || []).map((p, idx) => ({
+        idx,
+        item: p,
+        src: AtlasEngine.resolvePhoto(typeof p === 'string' ? p : p.ref)
+      })).filter(x => x.src);
 
       ov.innerHTML = `
-        <div class="planner-modal pl-clean-modal ot-modal" style="max-width:620px">
+        <div class="planner-modal pl-clean-modal ot-modal" style="max-width:640px">
           <div class="pl-head">
             <div>
-              <h2 class="serif">✦ 今日随行卡 · ${escHtml(card.title)}</h2>
-              <p>Day ${dayNum} / ${ws.days} · ${dayISO}${dayISO === todayISO ? '（今天）' : ''} · 随手打卡与拍图自动带入归来点亮</p>
+              <h2 class="serif">✦ 今日随行 · ${escHtml(card.title)}</h2>
+              <p>Day ${dayNum} / ${ws.days} · ${dayISO}${dayISO === todayISO ? '（今天）' : ''} · 随拍照片 AI 自动识图命名并直通归来点亮</p>
             </div>
             <button type="button" class="pl-close" id="ot-x">×</button>
           </div>
@@ -170,21 +225,53 @@ const OnTripToday = (() => {
 
           <div class="ot-sec">
             <div class="ot-sec-hd">
-              <strong class="serif">📷 旅途随手拍 & 碎片手记（直通归来点亮）</strong>
-              <span style="font-size:11.5px;color:#9cf5df">已存 ${resolvedPhotos.length} 张照 · ${draft.notes.length} 条手记</span>
+              <strong class="serif">📷 旅途随拍 · AI 识图与命名（直通归来点亮）</strong>
+              <span style="font-size:11.5px;color:#9cf5df">已存 ${photoEntries.length}/12 张 · ${draft.notes.length} 条手记</span>
             </div>
-            <div class="ot-photo-strip">
-              ${resolvedPhotos.length < 6 ? `
-                <label class="photo-upload-box" style="width:66px;height:66px">
+            ${photoEntries.length < 12 ? `
+              <div class="ot-snap-actions">
+                <label class="ot-snap-btn">
+                  <input type="file" id="ot-cam-in" accept="image/*" capture="environment" style="display:none"/>
+                  <span>📸 现场随拍（AI自动命名）</span>
+                </label>
+                <label class="ot-snap-btn is-album">
                   <input type="file" id="ot-photo-in" accept="image/*" multiple style="display:none"/>
-                  <span>＋ 拍/传</span>
-                </label>` : ''}
-              ${resolvedPhotos.map((src, i) => `
-                <div class="photo-thumb-item" style="width:66px;height:66px">
-                  <img src="${src}" alt="旅途实拍"/>
-                  <button type="button" data-ot-delp="${i}">×</button>
-                </div>`).join('')}
-            </div>
+                  <span>🖼 从相册选图</span>
+                </label>
+              </div>` : ''}
+            ${photoEntries.length ? `
+              <div class="ot-photo-cards">
+                ${photoEntries.map(({ idx, item, src }) => {
+                  const isLoad = item.aiStatus === 'loading';
+                  const isErr = item.aiStatus === 'error';
+                  const tags = Array.isArray(item.tags) ? item.tags : [];
+                  return `
+                  <div class="ot-photo-card ${isLoad ? 'is-loading' : ''}">
+                    <div class="ot-photo-thumb" data-ot-preview="${idx}" title="点击查看大图">
+                      <img src="${src}" alt="${escHtml(item.title || '旅途随拍')}"/>
+                      <span class="ot-photo-day">D${item.day || dayNum}</span>
+                    </div>
+                    <div class="ot-photo-info">
+                      <div class="ot-photo-head">
+                        <input type="text" class="ot-photo-title-inp" data-ot-ptitle="${idx}" maxlength="24"
+                          value="${escHtml(item.title || '')}"
+                          placeholder="${isLoad ? '✦ AI 正在识别画面并命名…' : '输入或等待 AI 命名'}"/>
+                        <button type="button" class="ws-del-btn" data-ot-delp="${idx}" title="删除照片">×</button>
+                      </div>
+                      <input type="text" class="ot-photo-cap-inp" data-ot-pcap="${idx}" maxlength="48"
+                        value="${escHtml(item.caption || '')}"
+                        placeholder="随拍短注 / 现场印象（可修改）"/>
+                      <div class="ot-photo-meta">
+                        ${isLoad ? `<span class="ot-ai-badge">✦ AI 识图中…</span>`
+                          : isErr ? `<span class="ot-ai-badge is-err" title="${escHtml(item.aiErr || '')}">⚠ 识图未完成</span>`
+                          : item.spot ? `<span class="ot-ai-badge">📍 ${escHtml(item.spot)}</span>` : ''}
+                        ${tags.map(tg => `<span class="ot-tag-chip">${escHtml(tg)}</span>`).join('')}
+                        <button type="button" class="ot-reid-btn" data-ot-reid="${idx}" ${isLoad ? 'disabled' : ''}>${isLoad ? '识别中…' : '✦ AI识图'}</button>
+                      </div>
+                    </div>
+                  </div>`;
+                }).join('')}
+              </div>` : `<div style="font-size:12px;color:#a79e8d;margin-bottom:10px;line-height:1.5">拍下眼前的风景、街角或地道美食，AI 会结合本日行程自动识别主体并命名归档。</div>`}
             <div class="ot-add-line">
               <input type="text" id="ot-note-in" class="arc-input" maxlength="60" placeholder="记一句当下感受（如：这家拉面汤底绝了 / 傍晚风很舒服）..."/>
               <button type="button" class="seg-pill on" id="ot-note-add">记一句</button>
@@ -234,18 +321,103 @@ const OnTripToday = (() => {
       ov.querySelectorAll('[data-ot-ck]').forEach(cb => {
         cb.onchange = () => { draft.checked[cb.dataset.otCk] = cb.checked; persist(); render(); };
       });
-      const phIn = ov.querySelector('#ot-photo-in');
-      if (phIn) phIn.onchange = async e => {
-        const files = Array.from(e.target.files || []).slice(0, 6 - draft.photos.length);
+      async function runAIForPhoto(photoObj, dataUrlOpt = '') {
+        if (!photoObj) return;
+        const srcUrl = dataUrlOpt || AtlasEngine.resolvePhoto(photoObj.ref);
+        if (!srcUrl || !srcUrl.startsWith('data:image/')) {
+          photoObj.aiStatus = 'error';
+          photoObj.aiErr = '图片数据不可用';
+          persist(); if (document.body.contains(ov)) render();
+          return;
+        }
+        photoObj.aiStatus = 'loading';
+        photoObj.aiErr = '';
+        persist(); if (document.body.contains(ov)) render();
+        try {
+          const stopNames = getItemsForDay(photoObj.day || dayNum).map(x => x.title);
+          const meta = await requestPhotoAI(srcUrl, card, photoObj.day || dayNum, stopNames);
+          if (meta.title) photoObj.title = meta.title;
+          if (meta.spot) photoObj.spot = meta.spot;
+          if (meta.caption) photoObj.caption = meta.caption;
+          if (Array.isArray(meta.tags)) photoObj.tags = meta.tags;
+          photoObj.aiStatus = 'done';
+          persist();
+          if (document.body.contains(ov)) render();
+          if (typeof showToast === 'function' && meta.title) showToast(`✦ AI 已命名：「${meta.title}」`);
+        } catch (err) {
+          photoObj.aiStatus = 'error';
+          photoObj.aiErr = err.message || '识图超时';
+          persist();
+          if (document.body.contains(ov)) render();
+          if (typeof showToast === 'function') showToast(`AI 识图未完成（可手动命名或重试）：${photoObj.aiErr}`);
+        }
+      }
+
+      async function handleSnapFiles(fileList) {
+        const files = Array.from(fileList || []).slice(0, Math.max(0, 12 - draft.photos.length));
+        if (!files.length) return;
+        const added = [];
         for (const f of files) {
           try {
-            const dataUrl = await compressPhotoFile(f);
+            const dataUrl = await compressSnapPhoto(f);
             const ref = (typeof PhotoVault !== 'undefined') ? PhotoVault.put(dataUrl) : dataUrl;
-            draft.photos.push(ref);
+            const obj = {
+              id: 'ph_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+              ref,
+              day: dayNum,
+              title: '',
+              spot: '',
+              caption: '',
+              tags: [],
+              aiStatus: 'loading',
+              aiErr: '',
+              at: Date.now()
+            };
+            draft.photos.unshift(obj);
+            added.push({ obj, dataUrl });
           } catch (_) {}
         }
         persist(); render();
-      };
+        for (const { obj, dataUrl } of added) {
+          runAIForPhoto(obj, dataUrl);
+        }
+      }
+
+      const camIn = ov.querySelector('#ot-cam-in');
+      if (camIn) camIn.onchange = e => handleSnapFiles(e.target.files);
+      const phIn = ov.querySelector('#ot-photo-in');
+      if (phIn) phIn.onchange = e => handleSnapFiles(e.target.files);
+
+      ov.querySelectorAll('[data-ot-ptitle]').forEach(inp => {
+        inp.onchange = () => {
+          const item = draft.photos[Number(inp.dataset.otPtitle)];
+          if (item) { item.title = inp.value.trim(); persist(); }
+        };
+      });
+      ov.querySelectorAll('[data-ot-pcap]').forEach(inp => {
+        inp.onchange = () => {
+          const item = draft.photos[Number(inp.dataset.otPcap)];
+          if (item) { item.caption = inp.value.trim(); persist(); }
+        };
+      });
+      ov.querySelectorAll('[data-ot-reid]').forEach(b => {
+        b.onclick = () => {
+          const item = draft.photos[Number(b.dataset.otReid)];
+          if (item) runAIForPhoto(item);
+        };
+      });
+      ov.querySelectorAll('[data-ot-preview]').forEach(thumb => {
+        thumb.onclick = () => {
+          const item = draft.photos[Number(thumb.dataset.otPreview)];
+          const src = item && AtlasEngine.resolvePhoto(item.ref);
+          if (!src) return;
+          const pv = document.createElement('div');
+          pv.className = 'ot-photo-preview-ov';
+          pv.innerHTML = `<img src="${src}" alt="随拍大图"/><p><strong>${escHtml(item.title || '旅途随拍')}</strong>${item.caption ? `<br/>${escHtml(item.caption)}` : ''}</p>`;
+          pv.onclick = () => pv.remove();
+          document.body.appendChild(pv);
+        };
+      });
       ov.querySelectorAll('[data-ot-delp]').forEach(b => {
         b.onclick = () => { draft.photos.splice(Number(b.dataset.otDelp), 1); persist(); render(); };
       });
@@ -275,6 +447,7 @@ const OnTripToday = (() => {
           });
         };
       }
+      if (prevScroll > 0) ov.scrollTop = prevScroll;
     }
 
     render();

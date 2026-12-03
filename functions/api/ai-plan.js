@@ -49,16 +49,23 @@ function extractInteractionText(payload) {
 }
 
 async function callGeminiWithFallback(apiKey, models, prompt, opts = {}) {
-  const { expectJson = true, temperature = 0.45, maxTokens = 2048 } = opts;
+  const { expectJson = true, temperature = 0.45, maxTokens = 2048, imageBase64 = '', imageMime = 'image/jpeg' } = opts;
   const errs = [];
+  const hasImg = Boolean(imageBase64);
 
   for (const model of models) {
     // 通道 1：优先调用最新 Interactions API (/v1beta/interactions)
     try {
+      const interactionInput = hasImg
+        ? [
+            { type: 'text', text: prompt },
+            { type: 'image', data: imageBase64, mime_type: imageMime }
+          ]
+        : prompt;
       const iResp = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-        body: JSON.stringify({ model, input: prompt })
+        body: JSON.stringify({ model, input: interactionInput })
       });
       const iPayload = await iResp.json().catch(() => ({}));
       if (iResp.ok) {
@@ -82,11 +89,14 @@ async function callGeminiWithFallback(apiKey, models, prompt, opts = {}) {
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
       const genCfg = { temperature, maxOutputTokens: maxTokens };
       if (expectJson) genCfg.responseMimeType = 'application/json';
+      const parts = hasImg
+        ? [{ text: prompt }, { inline_data: { mime_type: imageMime, data: imageBase64 } }]
+        : [{ text: prompt }];
       const gResp = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
         body: JSON.stringify({
-          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          contents: [{ role: 'user', parts }],
           generationConfig: genCfg
         })
       });
@@ -225,6 +235,50 @@ export async function onRequestPost({ request, env }) {
       return jsonResp({ ok: false, msg: '模型返回缺少 places 数组，请重试' }, 502);
     } catch (e) {
       return jsonResp({ ok: false, msg: `地点数据解析失败：${e.message}` }, 502);
+    }
+  }
+
+  // 3.5 旅途随拍 AI 识图 + 命名模式（Interactions / generateContent 多模态）
+  if (body.mode === 'identify_photo') {
+    const rawImg = String(body.imageBase64 || '').trim();
+    if (!rawImg) return jsonResp({ ok: false, msg: '缺少图片数据' }, 400);
+    const mimeMatch = rawImg.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,/i);
+    const imageMime = (mimeMatch && mimeMatch[1]) || body.imageMime || 'image/jpeg';
+    const imageBase64 = rawImg.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/i, '');
+    if (imageBase64.length > 4_000_000) return jsonResp({ ok: false, msg: '图片体积过大，请压缩后重试' }, 400);
+    const dest = String(body.destination || '').trim();
+    const dayNum = Number(body.dayNum) || 1;
+    const stops = Array.isArray(body.plannedStops) ? body.plannedStops.filter(Boolean).slice(0, 12).join('、') : '';
+    const photoPrompt = `你是旅行摄影归档助手，请识别这张旅途随拍照片并给出简洁、真实的中文命名。
+【旅途背景】目的地：${dest || '旅途中'}（Day ${dayNum}）${stops ? `；本日计划地点：${stops}` : ''}
+【要求】
+1. 真实优先：若画面与本日计划地点或知名地标/菜品明显吻合，请准确点出名称；若无法确认为特定地标，则据实描述画面主体（如街角咖啡馆、晚霞海面、拉面等），严禁胡编地名。
+2. 命名简练有画面感（4–14字），短注客观克制（≤28字），禁用任何 AI 套话。
+严格只输出合法 JSON（无 Markdown 代码块）：
+{"title":"简洁照片命名(4-14字)","spot":"识别出的地点/菜品/场景(≤12字)","caption":"一句简洁现场短注(≤28字)","tags":["地标|美食|街景|自然|人文|场馆 中选1-2个"]}`;
+
+    const res = await callGeminiWithFallback(apiKey, models, photoPrompt, {
+      expectJson: true,
+      temperature: 0.35,
+      maxTokens: 512,
+      imageBase64,
+      imageMime
+    });
+    if (!res.ok) return jsonResp({ ok: false, msg: `AI 识图失败：${res.err}` }, res.authError ? 401 : 502);
+    try {
+      const meta = extractJson(res.text);
+      return jsonResp({
+        ok: true,
+        model: res.model,
+        photoMeta: {
+          title: String(meta.title || '').trim().slice(0, 24),
+          spot: String(meta.spot || '').trim().slice(0, 18),
+          caption: String(meta.caption || '').trim().slice(0, 48),
+          tags: Array.isArray(meta.tags) ? meta.tags.map(x => String(x || '').trim()).filter(Boolean).slice(0, 3) : []
+        }
+      });
+    } catch (e) {
+      return jsonResp({ ok: false, msg: `识图结果解析失败：${e.message}` }, 502);
     }
   }
 

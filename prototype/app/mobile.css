@@ -149,6 +149,15 @@ html, body {
     display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 8px; width: 100%;
   }
+  .home-bottom.has-ontrip {
+    grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px;
+  }
+  .home-bottom.has-ontrip .lobby-title { font-size: 12.5px; letter-spacing: 0.04em; }
+  .lobby-btn.craft-ontrip {
+    background: linear-gradient(180deg, #134a40 0%, #0b2d29 56%, #071c1b 100%) !important;
+    border-color: #7ef2d6 !important;
+    box-shadow: 0 8px 18px rgba(6, 28, 24, 0.58), 0 0 16px rgba(126, 242, 214, 0.34), inset 0 1px 0 rgba(196, 255, 240, 0.38) !important;
+  }
   .lobby-btn {
     min-width: 0 !important; width: 100%;
     padding: 9px 6px !important; min-height: 60px !important;

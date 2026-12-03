@@ -35,6 +35,11 @@ const CRAFT_ICONS = {
   </svg>`,
   more: `<svg viewBox="0 0 24 24" fill="currentColor">
     <circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/>
+  </svg>`,
+  ontrip: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h2l1.4-2h4.2l1.4 2h2A2.5 2.5 0 0 1 20 8.5v9A2.5 2.5 0 0 1 17.5 20h-11A2.5 2.5 0 0 1 4 17.5v-9Z"/>
+    <circle cx="12" cy="13" r="3.4"/>
+    <circle cx="17" cy="9.2" r="0.8" fill="currentColor"/>
   </svg>`
 };
 

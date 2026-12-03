@@ -258,10 +258,15 @@ function openLightUpModal({ uid = null, card, isBackfill = false, onDone }) {
     const td = ws.tripDraft;
     if (td) {
       if (Array.isArray(td.photos) && td.photos.length) {
-        uploadedPhotos = td.photos.map(p => AtlasEngine.resolvePhoto(p)).filter(Boolean).slice(0, 6);
+        uploadedPhotos = td.photos
+          .map(p => AtlasEngine.resolvePhoto(typeof p === 'string' ? p : (p && p.ref)))
+          .filter(Boolean).slice(0, 6);
       }
       if (Array.isArray(td.notes) && td.notes.length) {
         prefillNote = td.notes.map(n => n.text).join('；').slice(0, 40);
+      } else if (Array.isArray(td.photos) && td.photos.length) {
+        const aiTitles = td.photos.map(p => (p && typeof p === 'object' ? p.title : '')).filter(Boolean);
+        if (aiTitles.length) prefillNote = aiTitles.slice(0, 3).join(' · ').slice(0, 40);
       }
     }
     const autoParts = [];

@@ -1237,7 +1237,6 @@ const CastWorkspace = (() => {
             <span>${TIER_META[card.tier].short} · ${'✦'.repeat(card.stars)} · ${countdownTxt}</span>
           </div>
           <div class="ws-top-actions">
-            <button type="button" class="seg-pill on" id="ws-top-ontrip" title="打开单手「旅途中今日随行卡」：打卡、直达导航、随手拍直通归档">📍 今日随行</button>
             <button type="button" class="seg-pill" id="ws-top-poster">✦ 邀约海报</button>
             ${isInActive ? `<button type="button" class="craft-btn craft-gold ws-lit-btn" id="ws-lit-now">${iconSpan('awaken')}<span>归来点亮</span></button>` : ''}
           </div>
@@ -1290,13 +1289,6 @@ const CastWorkspace = (() => {
       const closeAll = () => { persist(); ov.remove(); if (onChanged) onChanged(); };
       ov._onEscClose = closeAll;
       ov.querySelector('#ws-close').onclick = closeAll;
-      const otTop = ov.querySelector('#ws-top-ontrip');
-      if (otTop) otTop.onclick = () => {
-        persist();
-        if (typeof OnTripToday !== 'undefined') {
-          OnTripToday.open(card, () => { render(); if (onChanged) onChanged(); });
-        }
-      };
       ov.querySelector('#ws-top-poster').onclick = () => { persist(); openInvitePosterModal(card, ws); };
       const litBtn = ov.querySelector('#ws-lit-now');
       if (litBtn && activeSlot) {

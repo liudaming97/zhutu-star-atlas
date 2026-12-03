@@ -102,15 +102,18 @@ function renderHomeLobby(root) {
 
       ${(() => {
         const lt = typeof OnTripToday !== 'undefined' ? OnTripToday.findActiveTripToday() : null;
-        if (!lt) return '';
         return `
-          <button type="button" class="home-ontrip-banner" id="btn-home-ontrip" data-ontrip-id="${lt.card.id}">
-            <span>✦ 正在旅途中 · 【${lt.card.title}】Day ${lt.dayIndex + 1}</span>
-            <strong>📍 打开今日随行卡 →</strong>
-          </button>`;
-      })()}
+      <div class="home-bottom ${lt ? 'has-ontrip' : ''}">
+        ${lt ? `
+        <button class="craft-btn craft-ontrip lobby-btn" id="enter-ontrip" data-ontrip-id="${lt.card.id}">
+          ${iconSpan('ontrip')}
+          <div>
+            <span class="lobby-title">今日随行</span>
+            <span class="craft-sub">${lt.card.title} · 行程与随拍</span>
+          </div>
+          <span class="lobby-badge">D${lt.dayIndex + 1}</span>
+        </button>` : ''}
 
-      <div class="home-bottom">
         <button class="craft-btn craft-gold lobby-btn" id="enter-draw">
           ${iconSpan('astrolabe')}
           <div>
@@ -136,7 +139,8 @@ function renderHomeLobby(root) {
           </div>
           <span class="lobby-badge">${litCnt}</span>
         </button>
-      </div>
+      </div>`;
+      })()}
     </section>`;
 
   root.querySelector('#enter-draw').onclick = () => goView('draw');
@@ -145,7 +149,7 @@ function renderHomeLobby(root) {
   root.querySelector('#btn-home-profile').onclick = () => openProfileModal(renderApp);
   root.querySelector('#btn-home-packs').onclick = () => openPackWorkshopModal(renderApp);
   root.querySelector('#btn-home-settings').onclick = openSettingsDrawer;
-  const otBtn = root.querySelector('#btn-home-ontrip');
+  const otBtn = root.querySelector('#enter-ontrip');
   if (otBtn) otBtn.onclick = () => {
     const c = AtlasEngine.getCard(otBtn.dataset.ontripId);
     if (c && typeof OnTripToday !== 'undefined') OnTripToday.open(c, renderApp);

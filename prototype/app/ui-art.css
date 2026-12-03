@@ -183,6 +183,20 @@ body {
   background: url('../assets/craft_btn_bronze.webp') center / 100% 100% no-repeat !important;
   min-height: 96px; padding: 18px 36px;
 }
+.lobby-btn.craft-ontrip {
+  background: linear-gradient(145deg, rgba(16, 66, 58, 0.96) 0%, rgba(11, 34, 42, 0.96) 55%, rgba(28, 18, 46, 0.96) 100%) !important;
+  border: 1.8px solid #7ef2d6 !important; border-radius: 18px !important;
+  min-width: 266px; min-height: 86px; padding: 16px 26px;
+  box-shadow: 0 12px 26px rgba(6, 22, 18, 0.58), 0 0 24px rgba(126, 242, 214, 0.36), inset 0 1px 0 rgba(206, 255, 242, 0.42) !important;
+  animation: readyGlow 2.8s ease-in-out infinite;
+}
+.lobby-btn.craft-ontrip .craft-ico {
+  color: #ffe8a6; border-color: rgba(126, 242, 214, 0.78);
+  background: radial-gradient(circle at 35% 30%, rgba(126, 242, 214, 0.34), rgba(8, 32, 28, 0.80));
+}
+.lobby-btn.craft-ontrip .lobby-badge {
+  background: rgba(244, 212, 124, 0.24); border-color: #f6dc96; color: #fff4d2;
+}
 .lobby-btn .craft-ico {
   width: 34px; height: 34px; padding: 7px; border-radius: 50%;
   border: 1.2px solid rgba(244, 218, 152, 0.52);
