@@ -205,6 +205,8 @@ const AIPlanner = (() => {
     }
 
     function render() {
+      const prevModalScroll = ov.querySelector('.planner-modal') ? ov.querySelector('.planner-modal').scrollTop : 0;
+      const prevResScroll = ov.querySelector('.ai-result-wrap') ? ov.querySelector('.ai-result-wrap').scrollTop : 0;
       const payload = buildPayload(card, ws, weather, userNote);
       const pickedTotal = planState
         ? planState.days.reduce((sum, d) => sum + d.items.filter(it => it._picked).length, 0) : 0;
@@ -398,6 +400,12 @@ const AIPlanner = (() => {
         if (typeof showToast === 'function') showToast(`已写入 ${pickedTotal} 项每日行程（P人锚点与J人时刻表同步更新）`);
         if (onApply) onApply();
       };
+
+      // 彻底锁定恢复滚动位置，杜绝点选选项/切换雨天备选时跳回顶部
+      const newModal = ov.querySelector('.planner-modal');
+      const newRes = ov.querySelector('.ai-result-wrap');
+      if (newModal && prevModalScroll) newModal.scrollTop = prevModalScroll;
+      if (newRes && prevResScroll) newRes.scrollTop = prevResScroll;
     }
 
     render();
@@ -505,5 +513,187 @@ const AIPlanner = (() => {
     document.body.appendChild(ov);
   }
 
-  return { openModal, openBookingParserModal };
+  /* 必去真实地点卡片篮子生成（真实 > 完善 > 丰富，彻底禁绝泛指修饰词，支持按片区/关键词按需补卡，0 跳顶） */
+  function buildMapSearchUrl(card, query) {
+    const q = String(query || card.title).trim();
+    if (card.regionId === 'china') return `https://uri.amap.com/search?keyword=${encodeURIComponent(q)}&callnative=1`;
+    return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
+  }
+
+  function openPlaceDeckModal({ card, ws, focusArea = '', targetDay = null, onAddPlaces = null }) {
+    const old = document.getElementById('ai-planner-overlay');
+    if (old) old.remove();
+
+    let areaInput = focusArea || '';
+    let noteInput = '';
+    let userKey = getSavedKey();
+    let showKeyBox = false;
+    let loading = false;
+    let errMsg = '';
+    let modelUsed = '';
+    let places = []; // [{ name, area, mapQuery, duration, cat, bookTip, _picked }]
+
+    const ov = document.createElement('div');
+    ov.id = 'ai-planner-overlay';
+    ov.className = 'planner-overlay';
+    ov.style.zIndex = '360';
+    document.body.appendChild(ov);
+
+    async function fetchDeck() {
+      loading = true; errMsg = '';
+      render();
+      const existingNames = [
+        ...(ws.placeDeck || []).map(p => p.name),
+        ...(ws.dayItems || []).flatMap(d => d.anchors || [])
+      ].filter(Boolean);
+      const body = {
+        mode: 'place_deck',
+        destination: card.title,
+        focusArea: areaInput.trim(),
+        userNote: noteInput.trim(),
+        hotel: (ws.bookings && ws.bookings.hotel) || '',
+        companions: `${(ws.companions && ws.companions.mode) || '双人'} ${(ws.companions && ws.companions.count) || 2}人`,
+        existingNames,
+        apiKey: userKey.trim() || undefined
+      };
+      try {
+        const resp = await fetch('/api/ai-plan', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        });
+        const j = await resp.json().catch(() => ({}));
+        if (!resp.ok || !j.ok || !Array.isArray(j.places)) {
+          errMsg = j.msg || `请求失败 (${resp.status})`;
+          if (j.code === 'NO_API_KEY') showKeyBox = true;
+        } else {
+          modelUsed = j.model || 'gemini-flash';
+          places = j.places.filter(p => p && p.name).map(p => ({
+            id: 'pl_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+            name: String(p.name).trim(),
+            area: String(p.area || '').trim(),
+            mapQuery: String(p.mapQuery || `${card.title} ${p.name}`).trim(),
+            duration: String(p.duration || '').trim(),
+            cat: String(p.cat || '地点').trim(),
+            bookTip: String(p.bookTip || '').trim(),
+            _picked: true
+          }));
+          if (!places.length) errMsg = '该片区未返回确定实体地点，可换个片区关键词或直接手动添加。';
+        }
+      } catch (e) {
+        errMsg = `网络异常：${e.message || e}`;
+      }
+      loading = false;
+      render();
+    }
+
+    function render() {
+      const prevModalScroll = ov.querySelector('.planner-modal') ? ov.querySelector('.planner-modal').scrollTop : 0;
+      const prevListScroll = ov.querySelector('.ai-result-wrap') ? ov.querySelector('.ai-result-wrap').scrollTop : 0;
+      const pickedCnt = places.filter(p => p._picked).length;
+
+      ov.innerHTML = `
+        <div class="planner-modal pl-clean-modal ai-plan-modal" style="max-width:740px">
+          <div class="pl-head">
+            <div>
+              <h2 class="serif">✦ 必去真实地点卡片 · ${escHtml(card.title)}${targetDay ? `（补入 Day ${targetDay}）` : ''}</h2>
+              <p>真实 > 完善 > 丰富 · 仅列地图可查的具体地名/老店/街区，拒绝虚词；选好装入篮子随时拖进日程</p>
+            </div>
+            <button type="button" class="pl-close" id="pd-x">×</button>
+          </div>
+
+          <div class="ai-pref-box">
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <input type="text" id="pd-area" class="arc-input" style="flex:1;min-width:170px" value="${escHtml(areaInput)}" placeholder="限定片区/关键词（选填，如：东山区 / 岚山 / 夜市 / 美术馆）"/>
+              <input type="text" id="pd-note" class="arc-input" style="flex:1;min-width:160px" value="${escHtml(noteInput)}" placeholder="偏好补充（选填，如：少爬坡 / 亲子 / 咖啡老店）"/>
+              <button type="button" class="craft-btn craft-gold" id="pd-run" style="padding:8px 16px;min-height:40px;font-size:13.5px;white-space:nowrap" ${loading ? 'disabled' : ''}>
+                ${loading ? '✦ 检索实体地点...' : (places.length ? '↻ 再换一批' : '✦ 获取真实地点卡')}
+              </button>
+            </div>
+            ${showKeyBox ? `
+              <div class="ai-key-box">
+                <div style="display:flex;gap:8px;flex-wrap:wrap">
+                  <input type="password" id="pd-key" class="arc-input" style="flex:1" value="${escHtml(userKey)}" placeholder="填入个人 Gemini Key（若 Cloudflare 尚未配好）"/>
+                  <button type="button" class="mini-btn on" id="pd-save-key">保存本机 Key</button>
+                </div>
+              </div>` : ''}
+          </div>
+
+          ${errMsg ? `<div class="ai-err-box">⚠ ${escHtml(errMsg)}</div>` : ''}
+          ${loading ? `<div class="ai-loading-box"><div class="ai-spinner"></div><p class="serif">正在筛选【${escHtml(card.title)}】真实可导航的具体地点...</p></div>` : ''}
+
+          ${places.length && !loading ? `
+            <div class="ai-result-wrap">
+              <div style="font-size:12px;color:#9cf5df;margin-bottom:8px">✦ 由 ${escHtml(modelUsed)} 返回 ${places.length} 处具体地点（点卡片勾选/取消，点「地图」直接核实位置）</div>
+              <div class="ai-cand-grid">
+                ${places.map((p, idx) => `
+                  <div class="ai-cand-card ${p._picked ? 'is-picked' : ''}" data-pd-toggle="${idx}">
+                    <div class="ai-cand-top">
+                      <span class="ai-cand-time">${escHtml(p.cat)}${p.duration ? ` · ${escHtml(p.duration)}` : ''}</span>
+                      <span class="ai-cand-chk">${p._picked ? '✓ 已选' : '＋ 选入'}</span>
+                    </div>
+                    <div class="ai-cand-title">${escHtml(p.name)}</div>
+                    ${p.area ? `<div class="ai-cand-area">📍 ${escHtml(p.area)}</div>` : ''}
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-top:auto;padding-top:4px">
+                      <span style="font-size:11px;color:#bfb4a0">${escHtml(p.bookTip || '')}</span>
+                      <a class="ws-ms-link" href="${buildMapSearchUrl(card, p.mapQuery)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">📍 地图</a>
+                    </div>
+                  </div>`).join('')}
+              </div>
+            </div>` : ''}
+
+          <div class="modal-footer-bar">
+            <button type="button" class="craft-btn back-btn" id="pd-close">← 返回工作台</button>
+            ${places.length && !loading ? `
+              <button type="button" class="craft-btn craft-gold" id="pd-apply" style="padding:10px 20px;min-height:44px;font-size:14.5px">
+                ✦ ${targetDay ? `加入篮子并直接放入 Day ${targetDay}（${pickedCnt}项）` : `装入必去地点篮子（${pickedCnt}张）`}
+              </button>` : ''}
+          </div>
+        </div>`;
+
+      const close = () => ov.remove();
+      ov._onEscClose = close;
+      ov.onclick = e => { if (e.target === ov) close(); };
+      ov.querySelector('#pd-x').onclick = close;
+      ov.querySelector('#pd-close').onclick = close;
+      ov.querySelector('#pd-area').oninput = e => { areaInput = e.target.value; };
+      ov.querySelector('#pd-note').oninput = e => { noteInput = e.target.value; };
+      ov.querySelector('#pd-run').onclick = fetchDeck;
+      const sk = ov.querySelector('#pd-save-key');
+      if (sk) sk.onclick = () => { userKey = ov.querySelector('#pd-key').value.trim(); saveUserKey(userKey); showKeyBox = false; render(); };
+
+      // 原地局部切换选中态，0 闪烁 0 跳顶！
+      ov.querySelectorAll('[data-pd-toggle]').forEach(el => {
+        el.onclick = () => {
+          const idx = Number(el.dataset.pdToggle);
+          places[idx]._picked = !places[idx]._picked;
+          el.classList.toggle('is-picked', places[idx]._picked);
+          const chk = el.querySelector('.ai-cand-chk');
+          if (chk) chk.textContent = places[idx]._picked ? '✓ 已选' : '＋ 选入';
+          const cnt = places.filter(p => p._picked).length;
+          const ap = ov.querySelector('#pd-apply');
+          if (ap) ap.textContent = `✦ ${targetDay ? `加入篮子并直接放入 Day ${targetDay}（${cnt}项）` : `装入必去地点篮子（${cnt}张）`}`;
+        };
+      });
+
+      const apBtn = ov.querySelector('#pd-apply');
+      if (apBtn) apBtn.onclick = () => {
+        const chosen = places.filter(p => p._picked).map(({ _picked, ...rest }) => rest);
+        if (!chosen.length) return showToast('请至少选择 1 张地点卡');
+        close();
+        if (onAddPlaces) onAddPlaces(chosen, targetDay);
+      };
+
+      const nm = ov.querySelector('.planner-modal');
+      const nl = ov.querySelector('.ai-result-wrap');
+      if (nm && prevModalScroll) nm.scrollTop = prevModalScroll;
+      if (nl && prevListScroll) nl.scrollTop = prevListScroll;
+    }
+
+    render();
+    // 若用户直接点开（且之前没有拉过），自动发起一次静默拉取，一步到位！
+    fetchDeck();
+  }
+
+  return { openModal, openBookingParserModal, openPlaceDeckModal, buildMapSearchUrl };
 })();

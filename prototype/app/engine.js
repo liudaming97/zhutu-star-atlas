@@ -339,22 +339,31 @@ const AtlasEngine = (() => {
   }
 
   function getSlotProgress(slot) {
-    if (!slot) return { done: 0, total: 0, pct: 0, nextTask: null, daysUntil: null };
+    if (!slot) return { done: 0, total: 0, pct: 0, msDone: 0, msTotal: 0, lockedDays: 0, totalDays: 0, allReady: false, nextTask: null, daysUntil: null };
     const card = getCard(slot.cardId);
     const ms = (slot.plan && Array.isArray(slot.plan.milestones) && slot.plan.milestones.length)
       ? slot.plan.milestones
       : (card ? buildDefaultMilestones(card) : []);
-    const done = ms.filter(m => m.done).length;
-    const total = ms.length || 1;
+    const msDone = ms.filter(m => m.done).length;
+    const msTotal = ms.length;
+    const totalDays = Math.max(1, Number(slot.plan && slot.plan.days) || (card ? card.minDays : 2) || 2);
+    const lockedMap = (slot.plan && slot.plan.dayLocked && typeof slot.plan.dayLocked === 'object') ? slot.plan.dayLocked : {};
+    let lockedDays = 0;
+    for (let d = 1; d <= totalDays; d++) {
+      if (lockedMap[d] || lockedMap[String(d)]) lockedDays++;
+    }
+    const done = msDone + lockedDays;
+    const total = Math.max(1, msTotal + totalDays);
     const pct = Math.round((done / total) * 100);
-    const nextTask = ms.find(m => !m.done) || null;
+    const allReady = (msTotal > 0 && msDone === msTotal && lockedDays === totalDays);
+    const nextTask = ms.find(m => !m.done) || (lockedDays < totalDays ? { title: `待敲定第 ${Array.from({ length: totalDays }, (_, i) => i + 1).find(d => !(lockedMap[d] || lockedMap[String(d)])) || 1} 天行程` } : null);
     let daysUntil = null;
     if (slot.plan && slot.plan.startDate) {
       const target = new Date(slot.plan.startDate + 'T00:00:00').getTime();
       const today = new Date(); today.setHours(0, 0, 0, 0);
       daysUntil = Math.ceil((target - today.getTime()) / 86400000);
     }
-    return { done, total, pct, nextTask, daysUntil };
+    return { done, total, pct, msDone, msTotal, lockedDays, totalDays, allReady, nextTask, daysUntil };
   }
 
   function extendSlot(uid) {

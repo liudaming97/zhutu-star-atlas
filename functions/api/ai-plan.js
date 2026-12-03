@@ -51,10 +51,11 @@ function buildPrompt(body) {
 - 对应日期天气：${wxLines}
 - 行者特别偏好：${body.userNote || '无特殊限制，兼顾经典地标与小众高质感体验'}
 
-【规划硬标准】
-1. 必须按地理片区顺路编排，避免来回折返；Day 1 考虑航班/高铁落地与办理入住时间，最后一天预留退房与返程赴机场/车站时间。
-2. 若某天天气标注 [有降水]，优先安排室内/半室内高质感体验，并在 rainAlt 字段给出替代方案。
-3. 每天输出 3~4 个精选候选项目（含 1 个地道餐饮或夜景微体验），title 简洁（≤18字），area 写明片区或距酒店大致耗时，why 写一句真正有用的推荐理由（≤28字）。
+【规划硬标准（真实 > 完善 > 丰富）】
+1. 每一个 title 必须是真实存在、能在地图直接搜到的具体地名/景点/街区/餐厅专有名词（如“清水寺”“锦市场”），严禁出现“宗教殿堂”“顶级博物馆”“核心街区”“标志性地标”“自由漫步”“在地老店”等任何虚词或泛指描述！宁可某天只排 1–2 个真实地点，也绝不凑数。
+2. 必须按地理片区顺路编排，避免来回折返；Day 1 考虑航班/高铁落地与入住时间，末日预留退房与返程时间。
+3. 若某天天气标注 [有降水]，优先安排具体真实的室内场馆/商场/老街，并在 rainAlt 写明具体真实室内备选地名。
+4. title 简洁（≤16字，去除一切修饰语），area 写明具体片区或街道，why 写一句客观实用提示（如开放时段/必看点/交通，≤24字）。
 
 【必须严格遵守的 JSON 结构】
 {
@@ -174,6 +175,64 @@ ${raw}`;
       } catch (e) { pErr = e.message; }
     }
     return jsonResp({ ok: false, msg: `AI 解析失败：${pErr}` }, 502);
+  }
+
+  // 必去真实地点卡片篮子模式（真实 > 完善 > 丰富，彻底禁绝空洞修饰词）
+  if (body.mode === 'place_deck') {
+    const dest = String(body.destination || '').trim();
+    if (!dest) return jsonResp({ ok: false, msg: '缺少目的地名称' }, 400);
+    const focusArea = String(body.focusArea || '').trim();
+    const userNote = String(body.userNote || '').trim();
+    const existing = Array.isArray(body.existingNames) ? body.existingNames.filter(Boolean).slice(0, 30) : [];
+    const deckPrompt = `你是严谨的实地旅行地理顾问。请为【${dest}】${focusArea ? `（重点聚焦片区/关键词：${focusArea}）` : ''}提供一批真实可导航的必去具体地点/体验卡片。
+
+【铁律（必须严格遵守）】
+1. 真实 > 完善 > 丰富：每一个 name 必须是真实存在、能在高德地图或 Google Maps 直接搜到确切位置的具体专有名词（如“清水寺”“锦市场”“岚山渡月桥”“先斗町”“东大寺”）。
+2. 严禁泛指与修饰词：绝对禁止出现“顶级博物馆”“宗教殿堂”“老城中轴”“核心街区”“标志性地标”“在地老店”“网红餐厅”“自由漫步”“周边古村”等任何非专有名词或空洞形容词！
+3. 宁缺毋滥：如果你只确定 2–4 个真实地点，就只输出这 2–4 个，绝不编造凑数；通常输出 6–10 个（片区补充时输出 3–5 个）。
+4. 排除已存在地点：${existing.length ? existing.join('、') : '无'}
+5. 参考条件：酒店位置=${body.hotel || '未定'}；同行=${body.companions || '未定'}；额外偏好=${userNote || '经典必去与高口碑在地体验'}。
+
+严格只输出合法 JSON（无 Markdown 代码块）：
+{
+  "places": [
+    {
+      "name": "具体真实地名（≤14字，不带形容词）",
+      "area": "具体片区或街道（如：东山区 / 河原町）",
+      "mapQuery": "地图精确搜索词（如：京都 清水寺）",
+      "duration": "建议耗时（如：2小时 / 1.5小时）",
+      "cat": "地标|街区|自然|展馆|美食|体验",
+      "bookTip": "免预约|建议提前预约|需抢票"
+    }
+  ]
+}`;
+    let dErr = '';
+    for (const model of models) {
+      try {
+        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+        const resp = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts: [{ text: deckPrompt }] }],
+            generationConfig: { responseMimeType: 'application/json', temperature: 0.35, maxOutputTokens: 2048 }
+          })
+        });
+        const payload = await resp.json().catch(() => ({}));
+        if (!resp.ok) {
+          dErr = payload?.error?.message || `HTTP ${resp.status}`;
+          if (resp.status === 401 || resp.status === 403) return jsonResp({ ok: false, code: 'AUTH_ERROR', msg: dErr }, 401);
+          continue;
+        }
+        const txt = payload?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';
+        const data = extractJson(txt);
+        if (data && Array.isArray(data.places)) {
+          console.log(JSON.stringify({ event: 'place_deck_ok', model, dest, cnt: data.places.length, ms: Date.now() - t0 }));
+          return jsonResp({ ok: true, model, places: data.places });
+        }
+      } catch (e) { dErr = e.message; }
+    }
+    return jsonResp({ ok: false, msg: `地点卡片获取失败：${dErr}` }, 502);
   }
 
   if (!body.destination) {

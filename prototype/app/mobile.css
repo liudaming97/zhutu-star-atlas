@@ -179,18 +179,25 @@ html, body {
   /* 2. 子页面顶栏与横向滚动假期池 */
   .sub-topbar {
     padding: calc(10px + env(safe-area-inset-top)) 12px 6px;
-    flex-wrap: wrap; gap: 6px 8px;
+    flex-wrap: wrap; gap: 7px 8px; align-items: center;
   }
-  .sub-topbar .back-btn { padding: 7px 13px; min-height: 36px; font-size: 13px; }
+  .sub-topbar .back-btn { padding: 7px 12px; min-height: 36px; font-size: 13px; white-space: nowrap; flex-shrink: 0; }
   .sub-title-center {
     order: 3; width: 100%; text-align: left;
     display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
   }
-  .sub-title-center h2 { font-size: 19px; letter-spacing: 0.1em; }
-  .sub-title-center p { font-size: 11.5px; margin-top: 0; }
-  .sub-right-tools { margin-left: auto; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .sub-title-center h2 { font-size: 18px; letter-spacing: 0.08em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sub-title-center p { font-size: 11.5px; margin-top: 0; white-space: nowrap; flex-shrink: 0; }
+  .sub-right-tools {
+    margin-left: auto; gap: 6px; flex-wrap: nowrap; justify-content: flex-end;
+    overflow-x: auto; max-width: calc(100vw - 116px); scrollbar-width: none;
+  }
+  .sub-right-tools::-webkit-scrollbar { display: none; }
+  .sub-right-tools .seg-pill,
+  .sub-right-tools .atlas-sort-sel,
+  .sub-right-tools .craft-round { flex-shrink: 0; white-space: nowrap; }
   .sub-right-tools .seg-pill { padding: 6px 10px; font-size: 12px; }
-  .token-pill { padding: 5px 10px; font-size: 11.5px; }
+  .token-pill { padding: 5px 10px; font-size: 11.5px; white-space: nowrap; }
 
   .pool-bar-clean {
     flex-wrap: nowrap; justify-content: flex-start;

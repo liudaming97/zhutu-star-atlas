@@ -951,3 +951,99 @@
   font-size: 12px; color: #c8fff2;
 }
 .ot-note-chip button { background: none; border: none; color: #fca5a5; cursor: pointer; font-size: 13px; padding: 0; }
+
+/* ==================== 必去真实地点篮子（Place Deck）与逐日敲定样式 ==================== */
+.ws-deck-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(192px, 1fr)); gap: 9px; margin-top: 10px;
+}
+.ws-place-card {
+  padding: 10px 11px; border-radius: 11px; cursor: grab;
+  background: rgba(14, 18, 34, 0.78); border: 1.2px solid rgba(242, 212, 138, 0.28);
+  display: flex; flex-direction: column; gap: 5px; transition: all 0.18s;
+}
+.ws-place-card:hover { border-color: #f6dc96; transform: translateY(-1px); }
+.ws-place-card.is-used { border-color: rgba(126, 242, 214, 0.48); background: rgba(12, 34, 34, 0.65); }
+.ws-place-card.is-dragging { opacity: 0.45; cursor: grabbing; }
+.ws-pc-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.ws-pc-cat { font-size: 10.5px; color: #ffe49c; padding: 1px 6px; border-radius: 5px; background: rgba(244, 212, 124, 0.14); }
+.ws-pc-name { font-size: 14.5px; color: #fff7e2; line-height: 1.3; }
+.ws-pc-meta { font-size: 11.5px; color: #9ae8ff; line-height: 1.35; }
+.ws-pc-days { display: flex; flex-wrap: wrap; gap: 4px; margin-top: auto; padding-top: 4px; }
+.ws-pc-put {
+  padding: 2px 7px; border-radius: 6px; font-size: 11px; font-weight: 600; cursor: pointer;
+  background: rgba(126, 242, 214, 0.12); border: 1px solid rgba(126, 242, 214, 0.36); color: #9bf5de;
+}
+.ws-pc-put:hover { background: rgba(126, 242, 214, 0.28); color: #fff; }
+.ws-deck-empty {
+  margin-top: 8px; padding: 14px; border-radius: 10px; text-align: center;
+  background: rgba(255, 248, 226, 0.03); border: 1px dashed rgba(242, 212, 138, 0.24);
+  font-size: 12.5px; color: #bfb4a0; line-height: 1.55;
+}
+.ws-deck-add { display: flex; gap: 7px; flex-wrap: wrap; margin-top: 10px; }
+.ws-deck-add input {
+  flex: 1; min-width: 140px; padding: 7px 10px; border-radius: 8px;
+  background: rgba(8, 11, 20, 0.72); border: 1px solid rgba(242, 212, 138, 0.24); color: #f4ead6; font-size: 13px;
+}
+
+.ws-day-card.is-drop-over {
+  border-color: #7ef2d6 !important; background: rgba(16, 52, 48, 0.55) !important;
+  box-shadow: 0 0 22px rgba(126, 242, 214, 0.32);
+}
+.ws-day-card.is-locked {
+  border-color: rgba(126, 242, 214, 0.58) !important;
+  background: linear-gradient(135deg, rgba(12, 34, 34, 0.64), rgba(14, 18, 34, 0.72)) !important;
+}
+.ws-day-hd-acts { margin-left: auto; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ws-day-subbtn {
+  padding: 3px 9px; border-radius: 999px; font-size: 11.5px; cursor: pointer; white-space: nowrap;
+  background: rgba(244, 212, 124, 0.14); border: 1px solid rgba(244, 212, 124, 0.42); color: #ffe59e;
+}
+.ws-lock-btn {
+  padding: 4px 11px; border-radius: 999px; font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap;
+  background: rgba(255, 255, 255, 0.06); border: 1.2px solid rgba(242, 212, 138, 0.38); color: #f4ead6;
+  transition: all 0.18s;
+}
+.ws-lock-btn:hover { border-color: #7ef2d6; color: #fff; }
+.ws-lock-btn.is-locked {
+  background: rgba(126, 242, 214, 0.20); border-color: #7ef2d6; color: #b8fff0;
+}
+.ws-locked-list { display: flex; flex-direction: column; gap: 6px; }
+.ws-locked-row {
+  display: flex; align-items: center; gap: 9px; padding: 7px 10px; border-radius: 9px;
+  background: rgba(8, 14, 22, 0.52); border: 1px solid rgba(126, 242, 214, 0.20);
+}
+.ws-locked-idx {
+  width: 20px; height: 20px; border-radius: 50%; flex-shrink: 0; font-size: 11px; font-weight: 700;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: rgba(126, 242, 214, 0.22); color: #9bf5de;
+}
+.ws-locked-txt { flex: 1; font-size: 13.5px; color: #f5ecd6; line-height: 1.45; }
+.ws-drop-hint {
+  font-size: 12.5px; color: #9c927e; padding: 10px 8px; text-align: center;
+  border: 1px dashed rgba(242, 212, 138, 0.20); border-radius: 9px;
+}
+
+/* ==================== 手机竖屏顶栏防拥挤换行精调 ==================== */
+@media (max-width: 768px) {
+  .ws-topbar {
+    display: grid !important;
+    grid-template-columns: auto 1fr;
+    gap: 8px 10px !important;
+    align-items: center !important;
+    padding: calc(10px + env(safe-area-inset-top)) 12px 10px !important;
+  }
+  .ws-topbar .back-btn { padding: 7px 12px; min-height: 36px; font-size: 13px; white-space: nowrap; }
+  .ws-top-title { min-width: 0; text-align: left !important; }
+  .ws-top-title h2 { font-size: 16.5px !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ws-top-title span { display: block; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ws-top-actions {
+    grid-column: 1 / -1;
+    display: flex !important; flex-wrap: nowrap !important; gap: 7px !important;
+    overflow-x: auto; scrollbar-width: none; padding-bottom: 2px;
+  }
+  .ws-top-actions::-webkit-scrollbar { display: none; }
+  .ws-top-actions button { flex-shrink: 0; white-space: nowrap !important; padding: 7px 11px !important; font-size: 12.5px !important; min-height: 36px !important; }
+  .ws-deck-grid { grid-template-columns: 1fr 1fr; }
+  .ws-day-hd { gap: 6px; }
+  .ws-day-hd-acts { width: 100%; margin-left: 0; justify-content: flex-end; }
+}
