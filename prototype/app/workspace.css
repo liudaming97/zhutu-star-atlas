@@ -1599,6 +1599,10 @@ body.ws-open #map-bg-wrap { visibility: hidden !important; }
   min-width: 28px; width: 28px; height: 28px; padding: 0; border-radius: 50%;
   background: #1e1b4b; border-color: #fde68a; font-size: 14px;
 }
+.rm-pin.is-hub {
+  min-width: 28px; width: 28px; height: 28px; padding: 0; border-radius: 50%;
+  background: #0c4a6e; border-color: #7dd3fc; color: #ffffff; font-size: 14px;
+}
 .rm-pop { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: #1e293b; min-width: 140px; }
 .rm-pop strong { font-size: 12px; }
 .rm-pop span { font-weight: 700; font-size: 13.5px; color: #0f172a; }

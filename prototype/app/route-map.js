@@ -183,6 +183,35 @@ const RouteMap = (() => {
     return out;
   }
 
+  function extractHubInfo(card, ws, stops) {
+    const rawTrans = (ws.bookings && ws.bookings.transport) ? String(ws.bookings.transport).trim() : '';
+    const baseCity = String(card.title || '').split(/[与和·\-/]/)[0].trim() || card.title;
+    const isRailDefault = card.regionId === 'china' && (card.travelHours || 3) <= 4.5 && card.tier === 'stone';
+    const isRailText = s => /高铁|动车|火车|列车|车站|站$|^[GDZTKC]\d{1,4}/i.test(String(s || ''));
+
+    if (rawTrans) {
+      const parts = rawTrans.split(/→|->|至|到/);
+      const tail = (parts.length > 1 ? parts[parts.length - 1] : rawTrans)
+        .replace(/\b\d{1,2}:\d{2}\b/g, '')
+        .replace(/（[^）]*）|\([^)]*\)/g, '')
+        .trim();
+      if (tail && tail.length >= 2) {
+        const rail = isRailText(rawTrans);
+        return { name: tail, icon: rail ? '🚄' : '✈', label: rail ? '抵离车站' : '抵离机场' };
+      }
+    }
+
+    // 若未填大交通，优先识别首日/末日行程里已出现的真实车站或机场
+    const hubStop = (stops || []).find(s => (s.day === 1 || s.day === (ws.days || 1)) && /机场|高铁站|火车站|客运站|码头|港口|站$|Airport|Station/i.test(s.clean));
+    if (hubStop) {
+      const rail = isRailText(hubStop.clean);
+      return { name: hubStop.clean, icon: rail ? '🚄' : '✈', label: rail ? '抵离车站' : '抵离交通枢纽' };
+    }
+
+    const fallbackName = `${baseCity}${isRailDefault ? '高铁站' : '机场'}`;
+    return { name: fallbackName, icon: isRailDefault ? '🚄' : '✈', label: isRailDefault ? '抵离车站' : '抵离机场' };
+  }
+
   /* 挂载交互式逐日规划地图到指定容器 */
   function mount(hostEl, { card, ws, isJMode = false, onPersist = null, onDayFilter = null }) {
     if (!hostEl || typeof L === 'undefined') return null;
@@ -192,6 +221,7 @@ const RouteMap = (() => {
     const useGcj02 = card.regionId === 'china';
     const stops = extractStops(card, ws, isJMode);
     const hotelName = (ws.bookings && ws.bookings.hotel) ? String(ws.bookings.hotel).trim() : '';
+    const hubInfo = extractHubInfo(card, ws, stops);
 
     let activeDay = 0; // 0 = 全部
     let isFullscreen = false;
@@ -256,7 +286,7 @@ const RouteMap = (() => {
       const boundsPts = [];
       let locatedCnt = 0, unlocatedCnt = 0, relaxCnt = 0;
 
-      // 1. 酒店大本营坐标
+      // 1. 酒店大本营坐标 + 抵离交通枢纽坐标（首日/末日/全部视图展示并连线）
       const hClean = cleanPlaceName(hotelName);
       const hCoord = hClean ? getCachedCoord(hClean, null, null) : null;
       let hotelPt = null;
@@ -274,7 +304,27 @@ const RouteMap = (() => {
         boundsPts.push(hotelPt);
       }
 
-      // 2. 按天绘制标点（按日期标 D1/D2… 不重复标次序）并串联酒店与当日动线
+      const hubClean = hubInfo ? cleanPlaceName(hubInfo.name) : '';
+      const hubCoord = hubClean ? getCachedCoord(hubClean, null, null) : null;
+      const showHub = activeDay === 0 || activeDay === 1 || activeDay === days;
+      let hubPt = null;
+      if (hubCoord && showHub) {
+        hubPt = toDisplayCoord(hubCoord.lat, hubCoord.lng, useGcj02);
+        const hubIcon = L.divIcon({
+          className: 'rm-pin-host',
+          html: `<div class="rm-pin is-hub">${hubInfo.icon}</div>`,
+          iconSize: [28, 28],
+          iconAnchor: [14, 14]
+        });
+        const hubM = L.marker(hubPt, { icon: hubIcon, zIndexOffset: 280 })
+          .bindPopup(`<div class="rm-pop"><strong>${hubInfo.icon} ${hubInfo.label}</strong><span>${escHtml(hubInfo.name)}</span><a href="${buildNavUrl(card, hubInfo.name)}" target="_blank" rel="noopener">📍 打开导航</a></div>`);
+        hubM.addTo(layerGroup);
+        boundsPts.push(hubPt);
+      }
+
+      const nearPt = (a, b) => a && b && Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.0025;
+
+      // 2. 按天绘制标点（按日期标 D1/D2… 不重复标次序）并串联交通枢纽、酒店与当日动线
       for (let d = 1; d <= days; d++) {
         if (activeDay !== 0 && activeDay !== d) continue;
         const color = DAY_COLORS[(d - 1) % DAY_COLORS.length];
@@ -299,13 +349,22 @@ const RouteMap = (() => {
           mk.addTo(layerGroup);
           markersByKey.set(s.key, { marker: mk, pt });
         });
-        if (linePts.length) {
-          let routePts = [...linePts];
-          if (hotelPt) {
-            if (days === 1) routePts = [hotelPt, ...linePts];
-            else if (d === 1) routePts = [...linePts, hotelPt];
-            else if (d === days) routePts = [hotelPt, ...linePts];
-            else routePts = [hotelPt, ...linePts, hotelPt];
+        if (linePts.length || (hubPt && hotelPt && (d === 1 || d === days))) {
+          const routePts = [];
+          const pushPt = p => { if (p && (!routePts.length || !nearPt(routePts[routePts.length - 1], p))) routePts.push(p); };
+          if (d === 1) {
+            pushPt(hubPt);
+            linePts.forEach(pushPt);
+            pushPt(hotelPt);
+            if (days === 1) pushPt(hubPt);
+          } else if (d === days) {
+            pushPt(hotelPt);
+            linePts.forEach(pushPt);
+            pushPt(hubPt);
+          } else {
+            pushPt(hotelPt);
+            linePts.forEach(pushPt);
+            pushPt(hotelPt);
           }
           if (routePts.length >= 2) {
             L.polyline(routePts, { color, weight: 3.2, opacity: 0.86, dashArray: '7 6' }).addTo(layerGroup);
@@ -324,9 +383,10 @@ const RouteMap = (() => {
       }
 
       const parts = [`已定位 ${locatedCnt} 处地点`];
-      if (hCoord) parts.push('含酒店');
-      if (unlocatedCnt > 0) parts.push(`待匹配/未定位 ${unlocatedCnt} 处`);
-      if (relaxCnt > 0) parts.push(`休整留白 ${relaxCnt} 项`);
+      if (hubPt) parts.push(`含${hubInfo.icon}枢纽`);
+      if (hCoord) parts.push('含🏨酒店');
+      if (unlocatedCnt > 0) parts.push(`未定位 ${unlocatedCnt} 处`);
+      if (relaxCnt > 0) parts.push(`休整 ${relaxCnt} 项`);
       statusEl.textContent = parts.join(' · ') + '（点标点看详情与导航）';
     }
 
@@ -357,6 +417,9 @@ const RouteMap = (() => {
       };
       if (hotelName && needsLookup(cleanPlaceName(hotelName))) {
         queue.push({ clean: cleanPlaceName(hotelName), query: hotelName });
+      }
+      if (hubInfo && needsLookup(cleanPlaceName(hubInfo.name)) && !queue.some(q => q.clean === cleanPlaceName(hubInfo.name))) {
+        queue.push({ clean: cleanPlaceName(hubInfo.name), query: hubInfo.name });
       }
       stops.forEach(s => {
         if (s.skipGeo) return;
