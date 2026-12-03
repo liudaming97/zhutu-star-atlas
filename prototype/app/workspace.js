@@ -1363,9 +1363,9 @@ const CastWorkspace = (() => {
           <div class="ws-top-center">
             <div class="ws-top-line1">
               <h2 class="serif">${card.title}</h2>
-              <span class="ws-top-pct">${readyMode ? `✦ 待出行 · ${countdownTxt}` : `${pct}%`}</span>
+              ${!readyMode ? `<span class="ws-top-pct">${pct}%</span>` : ''}
             </div>
-            ${!readyMode ? `<div class="ws-top-prog"><i style="width:${pct}%"></i></div>` : ''}
+            ${readyMode ? `<div class="ws-top-sub">✦ 待出行 · ${countdownTxt}</div>` : `<div class="ws-top-prog"><i style="width:${pct}%"></i></div>`}
           </div>
           <div class="ws-top-right-grp">
             ${readyMode ? `<button type="button" class="ws-tb-edit-pill" id="ws-enter-edit">✎ 编辑</button>` : (ws.readyToDepart ? `<button type="button" class="ws-tb-edit-pill is-ready" id="ws-back-ready">🗺 纯净路书</button>` : '')}

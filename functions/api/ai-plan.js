@@ -282,6 +282,33 @@ export async function onRequestPost({ request, env }) {
     }
   }
 
+  // 3.6 批量地点经纬度解析模式（解决海外地名中文译名无法被 OSM 命中的痛点）
+  if (body.mode === 'geocode_batch') {
+    const dest = String(body.destination || '').trim();
+    const places = Array.isArray(body.places) ? body.places.map(x => String(x || '').trim()).filter(Boolean).slice(0, 24) : [];
+    if (!places.length) return jsonResp({ ok: false, msg: '缺少地点列表' }, 400);
+    const cLat = Number(body.centerLat), cLng = Number(body.centerLng);
+    const centerHint = (Number.isFinite(cLat) && Number.isFinite(cLng)) ? `（目的地中心参考坐标：${cLat.toFixed(3)}, ${cLng.toFixed(3)}）` : '';
+    const geoPrompt = `你是严谨的地理坐标检索助手。请为【${dest}】${centerHint}的以下具体地点/车站/街道/酒店返回其真实 WGS-84 经纬度坐标。
+地点列表：${JSON.stringify(places)}
+要求：
+1. 尽量给出精确到小数点后 4 位的真实 WGS-84 坐标；
+2. 若某项是“躺平休息/自由活动”等非具体地点，或你无法确认其大致位置，则 lat 和 lng 填 null，绝不瞎编远离该城市的坐标。
+3. name 字段必须与输入地点列表中的原字符串一字不差。
+严格只输出合法 JSON（无 Markdown 代码块）：
+{"coords":[{"name":"原地点名","lat":55.7905,"lng":49.1135}]}`;
+
+    const res = await callGeminiWithFallback(apiKey, models, geoPrompt, { expectJson: true, temperature: 0.1, maxTokens: 1024 });
+    if (!res.ok) return jsonResp({ ok: false, msg: `AI 坐标解析失败：${res.err}` }, res.authError ? 401 : 502);
+    try {
+      const data = extractJson(res.text);
+      const list = Array.isArray(data && data.coords) ? data.coords : [];
+      return jsonResp({ ok: true, model: res.model, coords: list });
+    } catch (e) {
+      return jsonResp({ ok: false, msg: `坐标 JSON 解析失败：${e.message}` }, 502);
+    }
+  }
+
   // 4. 整套按日排程模式
   if (!body.destination) return jsonResp({ ok: false, code: 'MISSING_DEST', msg: '缺少目的地名称' }, 400);
   const res = await callGeminiWithFallback(apiKey, models, buildPlanPrompt(body), { expectJson: true, temperature: 0.65, maxTokens: 3500 });

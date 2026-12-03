@@ -1318,6 +1318,7 @@
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 0;
 }
 .ws-top-pct { font-size: 12px; font-weight: 700; color: #7ef2d6; flex-shrink: 0; font-variant-numeric: tabular-nums; }
+.ws-top-sub { font-size: 11.5px; font-weight: 600; color: #7ef2d6; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ws-top-prog {
   height: 4px; border-radius: 99px; background: rgba(255, 255, 255, 0.10); overflow: hidden; margin-top: 5px;
 }

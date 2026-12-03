@@ -64,10 +64,45 @@ const RouteMap = (() => {
     return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
   }
 
+  async function geocodeBatchViaAI(names, card) {
+    if (!names || !names.length) return {};
+    let savedKey = '';
+    try { savedKey = localStorage.getItem('zhutu_user_gemini_key_v1') || ''; } catch (_) {}
+    try {
+      const resp = await fetch('/api/ai-plan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'geocode_batch',
+          destination: card.title,
+          centerLat: card.lat,
+          centerLng: card.lng,
+          places: names,
+          apiKey: savedKey || undefined
+        })
+      });
+      const data = await resp.json().catch(() => ({}));
+      const out = {};
+      if (resp.ok && data.ok && Array.isArray(data.coords)) {
+        data.coords.forEach(it => {
+          if (!it || !it.name) return;
+          const lat = Number(it.lat), lng = Number(it.lng);
+          if (isReasonableCoord(lat, lng, card)) {
+            out[String(it.name).trim()] = { lat, lng, src: 'ai_geo' };
+          }
+        });
+      }
+      return out;
+    } catch (_) {
+      return {};
+    }
+  }
+
   async function geocodePlace(query, card) {
     const clean = cleanPlaceName(query);
     if (!clean || SKIP_RE.test(clean)) return null;
-    const fullQ = clean.includes(card.title) ? clean : `${card.title} ${clean}`;
+    const baseCity = String(card.title || '').split(/[与和·\-/]/)[0].trim() || card.title;
+    const fullQ = clean.includes(baseCity) ? clean : `${baseCity} ${clean}`;
 
     // 源 1：开源 Photon (OSM, 带城市中心坐标偏置，CORS 友好且免 Key)
     try {
@@ -198,8 +233,8 @@ const RouteMap = (() => {
         maxZoom: 18
       }).addTo(map);
     } else {
-      L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
-        subdomains: 'abcd',
+      // Esri ArcGIS World Street Map：全球清晰路网底图，免 API Key，国内与海外均可稳定加载
+      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
         maxZoom: 18
       }).addTo(map);
     }
@@ -306,7 +341,11 @@ const RouteMap = (() => {
 
     (async () => {
       const queue = [];
-      if (hotelName && !ws.geoCache[cleanPlaceName(hotelName)]) {
+      const needsLookup = name => {
+        const hit = ws.geoCache[name];
+        return !(hit && typeof hit === 'object' && isReasonableCoord(hit.lat, hit.lng, card));
+      };
+      if (hotelName && needsLookup(cleanPlaceName(hotelName))) {
         queue.push({ clean: cleanPlaceName(hotelName), query: hotelName });
       }
       stops.forEach(s => {
@@ -315,20 +354,41 @@ const RouteMap = (() => {
           ws.geoCache[s.clean] = { lat: s.seedLat, lng: s.seedLng, src: 'ai' };
           return;
         }
-        if (!ws.geoCache[s.clean] && !queue.some(q => q.clean === s.clean)) {
+        if (needsLookup(s.clean) && !queue.some(q => q.clean === s.clean)) {
           queue.push({ clean: s.clean, query: s.mapQuery || s.clean });
         }
       });
       if (!queue.length) return;
-      statusEl.textContent = `正在为 ${queue.length} 处地点匹配真实地理坐标…`;
+      statusEl.textContent = `正在为 ${queue.length} 处地点智能解析真实坐标…`;
+
+      // 第一步：一次批量走 Gemini 坐标解析（精准识别俄/日/欧/中译地名，如“喀山站”“鲍曼步行街”）
       let changed = false;
-      for (const item of queue.slice(0, 14)) {
+      const aiMap = await geocodeBatchViaAI(queue.map(q => q.clean), card);
+      if (destroyed) return;
+      const remain = [];
+      queue.forEach(item => {
+        if (aiMap[item.clean]) {
+          ws.geoCache[item.clean] = aiMap[item.clean];
+          changed = true;
+        } else {
+          remain.push(item);
+        }
+      });
+      if (changed && !destroyed) {
+        if (onPersist) onPersist();
+        redrawLayers(true);
+      }
+
+      // 第二步：仅对 AI 未命中的极少数项走 Photon/OSM 免费兜底
+      for (const item of remain.slice(0, 8)) {
         if (destroyed) return;
         const hit = await geocodePlace(item.query, card);
-        ws.geoCache[item.clean] = hit || 'miss';
-        changed = true;
-        if (hit && !destroyed) redrawLayers(true);
-        await new Promise(r => setTimeout(r, 220));
+        if (hit) {
+          ws.geoCache[item.clean] = hit;
+          changed = true;
+          if (!destroyed) redrawLayers(true);
+        }
+        await new Promise(r => setTimeout(r, 200));
       }
       if (changed && onPersist) onPersist();
       if (!destroyed) redrawLayers(true);
