@@ -325,6 +325,7 @@ const AtlasEngine = (() => {
       dayItems: Array.isArray(base.dayItems) ? base.dayItems : null,
       dayLocked: (base.dayLocked && typeof base.dayLocked === 'object') ? Object.assign({}, base.dayLocked) : {},
       placeDeck: Array.isArray(base.placeDeck) ? [...base.placeDeck] : [],
+      geoCache: (base.geoCache && typeof base.geoCache === 'object') ? Object.assign({}, base.geoCache) : {},
       tripDraft: (base.tripDraft && typeof base.tripDraft === 'object') ? base.tripDraft : { checked: {}, photos: [], notes: [] },
       bookings: Object.assign({ transport: '', hotel: '', notes: '' }, base.bookings || {}),
       jSchedule: Array.isArray(base.jSchedule) ? base.jSchedule : [],

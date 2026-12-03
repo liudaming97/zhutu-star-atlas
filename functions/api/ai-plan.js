@@ -145,7 +145,7 @@ function buildPlanPrompt(body) {
 2. 按地理片区顺路编排；降水日优先排具体真实室内场馆。
 
 【严格 JSON 格式】
-{"summary":"一句凝练整体策略","days":[{"day":1,"theme":"当日片区主题","items":[{"time":"14:30","title":"具体真实地名","area":"具体片区","why":"客观实用提示","rainAlt":"具体室内备选地名"}]}]}`;
+{"summary":"一句凝练整体策略","days":[{"day":1,"theme":"当日片区主题","items":[{"time":"14:30","title":"具体真实地名","area":"具体片区","lat":35.01,"lng":135.76,"why":"客观实用提示","rainAlt":"具体室内备选地名"}]}]}`;
 }
 
 export async function onRequestPost({ request, env }) {
@@ -222,7 +222,7 @@ export async function onRequestPost({ request, env }) {
 6. 酒店=${body.hotel || '未定'}；同行=${body.companions || '未定'}；偏好=${userNote || '经典地标与非景点体验兼顾'}。
 
 严格只输出合法 JSON（无 Markdown 代码块）：
-{"places":[{"name":"具体真实地名(≤15字)","area":"具体片区/街道","mapQuery":"地图精确搜索词","duration":"建议耗时","cat":"地标|Citywalk|夜市美食|运动休闲|展馆|远郊跳岛","stamina":2,"isRemote":false,"remoteTip":"若isRemote为true简述往返交通耗时否则留空","bookTip":"免预约|建议提前预约|需抢票"}]}`;
+{"places":[{"name":"具体真实地名(≤15字)","area":"具体片区/街道","mapQuery":"地图精确搜索词","lat":35.01,"lng":135.76,"duration":"建议耗时","cat":"地标|Citywalk|夜市美食|运动休闲|展馆|远郊跳岛","stamina":2,"isRemote":false,"remoteTip":"若isRemote为true简述往返交通耗时否则留空","bookTip":"免预约|建议提前预约|需抢票"}]}`;
 
     const res = await callGeminiWithFallback(apiKey, models, deckPrompt, { expectJson: true, temperature: 0.35, maxTokens: 2048 });
     if (!res.ok) return jsonResp({ ok: false, msg: `地点卡片获取失败：${res.err}` }, res.authError ? 401 : 502);

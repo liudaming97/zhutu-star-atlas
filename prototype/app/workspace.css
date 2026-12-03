@@ -1529,3 +1529,119 @@ body.ws-open #map-bg-wrap { visibility: hidden !important; }
   .ws-anc-item { gap: 5px; }
   .ws-anc-item .ws-ord-btns { display: none; }
 }
+
+/* ==================== 待出行纯净路书视图 + 逐日规划路线地图 ==================== */
+.ws-topbar.is-clean { grid-template-columns: 38px minmax(0, 1fr) auto !important; }
+.ws-top-right-grp { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.ws-tb-edit-pill {
+  height: 36px; padding: 0 11px; border-radius: 9px; cursor: pointer; white-space: nowrap;
+  font-size: 12.5px; font-weight: 700;
+  background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.16); color: #f2e8d4;
+}
+.ws-tb-edit-pill.is-ready { background: rgba(45, 212, 191, 0.16); border-color: rgba(45, 212, 191, 0.52); color: #a7ffec; }
+
+.ws-ready-anchor {
+  display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center;
+  padding: 10px 13px; border-radius: 12px; font-size: 12.5px; color: #dcd2be;
+  background: #111828; border: 1px solid rgba(45, 212, 191, 0.26);
+}
+.ws-ready-split {
+  display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 14px; align-items: start;
+}
+.ws-map-card {
+  position: sticky; top: 10px;
+  border-radius: 15px; overflow: hidden;
+  background: #0e1424; border: 1.4px solid rgba(45, 212, 191, 0.34);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.42);
+}
+.ws-edit-map-box {
+  border-radius: 12px; overflow: hidden; border: 1.2px solid rgba(45, 212, 191, 0.34);
+  background: #0e1424;
+}
+.rm-wrap { display: flex; flex-direction: column; width: 100%; }
+.rm-wrap.is-full {
+  position: fixed; inset: 0; z-index: 420; background: #090c18;
+  padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom);
+}
+.rm-toolbar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 8px 10px; background: #0c1120; border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.rm-day-pills { display: flex; gap: 5px; overflow-x: auto; scrollbar-width: none; min-width: 0; }
+.rm-day-pills::-webkit-scrollbar { display: none; }
+.rm-pill {
+  flex-shrink: 0; display: inline-flex; align-items: center; gap: 5px;
+  padding: 4px 10px; border-radius: 999px; cursor: pointer; font-size: 12px; font-weight: 700;
+  background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.12); color: #cbd5e1;
+}
+.rm-pill i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.rm-pill.on { background: #1e2c44; border-color: #7ef2d6; color: #fff; }
+.rm-expand-btn {
+  flex-shrink: 0; padding: 4px 9px; border-radius: 7px; cursor: pointer; font-size: 11.5px; font-weight: 600;
+  background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.16); color: #e2e8f0;
+}
+.rm-canvas { width: 100%; height: 340px; background: #111827; z-index: 1; }
+.ws-edit-map-box .rm-canvas { height: 270px; }
+.rm-wrap.is-full .rm-canvas { flex: 1; height: auto !important; }
+.rm-status {
+  padding: 6px 10px; font-size: 11.5px; color: #94a3b8; background: #0b101d;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+.rm-pin-host { background: transparent !important; border: none !important; }
+.rm-pin {
+  width: 26px; height: 26px; border-radius: 50%; color: #08101c; font-size: 12px; font-weight: 800;
+  display: flex; align-items: center; justify-content: center;
+  border: 2px solid #ffffff; box-shadow: 0 3px 10px rgba(0, 0, 0, 0.55);
+}
+.rm-pin.is-hotel {
+  width: 28px; height: 28px; background: #1e1b4b; border-color: #fde68a; font-size: 14px;
+}
+.rm-pop { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: #1e293b; min-width: 140px; }
+.rm-pop strong { font-size: 12px; }
+.rm-pop span { font-weight: 700; font-size: 13.5px; color: #0f172a; }
+.rm-pop a { color: #0f766e; font-weight: 700; text-decoration: none; margin-top: 2px; }
+
+.ws-ready-days { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.ws-ready-day-card {
+  padding: 12px 13px; border-radius: 14px; transition: opacity 0.2s;
+  background: #121728; border: 1.2px solid rgba(148, 163, 184, 0.20);
+}
+.ws-ready-day-card.is-dim { opacity: 0.36; }
+.ws-ready-day-hd { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-bottom: 9px; font-size: 13px; color: #cbd5e1; }
+.ws-day-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+.ws-ready-day-hd strong { color: #fff6dc; font-size: 15px; }
+.ws-ready-stops { display: flex; flex-direction: column; gap: 7px; }
+.ws-ready-stop {
+  display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; cursor: pointer;
+  background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.07); transition: border-color 0.15s;
+}
+.ws-ready-stop:hover { border-color: rgba(126, 242, 214, 0.45); background: rgba(126, 242, 214, 0.07); }
+.ws-ready-num {
+  width: 22px; height: 22px; border-radius: 50%; flex-shrink: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 11.5px; font-weight: 800; color: #08111c;
+}
+.ws-ready-stop-txt { flex: 1; min-width: 0; }
+.ws-ready-stop-txt strong { display: block; font-size: 13.5px; color: #f8f2e4; line-height: 1.35; }
+.ws-ready-stop-txt em { display: block; font-style: normal; font-size: 11.5px; color: #94a3b8; margin-top: 2px; }
+.ws-ready-rest { font-size: 12.5px; color: #94a3b8; padding: 4px 2px; }
+
+.ws-ready-more {
+  margin-top: 4px; padding: 11px 13px; border-radius: 12px;
+  background: rgba(255, 255, 255, 0.035); border: 1px dashed rgba(255, 255, 255, 0.16);
+}
+.ws-ready-more summary { cursor: pointer; font-size: 13px; color: #cbd5e1; font-weight: 600; }
+.ws-ready-more-body { margin-top: 10px; display: flex; flex-direction: column; gap: 10px; }
+.ws-ready-ms-mini { display: flex; flex-wrap: wrap; gap: 6px; }
+.ws-ready-ms-mini span {
+  font-size: 11.5px; padding: 3px 8px; border-radius: 6px;
+  background: rgba(255, 255, 255, 0.05); color: #94a3b8;
+}
+.ws-ready-ms-mini span.is-ok { background: rgba(45, 212, 191, 0.14); color: #9cf5df; }
+.ws-ready-more-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+@media (max-width: 780px) and (orientation: portrait) {
+  .ws-ready-split { grid-template-columns: 1fr; }
+  .ws-map-card { position: static; }
+  .rm-canvas { height: 280px; }
+}

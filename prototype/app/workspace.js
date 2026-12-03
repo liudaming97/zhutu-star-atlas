@@ -732,7 +732,10 @@ const CastWorkspace = (() => {
     }
 
     let activeTab = 'route'; // 常态仅两页：'route'（行程规划）| 'timeline'（筹备清单）
-    let editingSetup = !ws.setupConfirmed; // 首次必经「定档期与同行」，确认后收起
+    let readyMode = !!ws.readyToDepart; // 正式待出行态默认进纯净路书 + 规划地图视图
+    let editingSetup = !ws.setupConfirmed && !readyMode; // 首次必经「定档期与同行」，确认后收起
+    let showEditMap = false; // 编辑态可折叠路线地图预览
+    let activeMapCtrl = null;
     let showMoreMenu = false;
     let showManualAdd = false;
     let deckCollapsed = false;
@@ -744,7 +747,8 @@ const CastWorkspace = (() => {
     ov.className = 'ws-fullscreen';
     document.body.classList.add('ws-open');
     document.body.appendChild(ov);
-    const removeOv = () => { document.body.classList.remove('ws-open'); ov.remove(); };
+    const destroyMap = () => { if (activeMapCtrl) { activeMapCtrl.destroy(); activeMapCtrl = null; } };
+    const removeOv = () => { destroyMap(); document.body.classList.remove('ws-open'); ov.remove(); };
 
     function persist() {
       const info = calcLeaveRange(ws.startDate, ws.days);
@@ -828,6 +832,7 @@ const CastWorkspace = (() => {
   }
 
   function render(resetScroll = false) {
+      destroyMap();
       const oldPane = ov.querySelector('.ws-scroll-pane');
       const prevScrollTop = resetScroll ? 0 : (oldPane ? oldPane.scrollTop : 0);
       const info = calcLeaveRange(ws.startDate, ws.days);
@@ -1095,6 +1100,9 @@ const CastWorkspace = (() => {
               </div>` : ''}
           </div>`;
 
+        const editMapBtnHtml = `<button type="button" class="ws-btn-ghost ${showEditMap ? 'on' : ''}" id="ws-toggle-edit-map" style="flex-shrink:0">🗺 路线图 ${showEditMap ? '▴' : '▾'}</button>`;
+        const editMapBoxHtml = showEditMap ? `<div class="ws-edit-map-box"><div id="ws-route-map-host"></div></div>` : '';
+
         const daysColumnHtml = !isJMode
           ? `<div class="ws-sec-block is-step2 ws-days-col">
               <div class="ws-sec-block-hd">
@@ -1103,7 +1111,9 @@ const CastWorkspace = (() => {
                   <h3 class="serif">逐日行程排布（${lockedDaysCnt}/${ws.days}天已敲定）</h3>
                   <p>点 ⋮⋮ 拿起或拖曳换天 · 留意每日精力条，排妥后敲定本日</p>
                 </div>
+                ${editMapBtnHtml}
               </div>
+              ${editMapBoxHtml}
               <div class="ws-days-list">
                 ${ws.dayItems.map((d, di) => {
                   const dayNum = d.day;
@@ -1175,7 +1185,9 @@ const CastWorkspace = (() => {
                         <h3 class="serif">J人精密时刻表（${lockedDaysCnt}/${ws.days}天已敲定）</h3>
                         <p>已按行者档案应用 J人视图 · 拖入或拿起卡片后微调时段</p>
                       </div>
+                      ${editMapBtnHtml}
                     </div>
+                    ${editMapBoxHtml}
                     <div class="ws-days-list">
                       ${Array.from({ length: ws.days }, (_, di) => {
                         const dayNum = di + 1;
@@ -1272,47 +1284,124 @@ const CastWorkspace = (() => {
           </div>`;
       }
 
+      const curIsJ = (AtlasEngine.getProfileStats().profile.planStyle || 'P') === 'J';
       const endDateShort = formatCNDate(addDaysISO(ws.startDate, Math.max(0, ws.days - 1)));
+      const dayColors = (typeof RouteMap !== 'undefined' && RouteMap.DAY_COLORS) ? RouteMap.DAY_COLORS : ['#2dd4bf', '#f59e0b', '#38bdf8', '#a78bfa', '#fb7185'];
+
+      const renderReadyPureHtml = () => {
+        const hotelTxt = (ws.bookings && ws.bookings.hotel) ? ws.bookings.hotel.trim() : '';
+        const daysHtml = Array.from({ length: ws.days }, (_, di) => {
+          const dayNum = di + 1;
+          const dayISO = addDaysISO(ws.startDate, di);
+          const dw = wxCached && wxCached.days ? wxCached.days.find(x => x.day === dayNum) : null;
+          const dc = dayColors[di % dayColors.length];
+          let stopsList = [];
+          if (curIsJ) {
+            stopsList = (ws.jSchedule || [])
+              .filter(x => Number(x.day) === dayNum && String(x.title || '').trim())
+              .sort((a, b) => String(a.time || '').localeCompare(String(b.time || '')))
+              .map(r => ({ title: r.title, time: r.time || '', note: r.note || '', meta: findItemMeta(ws, `${r.title} ${r.note}`, r) }));
+          } else {
+            const dObj = (ws.dayItems || []).find(x => Number(x.day) === dayNum) || (ws.dayItems && ws.dayItems[di]);
+            stopsList = ((dObj && Array.isArray(dObj.anchors)) ? dObj.anchors : [])
+              .filter(a => String(a || '').trim())
+              .map(a => ({ title: String(a).trim(), time: '', note: '', meta: findItemMeta(ws, a) }));
+          }
+          return `
+            <div class="ws-ready-day-card" data-ready-day="${dayNum}">
+              <div class="ws-ready-day-hd">
+                <i class="ws-day-dot" style="background:${dc}"></i>
+                <strong>Day ${dayNum}</strong>
+                <span>${formatCNDateWithWeekday(dayISO)}</span>
+                <span class="ws-day-wx-pill" data-day-wx="${dayNum}">${dw ? `${dw.ico} ${dw.tMin}°~${dw.tMax}° ${dw.text}` : ''}</span>
+              </div>
+              ${renderDayLogisticsBar(card, ws, di)}
+              <div class="ws-ready-stops">
+                ${stopsList.length ? stopsList.map((st, si) => `
+                  <div class="ws-ready-stop" data-map-focus="${dayNum}:${si}" title="点击在地图上定位该地点">
+                    <span class="ws-ready-num" style="background:${dc}">${si + 1}</span>
+                    ${st.time ? `<span class="tut-time-tag">${st.time}</span>` : ''}
+                    <div class="ws-ready-stop-txt">
+                      <strong>${st.title}</strong>
+                      ${st.note ? `<em>${st.note}</em>` : ''}
+                    </div>
+                    <span class="ws-pc-st ${st.meta.stamina === 0 ? 'is-zero' : (st.meta.stamina >= 5 ? 'is-high' : '')}">⚡${st.meta.stamina}</span>
+                    <a class="ws-ms-link" href="${buildPlaceNavUrl(card, `${card.title} ${st.title}`)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">📍 导航</a>
+                  </div>`).join('') : `<div class="ws-ready-rest">自由休整 / 随性漫步</div>`}
+              </div>
+            </div>`;
+        }).join('');
+
+        return `
+          <div class="ws-ready-anchor">
+            <span>📅 ${formatCNDate(ws.startDate)}–${endDateShort} · ${ws.days}天${Math.max(1, ws.days - 1)}晚 · ${ws.companions.mode}${ws.companions.count}人</span>
+            <span>✈ ${inferOriginRoute(card, ws)}</span>
+            ${hotelTxt ? `<span>🏨 ${hotelTxt} <a class="ws-ms-link" href="${buildPlaceNavUrl(card, `${card.title} ${hotelTxt}`)}" target="_blank" rel="noopener">导航</a></span>` : ''}
+          </div>
+          <div class="ws-ready-split">
+            <div class="ws-map-card"><div id="ws-route-map-host"></div></div>
+            <div class="ws-ready-days">${daysHtml}</div>
+          </div>
+          <details class="ws-ready-more">
+            <summary>▸ 展开已完成的筹备清单（${doneCnt}/${ms.length}）与更多操作</summary>
+            <div class="ws-ready-more-body">
+              <div class="ws-ready-ms-mini">
+                ${ms.map(m => `<span class="${m.done ? 'is-ok' : ''}">${m.done ? '✓' : '○'} ${m.title}</span>`).join('')}
+              </div>
+              <div class="ws-ready-more-actions">
+                <button type="button" class="ws-btn-ghost" id="ws-ready-ics">📅 导出手机日历</button>
+                <button type="button" class="ws-btn-ghost" id="ws-ready-poster">✦ 邀约海报</button>
+                <button type="button" class="ws-btn-secondary" id="ws-ready-to-edit">✎ 切回编辑态修改行程</button>
+              </div>
+            </div>
+          </details>`;
+      };
+
       ov.innerHTML = `
-        <header class="ws-topbar is-clean">
+        <header class="ws-topbar is-clean ${readyMode ? 'is-ready-bar' : ''}">
           <button type="button" class="ws-tb-icon-btn" id="ws-close" title="返回">←</button>
           <div class="ws-top-center">
             <div class="ws-top-line1">
               <h2 class="serif">${card.title}</h2>
-              <span class="ws-top-pct">${pct}%</span>
+              <span class="ws-top-pct">${readyMode ? `✦ 待出行 · ${countdownTxt}` : `${pct}%`}</span>
             </div>
-            <div class="ws-top-prog"><i style="width:${pct}%"></i></div>
+            ${!readyMode ? `<div class="ws-top-prog"><i style="width:${pct}%"></i></div>` : ''}
           </div>
-          <div class="ws-top-more-wrap">
-            <button type="button" class="ws-tb-icon-btn" id="ws-more-btn" title="更多操作">···</button>
-            ${showMoreMenu ? `
-              <div class="ws-more-popover" id="ws-more-pop">
-                <button type="button" id="ws-menu-poster">✦ 生成微信邀约海报</button>
-                <button type="button" id="ws-menu-setup">📅 修改档期与同行人</button>
-                <button type="button" id="ws-menu-ics">📆 导出手机日历提醒</button>
-                ${isInActive ? `<button type="button" id="ws-menu-lit" class="is-gold">✦ 归来点亮归档</button>` : ''}
-              </div>` : ''}
+          <div class="ws-top-right-grp">
+            ${readyMode ? `<button type="button" class="ws-tb-edit-pill" id="ws-enter-edit">✎ 编辑</button>` : (ws.readyToDepart ? `<button type="button" class="ws-tb-edit-pill is-ready" id="ws-back-ready">🗺 纯净路书</button>` : '')}
+            <div class="ws-top-more-wrap">
+              <button type="button" class="ws-tb-icon-btn" id="ws-more-btn" title="更多操作">···</button>
+              ${showMoreMenu ? `
+                <div class="ws-more-popover" id="ws-more-pop">
+                  <button type="button" id="ws-menu-poster">✦ 生成微信邀约海报</button>
+                  <button type="button" id="ws-menu-setup">📅 修改档期与同行人</button>
+                  <button type="button" id="ws-menu-ics">📆 导出手机日历提醒</button>
+                  ${isInActive ? `<button type="button" id="ws-menu-lit" class="is-gold">✦ 归来点亮归档</button>` : ''}
+                </div>` : ''}
+            </div>
           </div>
         </header>
         <div class="ws-scroll-pane">
           <div class="ws-body is-clean-flow">
-            ${!editingSetup ? `
-              <div class="ws-trip-strip">
-                <div class="ws-trip-strip-info">
-                  <strong>${formatCNDate(ws.startDate)}–${endDateShort}</strong>
-                  <span>${ws.days}天${Math.max(1, ws.days - 1)}晚 · ${ws.companions.mode}${ws.companions.count}人 · ${countdownTxt}</span>
+            ${readyMode ? renderReadyPureHtml() : `
+              ${!editingSetup ? `
+                <div class="ws-trip-strip">
+                  <div class="ws-trip-strip-info">
+                    <strong>${formatCNDate(ws.startDate)}–${endDateShort}</strong>
+                    <span>${ws.days}天${Math.max(1, ws.days - 1)}晚 · ${ws.companions.mode}${ws.companions.count}人 · ${countdownTxt}</span>
+                  </div>
+                  <button type="button" class="ws-strip-edit" id="ws-edit-setup">修改 ▾</button>
                 </div>
-                <button type="button" class="ws-strip-edit" id="ws-edit-setup">修改 ▾</button>
-              </div>
-              <nav class="ws-seg-tabs" role="tablist">
-                <button type="button" class="ws-seg-tab ${activeTab === 'route' ? 'on' : ''}" data-ws-tab="route">行程规划 <em>${lockedDaysCnt}/${ws.days}</em></button>
-                <button type="button" class="ws-seg-tab ${activeTab === 'timeline' ? 'on' : ''}" data-ws-tab="timeline">筹备清单 <em>${doneCnt}/${ms.length}</em></button>
-              </nav>` : ''}
-            ${!isInActive ? `<button type="button" class="ws-btn-primary" id="ws-lock-card" style="width:100%">✦ 选定此卡加入在途浇筑</button>` : ''}
-            <div class="ws-tab-panel">${tabBodyHtml}</div>
+                <nav class="ws-seg-tabs" role="tablist">
+                  <button type="button" class="ws-seg-tab ${activeTab === 'route' ? 'on' : ''}" data-ws-tab="route">行程规划 <em>${lockedDaysCnt}/${ws.days}</em></button>
+                  <button type="button" class="ws-seg-tab ${activeTab === 'timeline' ? 'on' : ''}" data-ws-tab="timeline">筹备清单 <em>${doneCnt}/${ms.length}</em></button>
+                </nav>` : ''}
+              ${!isInActive ? `<button type="button" class="ws-btn-primary" id="ws-lock-card" style="width:100%">✦ 选定此卡加入在途浇筑</button>` : ''}
+              <div class="ws-tab-panel">${tabBodyHtml}</div>
+            `}
           </div>
         </div>
-        ${!editingSetup && activeTab === 'route' && pickedPlace ? `
+        ${!readyMode && !editingSetup && activeTab === 'route' && pickedPlace ? `
           <div class="ws-pick-dock">
             <div class="ws-pick-dock-top">
               <span>✋ 已拿起「<strong>${String(pickedPlace.name).slice(0, 18)}</strong>」${pickedPlace._fromDay ? `（来自 D${pickedPlace._fromDay}）` : ''}</span>
@@ -1330,6 +1419,36 @@ const CastWorkspace = (() => {
           </div>` : ''}`;
 
       const scrollPane = ov.querySelector('.ws-scroll-pane');
+      const mapHost = ov.querySelector('#ws-route-map-host');
+      if (mapHost && typeof RouteMap !== 'undefined') {
+        activeMapCtrl = RouteMap.mount(mapHost, {
+          card, ws, isJMode: curIsJ,
+          onPersist: () => persist(),
+          onDayFilter: dNum => {
+            ov.querySelectorAll('[data-ready-day]').forEach(el => {
+              el.classList.toggle('is-dim', dNum !== 0 && Number(el.dataset.readyDay) !== dNum);
+            });
+          }
+        });
+      }
+      ov.querySelectorAll('[data-map-focus]').forEach(row => {
+        row.onclick = () => {
+          const [dn, si] = row.dataset.mapFocus.split(':').map(Number);
+          if (activeMapCtrl) activeMapCtrl.focusStop(dn, si);
+        };
+      });
+      const enterEditBtn = ov.querySelector('#ws-enter-edit');
+      if (enterEditBtn) enterEditBtn.onclick = () => { readyMode = false; editingSetup = false; render(true); };
+      const readyToEditBtn = ov.querySelector('#ws-ready-to-edit');
+      if (readyToEditBtn) readyToEditBtn.onclick = () => { readyMode = false; editingSetup = false; render(true); };
+      const backReadyBtn = ov.querySelector('#ws-back-ready');
+      if (backReadyBtn) backReadyBtn.onclick = () => { readyMode = true; editingSetup = false; showMoreMenu = false; render(true); };
+      const rIcsBtn = ov.querySelector('#ws-ready-ics');
+      if (rIcsBtn) rIcsBtn.onclick = () => { persist(); exportTripICS(card, ws); };
+      const rPosterBtn = ov.querySelector('#ws-ready-poster');
+      if (rPosterBtn) rPosterBtn.onclick = () => { persist(); openInvitePosterModal(card, ws); };
+      const toggleEditMapBtn = ov.querySelector('#ws-toggle-edit-map');
+      if (toggleEditMapBtn) toggleEditMapBtn.onclick = () => { showEditMap = !showEditMap; render(); };
       const closeAll = () => { persist(); removeOv(); if (onChanged) onChanged(); };
       const triggerLightUp = () => {
         if (!activeSlot) return;

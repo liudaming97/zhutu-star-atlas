@@ -588,6 +588,8 @@ const AIPlanner = (() => {
               name: String(p.name).trim(),
               area: String(p.area || '').trim(),
               mapQuery: String(p.mapQuery || `${card.title} ${p.name}`).trim(),
+              lat: Number.isFinite(Number(p.lat)) ? Number(p.lat) : null,
+              lng: Number.isFinite(Number(p.lng)) ? Number(p.lng) : null,
               duration: String(p.duration || '').trim(),
               cat: String(p.cat || '地点').trim(),
               stamina: inferStamina({ ...p, isRemote: isRem }),
