@@ -122,7 +122,7 @@ const PhotoVault = (() => {
     return { count: cache.size, kb: Math.round(bytes / 1024) };
   }
 
-  return { savePhoto, resolve, isRef, warmUp, migrateStatePhotos, exportPhotoBundle, importPhotoBundle, getStats };
+  return { savePhoto, put: savePhoto, resolve, isRef, warmUp, migrateStatePhotos, exportPhotoBundle, importPhotoBundle, getStats };
 })();
 
 /* 统一状态存储适配器（默认本地 localStorage，未来可无缝替换为云端账号同步驱动） */

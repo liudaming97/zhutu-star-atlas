@@ -312,21 +312,24 @@ const AtlasEngine = (() => {
     const slot = state.activeSlots.find(s => s.cardId === cardId);
     if (!card) return null;
     const base = (slot && slot.plan) ? slot.plan : {};
-    const ws = {
+    const ws = Object.assign({}, base, {
       startDate: base.startDate || '',
       departTime: base.departTime || '',
       readyToDepart: !!base.readyToDepart,
+      setupConfirmed: !!base.setupConfirmed,
       days: base.days || card.minDays,
       leaveCount: base.leaveCount != null ? base.leaveCount : 0,
       hitRuneLabel: base.hitRuneLabel || null,
       companions: Object.assign({ count: 1, mode: '独行', members: ['我'], budgetPerPerson: card.budgetCNY }, base.companions || {}),
       milestones: Array.isArray(base.milestones) && base.milestones.length ? base.milestones : buildDefaultMilestones(card),
       dayItems: Array.isArray(base.dayItems) ? base.dayItems : null,
+      dayLocked: (base.dayLocked && typeof base.dayLocked === 'object') ? Object.assign({}, base.dayLocked) : {},
+      placeDeck: Array.isArray(base.placeDeck) ? [...base.placeDeck] : [],
+      tripDraft: (base.tripDraft && typeof base.tripDraft === 'object') ? base.tripDraft : { checked: {}, photos: [], notes: [] },
       bookings: Object.assign({ transport: '', hotel: '', notes: '' }, base.bookings || {}),
-      // 预留 J 人精密时刻表与逐笔账单结构（后续无缝开启双模式）
       jSchedule: Array.isArray(base.jSchedule) ? base.jSchedule : [],
       jExpenses: Array.isArray(base.jExpenses) ? base.jExpenses : []
-    };
+    });
     return ws;
   }
 

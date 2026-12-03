@@ -46,23 +46,37 @@ const OnTripToday = (() => {
 
   function compressSnapPhoto(file) {
     return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onerror = reject;
-      reader.onload = () => {
+      const url = (typeof URL !== 'undefined' && URL.createObjectURL) ? URL.createObjectURL(file) : null;
+      const drawFromSrc = (src, revoke) => {
         const img = new Image();
-        img.onerror = reject;
+        img.onerror = e => { if (revoke) URL.revokeObjectURL(src); reject(e || new Error('图片解码失败')); };
         img.onload = () => {
-          const maxW = 720;
-          const scale = img.width > maxW ? maxW / img.width : 1;
-          const cw = Math.round(img.width * scale), ch = Math.round(img.height * scale);
-          const c = document.createElement('canvas');
-          c.width = cw; c.height = ch;
-          c.getContext('2d').drawImage(img, 0, 0, cw, ch);
-          resolve(c.toDataURL('image/jpeg', 0.80));
+          try {
+            const maxW = 720;
+            const scale = img.width > maxW ? maxW / img.width : 1;
+            const cw = Math.max(1, Math.round(img.width * scale));
+            const ch = Math.max(1, Math.round(img.height * scale));
+            const c = document.createElement('canvas');
+            c.width = cw; c.height = ch;
+            c.getContext('2d').drawImage(img, 0, 0, cw, ch);
+            const out = c.toDataURL('image/jpeg', 0.80);
+            if (revoke) URL.revokeObjectURL(src);
+            resolve(out);
+          } catch (err) {
+            if (revoke) URL.revokeObjectURL(src);
+            reject(err);
+          }
         };
-        img.src = reader.result;
+        img.src = src;
       };
-      reader.readAsDataURL(file);
+      if (url) {
+        drawFromSrc(url, true);
+      } else {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('文件读取失败'));
+        reader.onload = () => drawFromSrc(reader.result, false);
+        reader.readAsDataURL(file);
+      }
     });
   }
 
@@ -230,12 +244,12 @@ const OnTripToday = (() => {
             </div>
             ${photoEntries.length < 12 ? `
               <div class="ot-snap-actions">
-                <label class="ot-snap-btn">
-                  <input type="file" id="ot-cam-in" accept="image/*" capture="environment" style="display:none"/>
+                <label class="ot-snap-btn" style="position:relative;overflow:hidden">
+                  <input type="file" id="ot-cam-in" accept="image/*" capture="environment" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none"/>
                   <span>📸 现场随拍（AI自动命名）</span>
                 </label>
-                <label class="ot-snap-btn is-album">
-                  <input type="file" id="ot-photo-in" accept="image/*" multiple style="display:none"/>
+                <label class="ot-snap-btn is-album" style="position:relative;overflow:hidden">
+                  <input type="file" id="ot-photo-in" accept="image/*" multiple style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none"/>
                   <span>🖼 从相册选图</span>
                 </label>
               </div>` : ''}
@@ -353,14 +367,16 @@ const OnTripToday = (() => {
         }
       }
 
-      async function handleSnapFiles(fileList) {
+      async function handleSnapFiles(fileList, inputEl) {
         const files = Array.from(fileList || []).slice(0, Math.max(0, 12 - draft.photos.length));
+        if (inputEl) inputEl.value = '';
         if (!files.length) return;
         const added = [];
+        let failCnt = 0;
         for (const f of files) {
           try {
             const dataUrl = await compressSnapPhoto(f);
-            const ref = (typeof PhotoVault !== 'undefined') ? PhotoVault.put(dataUrl) : dataUrl;
+            const ref = (typeof PhotoVault !== 'undefined' && PhotoVault.savePhoto) ? PhotoVault.savePhoto(dataUrl) : dataUrl;
             const obj = {
               id: 'ph_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
               ref,
@@ -375,7 +391,13 @@ const OnTripToday = (() => {
             };
             draft.photos.unshift(obj);
             added.push({ obj, dataUrl });
-          } catch (_) {}
+          } catch (err) {
+            failCnt++;
+          }
+        }
+        if (failCnt > 0 && !added.length && typeof showToast === 'function') {
+          showToast('照片读取或压缩失败，请换一张 JPG/PNG 照片重试');
+          return;
         }
         persist(); render();
         for (const { obj, dataUrl } of added) {
@@ -384,9 +406,9 @@ const OnTripToday = (() => {
       }
 
       const camIn = ov.querySelector('#ot-cam-in');
-      if (camIn) camIn.onchange = e => handleSnapFiles(e.target.files);
+      if (camIn) camIn.onchange = e => handleSnapFiles(e.target.files, camIn);
       const phIn = ov.querySelector('#ot-photo-in');
-      if (phIn) phIn.onchange = e => handleSnapFiles(e.target.files);
+      if (phIn) phIn.onchange = e => handleSnapFiles(e.target.files, phIn);
 
       ov.querySelectorAll('[data-ot-ptitle]').forEach(inp => {
         inp.onchange = () => {

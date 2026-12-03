@@ -1484,6 +1484,39 @@
 }
 .ws-finish-dock .ws-btn-primary { width: 100%; padding: 13px 18px; font-size: 15px; }
 
+/* 彻底消除手机端筹备工作台闪动：独立滚动容器 + 关闭底层地图重绘 + 顶栏零模糊零sticky合成层抖动 */
+body.ws-open #map-bg-wrap { visibility: hidden !important; }
+.ws-fullscreen {
+  overflow: hidden !important;
+  background: #090c18 !important;
+}
+.ws-topbar.is-clean {
+  position: relative !important; top: auto !important; flex-shrink: 0;
+  backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
+  background: #0b0f1e !important;
+}
+.ws-scroll-pane {
+  flex: 1; min-height: 0; width: 100%;
+  overflow-y: auto; overflow-x: hidden;
+  -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
+}
+.ws-ready-banner {
+  margin-top: 4px;
+  animation: none !important;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.48), 0 0 20px rgba(248, 214, 122, 0.28) !important;
+}
+.ws-route-next-bar {
+  margin-top: 14px; padding: 4px 0 8px;
+}
+.ws-route-next-btn {
+  width: 100%; padding: 13px 18px !important; font-size: 14.5px !important;
+}
+.ws-route-next-btn.is-done {
+  background: linear-gradient(135deg, #1b8c76 0%, #136858 100%) !important;
+  color: #f0fffb !important;
+  box-shadow: 0 6px 18px rgba(24, 140, 118, 0.34) !important;
+}
+
 /* 彻底根治手机端输入框/弹性行撑爆视口宽度 */
 .ws-anc-inp, .ws-inp-flex, .ws-form-row input, .ws-deck-add input, .ws-deck-add select { min-width: 0 !important; max-width: 100%; }
 .ws-anc-inp { width: 0; }

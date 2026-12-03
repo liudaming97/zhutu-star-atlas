@@ -742,7 +742,9 @@ const CastWorkspace = (() => {
     const ov = document.createElement('div');
     ov.id = 'cast-workspace-overlay';
     ov.className = 'ws-fullscreen';
+    document.body.classList.add('ws-open');
     document.body.appendChild(ov);
+    const removeOv = () => { document.body.classList.remove('ws-open'); ov.remove(); };
 
     function persist() {
       const info = calcLeaveRange(ws.startDate, ws.days);
@@ -789,7 +791,7 @@ const CastWorkspace = (() => {
         persist();
         if (withICS) exportTripICS(card, ws);
         pop.remove();
-        ov.remove();
+        removeOv();
         if (typeof showToast === 'function') {
           showToast(`【${card.title}】已切换为「${ws.startDate || '万事俱备'} · 待出行」状态`);
         }
@@ -825,15 +827,17 @@ const CastWorkspace = (() => {
       </div>`;
   }
 
-  function render() {
-      const prevScrollTop = ov.scrollTop || 0;
+  function render(resetScroll = false) {
+      const oldPane = ov.querySelector('.ws-scroll-pane');
+      const prevScrollTop = resetScroll ? 0 : (oldPane ? oldPane.scrollTop : 0);
       const info = calcLeaveRange(ws.startDate, ws.days);
       const hitRune = AtlasEngine.getActiveRuneForMonth(card, info.month);
       const cli = estimateClimate(card, info.month);
       const trans = estimateTransport(card);
       const prepLinks = getPrepLinks(card);
       const wxKey = `${card.id}_${ws.startDate}_${ws.days}`;
-      const wxCached = weatherCache.get(wxKey) || null;
+      const wxRaw = weatherCache.get(wxKey) || null;
+      const wxCached = (wxRaw && !wxRaw.failed) ? wxRaw : null;
       const ms = ws.milestones || [];
       const doneCnt = ms.filter(m => m.done).length;
       if (!ws.dayLocked || typeof ws.dayLocked !== 'object') ws.dayLocked = {};
@@ -936,7 +940,6 @@ const CastWorkspace = (() => {
         const shownUrls = new Set(ms.map(m => getMilestoneQuickLink(card, m.title)).filter(Boolean).map(q => q.url));
         const extraLinks = prepLinks.filter(lk => !shownUrls.has(lk.url));
         tabBodyHtml = `
-          ${readyBannerHtml}
           <div class="ws-sec-block is-step1">
             <div class="ws-sec-block-hd">
               <span class="ws-step-badge">1</span>
@@ -998,12 +1001,17 @@ const CastWorkspace = (() => {
             <div class="ws-sec-block-hd">
               <div class="ws-sec-block-t">
                 <h3 class="serif">行程逐日天气 · ${card.title}</h3>
-                <p id="ws-wx-badge">${wxCached ? wxCached.badge : `正在查询 ${ws.startDate} 气象参考...`}</p>
+                <p id="ws-wx-badge">${wxCached ? wxCached.badge : (wxRaw && wxRaw.failed ? '离线或暂未获取到实况气象，以下为季节常年气候参考' : `正在查询 ${ws.startDate} 气象参考...`)}</p>
               </div>
               <a class="ws-ms-link" href="https://www.qweather.com/" target="_blank" rel="noopener">和风天气↗</a>
             </div>
             <div id="ws-wx-body">${renderWeatherStripHTML(wxCached, cli, info.month, card)}</div>
-          </div>`;
+          </div>
+          ${allDone ? `
+            <button type="button" class="ws-ready-banner" id="ws-ready-btn">
+              <div class="ws-ready-title serif">✦ 万事俱备，只待出行 ✦</div>
+              <div class="ws-ready-sub">${ws.readyToDepart ? '已标记为待出行 · 点击可修改出发时间或重新生成手机日历提醒 →' : `全部 ${ws.days} 天日程已敲定且 ${ms.length} 项待办已完成！点击确认待出行并生成手机提醒 →`}</div>
+            </button>` : ''}`;
       } else {
         const curProf = AtlasEngine.getProfileStats().profile;
         const isJMode = (curProf.planStyle || 'P') === 'J';
@@ -1251,16 +1259,20 @@ const CastWorkspace = (() => {
                 </div>`;
             })();
 
+        const allDaysLocked = lockedDaysCnt >= ws.days;
         tabBodyHtml = `
-          ${readyBannerHtml}
           <div class="ws-planner-split">
             ${deckHtml}
             ${daysColumnHtml}
+          </div>
+          <div class="ws-route-next-bar">
+            <button type="button" class="ws-btn-primary ws-route-next-btn ${allDaysLocked ? 'is-done' : ''}" id="ws-finalize-all-btn">
+              ${allDaysLocked ? `✓ 已敲定全部 ${ws.days} 天行程，进入筹备清单 →` : `✓ 敲定全部 ${ws.days} 天行程，进入筹备清单 →`}
+            </button>
           </div>`;
       }
 
       const endDateShort = formatCNDate(addDaysISO(ws.startDate, Math.max(0, ws.days - 1)));
-      const showFinishBar = isInActive && !editingSetup && !pickedPlace && (allDone || daysUntil <= 0);
       ov.innerHTML = `
         <header class="ws-topbar is-clean">
           <button type="button" class="ws-tb-icon-btn" id="ws-close" title="返回">←</button>
@@ -1282,26 +1294,24 @@ const CastWorkspace = (() => {
               </div>` : ''}
           </div>
         </header>
-        <div class="ws-body is-clean-flow">
-          ${!editingSetup ? `
-            <div class="ws-trip-strip">
-              <div class="ws-trip-strip-info">
-                <strong>${formatCNDate(ws.startDate)}–${endDateShort}</strong>
-                <span>${ws.days}天${Math.max(1, ws.days - 1)}晚 · ${ws.companions.mode}${ws.companions.count}人 · ${countdownTxt}</span>
+        <div class="ws-scroll-pane">
+          <div class="ws-body is-clean-flow">
+            ${!editingSetup ? `
+              <div class="ws-trip-strip">
+                <div class="ws-trip-strip-info">
+                  <strong>${formatCNDate(ws.startDate)}–${endDateShort}</strong>
+                  <span>${ws.days}天${Math.max(1, ws.days - 1)}晚 · ${ws.companions.mode}${ws.companions.count}人 · ${countdownTxt}</span>
+                </div>
+                <button type="button" class="ws-strip-edit" id="ws-edit-setup">修改 ▾</button>
               </div>
-              <button type="button" class="ws-strip-edit" id="ws-edit-setup">修改 ▾</button>
-            </div>
-            <nav class="ws-seg-tabs" role="tablist">
-              <button type="button" class="ws-seg-tab ${activeTab === 'route' ? 'on' : ''}" data-ws-tab="route">行程规划 <em>${lockedDaysCnt}/${ws.days}</em></button>
-              <button type="button" class="ws-seg-tab ${activeTab === 'timeline' ? 'on' : ''}" data-ws-tab="timeline">筹备清单 <em>${doneCnt}/${ms.length}</em></button>
-            </nav>` : ''}
-          ${!isInActive ? `<button type="button" class="ws-btn-primary" id="ws-lock-card" style="width:100%">✦ 选定此卡加入在途浇筑</button>` : ''}
-          <div class="ws-tab-panel">${tabBodyHtml}</div>
+              <nav class="ws-seg-tabs" role="tablist">
+                <button type="button" class="ws-seg-tab ${activeTab === 'route' ? 'on' : ''}" data-ws-tab="route">行程规划 <em>${lockedDaysCnt}/${ws.days}</em></button>
+                <button type="button" class="ws-seg-tab ${activeTab === 'timeline' ? 'on' : ''}" data-ws-tab="timeline">筹备清单 <em>${doneCnt}/${ms.length}</em></button>
+              </nav>` : ''}
+            ${!isInActive ? `<button type="button" class="ws-btn-primary" id="ws-lock-card" style="width:100%">✦ 选定此卡加入在途浇筑</button>` : ''}
+            <div class="ws-tab-panel">${tabBodyHtml}</div>
+          </div>
         </div>
-        ${showFinishBar ? `
-          <div class="ws-finish-dock">
-            <button type="button" class="ws-btn-primary is-gold-solid" id="ws-lit-now">✦ 行程已就绪 · 归来点亮归档</button>
-          </div>` : ''}
         ${!editingSetup && activeTab === 'route' && pickedPlace ? `
           <div class="ws-pick-dock">
             <div class="ws-pick-dock-top">
@@ -1319,10 +1329,11 @@ const CastWorkspace = (() => {
             </div>
           </div>` : ''}`;
 
-      const closeAll = () => { persist(); ov.remove(); if (onChanged) onChanged(); };
+      const scrollPane = ov.querySelector('.ws-scroll-pane');
+      const closeAll = () => { persist(); removeOv(); if (onChanged) onChanged(); };
       const triggerLightUp = () => {
         if (!activeSlot) return;
-        persist(); ov.remove();
+        persist(); removeOv();
         openLightUpModal({
           uid: activeSlot.uid, card, isBackfill: false,
           onDone: res => { if (onChanged) onChanged(); showAwakenCeremony(card, res, false); }
@@ -1338,24 +1349,32 @@ const CastWorkspace = (() => {
       const mPoster = ov.querySelector('#ws-menu-poster');
       if (mPoster) mPoster.onclick = () => { showMoreMenu = false; persist(); render(); openInvitePosterModal(card, ws); };
       const mSetup = ov.querySelector('#ws-menu-setup');
-      if (mSetup) mSetup.onclick = () => { showMoreMenu = false; editingSetup = true; render(); };
+      if (mSetup) mSetup.onclick = () => { showMoreMenu = false; editingSetup = true; render(true); };
       const mIcs = ov.querySelector('#ws-menu-ics');
       if (mIcs) mIcs.onclick = () => { showMoreMenu = false; persist(); render(); exportTripICS(card, ws); };
       const mLit = ov.querySelector('#ws-menu-lit');
       if (mLit) mLit.onclick = triggerLightUp;
-      const litBtn = ov.querySelector('#ws-lit-now');
-      if (litBtn) litBtn.onclick = triggerLightUp;
+
+      const finAllBtn = ov.querySelector('#ws-finalize-all-btn');
+      if (finAllBtn) finAllBtn.onclick = () => {
+        ws.dayLocked = ws.dayLocked || {};
+        for (let d = 1; d <= ws.days; d++) ws.dayLocked[d] = true;
+        pickedPlace = null;
+        activeTab = 'timeline';
+        persist();
+        render(true);
+        showToast(`✓ 已敲定全部 ${ws.days} 天行程，进入筹备清单`);
+      };
 
       const editSetupBtn = ov.querySelector('#ws-edit-setup');
-      if (editSetupBtn) editSetupBtn.onclick = () => { editingSetup = true; render(); };
+      if (editSetupBtn) editSetupBtn.onclick = () => { editingSetup = true; render(true); };
       const confirmSetupBtn = ov.querySelector('#ws-confirm-setup');
       if (confirmSetupBtn) confirmSetupBtn.onclick = () => {
         ws.setupConfirmed = true;
         editingSetup = false;
         activeTab = 'route';
         persist();
-        ov.scrollTop = 0;
-        render();
+        render(true);
         showToast('档期已定好！接下来挑选意向卡片并排入日程');
       };
       const toggleDeckBtn = ov.querySelector('#ws-toggle-deck');
@@ -1370,12 +1389,12 @@ const CastWorkspace = (() => {
           if (!r.ok) return showToast(r.msg);
           AtlasEngine.updateSlotWorkspace(card.id, ws);
           showToast(`【${card.title}】已加入在途浇筑并同步筹备方案`);
-          ov.remove();
+          removeOv();
           open(card, onChanged);
         };
       }
       ov.querySelectorAll('[data-ws-tab]').forEach(b => {
-        b.onclick = () => { activeTab = b.dataset.wsTab; showMoreMenu = false; ov.scrollTop = 0; render(); };
+        b.onclick = () => { activeTab = b.dataset.wsTab; showMoreMenu = false; render(true); };
       });
 
       // Tab 1 bindings
@@ -1657,8 +1676,9 @@ const CastWorkspace = (() => {
           e.preventDefault();
           ghost.style.transform = `translate(${tx - 60}px, ${ty - 24}px)`;
           // 边缘自动滚屏，跨多天拖动也顺滑
-          if (ty < 95) ov.scrollTop -= 12;
-          else if (ty > window.innerHeight - 95) ov.scrollTop += 12;
+          const sc = scrollPane || ov;
+          if (ty < 95) sc.scrollTop -= 12;
+          else if (ty > window.innerHeight - 95) sc.scrollTop += 12;
 
           clearHi();
           const els = document.elementsFromPoint(tx, ty);
@@ -1887,13 +1907,14 @@ const CastWorkspace = (() => {
       if (bkT) bkT.onchange = () => { ws.bookings.transport = bkT.value.trim(); persist(); render(); };
       if (bkH) bkH.onchange = () => { ws.bookings.hotel = bkH.value.trim(); persist(); render(); };
 
-      // 保持滚动位置，避免点击敲定本日、放入地点卡或勾选待办时跳回顶部
-      if (prevScrollTop > 0) ov.scrollTop = prevScrollTop;
+      // 保持独立滚动区位置，避免点击敲定本日、放入地点卡或勾选待办时跳回顶部或闪动
+      if (scrollPane && prevScrollTop > 0) scrollPane.scrollTop = prevScrollTop;
 
-      // 异步拉取 Open-Meteo 实时预报 / 去年同期实测气象并原地无刷新回填
-      if (!wxCached && ws.startDate) {
+      // 异步拉取 Open-Meteo 实时预报 / 去年同期实测气象并原地无刷新回填（失败亦缓存防重复触发）
+      if (!wxRaw && ws.startDate) {
         const reqDate = ws.startDate, reqDays = ws.days;
         fetchTripWeather(card, reqDate, reqDays).then(wx => {
+          if (!wx) weatherCache.set(wxKey, { failed: true });
           if (!document.body.contains(ov) || ws.startDate !== reqDate || ws.days !== reqDays) return;
           const badgeEl = ov.querySelector('#ws-wx-badge');
           const bodyEl = ov.querySelector('#ws-wx-body');
