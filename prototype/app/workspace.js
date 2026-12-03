@@ -684,9 +684,9 @@ const CastWorkspace = (() => {
     const txt = over
       ? `⚡ 精力 ${load.totalStamina} / ${stProf.max} · 超出推荐负荷，建议拆到较空日期`
       : (empty
-        ? `☕ 自由留白 · 精力 0 / ${stProf.max}`
+        ? `☕ 自由活动 · 精力 0 / ${stProf.max}`
         : (light
-          ? `☕ 含充裕留白 · 精力 ${load.totalStamina} / ${stProf.max}`
+          ? `☕ 含自由活动时段 · 精力 ${load.totalStamina} / ${stProf.max}`
           : `⚡ 精力 ${load.totalStamina} / ${stProf.max} · 舒适区间（${stProf.label}）`));
     const remoteAlert = load.remoteCount >= 2
       ? `<div class="ws-remote-alert is-danger">🚨 本日含 ${load.remoteCount} 个远郊/跳岛/跨市行程！往返交通耗时极高，通常一天只能去 1 个</div>`
@@ -1271,7 +1271,7 @@ const CastWorkspace = (() => {
                             <a class="ws-ms-link" href="${buildPlaceNavUrl(card, `${card.title} ${a}`)}" target="_blank" rel="noopener" title="地图核实">📍</a>
                             <button type="button" class="ws-del-btn" data-del-anc="${di}:${ai}" title="移出本日">×</button>
                           </div>`;
-                        }).join('') || `<div class="ws-drop-hint">${pickedPlace ? `点击放入 Day ${dayNum}` : '☕ 默认自由留白'}</div>`}
+                        }).join('') || `<div class="ws-drop-hint">${pickedPlace ? `点击放入 Day ${dayNum}` : '☕ 默认自由活动'}</div>`}
                         ${pickedPlace ? `<button type="button" class="ws-drop-target-bar" data-drop-btn="${dayNum}">＋ 点击将「${pickedPlace.name}」${pickedPlace._fromDay === dayNum ? '移到本日末尾' : `放入 Day ${dayNum}`}</button>` : ''}
                       </div>
                       ${renderDayHotelInput(card, ws, dayNum)}`}
@@ -1340,7 +1340,7 @@ const CastWorkspace = (() => {
                                   <span class="ws-pc-st ${im.stamina === 0 ? 'is-zero' : (im.stamina >= 5 ? 'is-high' : '')}" title="精力耗费">⚡${im.stamina}</span>
                                   <button type="button" class="ws-del-btn" data-j-del="${r.id}">×</button>
                                 </div>`;
-                              }).join('') || `<div class="ws-drop-hint">${pickedPlace ? `点击放入 Day ${dayNum}` : '☕ 默认自由留白'}</div>`}
+                              }).join('') || `<div class="ws-drop-hint">${pickedPlace ? `点击放入 Day ${dayNum}` : '☕ 默认自由活动'}</div>`}
                               ${pickedPlace ? `<button type="button" class="ws-drop-target-bar" data-drop-btn="${dayNum}">＋ 点击将「${pickedPlace.name}」${pickedPlace._fromDay === dayNum ? '保留在本日' : `移至 Day ${dayNum}`}</button>` : ''}
                             </div>
                             ${renderDayHotelInput(card, ws, dayNum)}`}
