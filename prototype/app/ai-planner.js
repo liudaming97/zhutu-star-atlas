@@ -73,7 +73,7 @@ const AIPlanner = (() => {
     if (!userKey) {
       return { ok: false, needKey: true, msg: '当前为本地静态预览或尚未在 Cloudflare Pages 配置 GEMINI_API_KEY，可在下方填入个人 Gemini Key 直连，或使用「复制提示词 / 粘贴 JSON」。' };
     }
-    const models = ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-2.5-flash'];
+    const models = ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash'];
     let lastErr = '';
     for (const model of models) {
       try {

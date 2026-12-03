@@ -1161,6 +1161,7 @@
 
 /* 横屏手机保持左右两列，仅竖屏窄屏折为上下布局 */
 @media (max-width: 720px) and (orientation: portrait) {
+  .planner-overlay { align-items: flex-start !important; padding-top: calc(14px + env(safe-area-inset-top)) !important; }
   .ws-planner-split { grid-template-columns: 1fr; }
   .ws-deck-col { position: static; max-height: 360px; }
   .ws-deck-list { grid-template-columns: 1fr 1fr; }
