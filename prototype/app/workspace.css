@@ -1128,30 +1128,44 @@
   background: rgba(239, 68, 68, 0.20); border-color: rgba(248, 113, 113, 0.72); color: #fecaca; font-weight: 700;
 }
 
-/* 醒目「敲定本日」切换按键 */
+/* 醒目「敲定本日」切换按键（极简清爽无多余圆点） */
 .ws-finalize-switch {
-  margin-left: auto; display: inline-flex; align-items: center; gap: 7px;
-  padding: 6px 14px; border-radius: 999px; cursor: pointer; white-space: nowrap;
-  font-size: 12.5px; font-weight: 700; letter-spacing: 0.04em;
-  background: linear-gradient(180deg, rgba(46, 34, 18, 0.92), rgba(24, 16, 8, 0.96));
-  border: 1.5px solid #e6be6c; color: #ffe8a8;
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45); transition: all 0.2s;
+  margin-left: auto; display: inline-flex; align-items: center; justify-content: center;
+  padding: 6px 14px; border-radius: 9px; cursor: pointer; white-space: nowrap;
+  font-size: 12.5px; font-weight: 700; letter-spacing: 0.06em;
+  background: rgba(244, 212, 124, 0.12);
+  border: 1.4px solid rgba(244, 212, 124, 0.62); color: #ffe8a8;
+  transition: all 0.2s;
 }
-.ws-finalize-switch:hover { transform: translateY(-1px); border-color: #7ef2d6; color: #fff; }
-.ws-finalize-switch .sw-dot {
-  width: 10px; height: 10px; border-radius: 50%; background: rgba(244, 212, 124, 0.35); border: 1.5px solid #ffe49c;
-}
+.ws-finalize-switch:hover { transform: translateY(-1px); background: rgba(244, 212, 124, 0.22); border-color: #fff0b8; color: #fff; }
 .ws-finalize-switch.is-locked {
-  background: linear-gradient(135deg, #106052, #1b4d44); border-color: #7ef2d6; color: #eafffa;
-  box-shadow: 0 0 16px rgba(126, 242, 214, 0.38);
+  background: linear-gradient(135deg, #116b5b, #1d574b); border-color: #7ef2d6; color: #eafffa;
+  box-shadow: 0 0 14px rgba(126, 242, 214, 0.34);
 }
-.ws-finalize-switch.is-locked .sw-dot { background: #7ef2d6; border-color: #fff; box-shadow: 0 0 8px #7ef2d6; }
 
-/* 拖拽手柄、插队高亮与触屏排序微钮 */
+/* 拖拽手柄、触屏跟手幽灵卡、插队高亮与排序微钮 */
 .ws-drag-item { transition: border-color 0.15s, background 0.15s; }
 .ws-drag-item.is-slot-over { border-top: 2.5px solid #7ef2d6 !important; padding-top: 4px; }
 .ws-day-card.is-pick-target { border-color: rgba(126, 242, 214, 0.55); cursor: pointer; }
-.ws-drag-grip { cursor: grab; color: #8c8475; font-size: 14px; padding: 0 3px; user-select: none; }
+.ws-drag-grip {
+  cursor: grab; color: #c4b596; font-size: 16px; padding: 6px 7px; border-radius: 7px;
+  background: rgba(255, 255, 255, 0.05); user-select: none; touch-action: none; flex-shrink: 0;
+}
+.ws-drag-grip:active { background: rgba(126, 242, 214, 0.25); color: #fff; }
+.ws-touch-ghost {
+  position: fixed; left: 0; top: 0; z-index: 9999; pointer-events: none;
+  padding: 8px 14px; border-radius: 10px; font-size: 13px; font-weight: 700;
+  background: linear-gradient(135deg, rgba(16, 62, 54, 0.96), rgba(34, 20, 56, 0.96));
+  border: 1.5px solid #7ef2d6; color: #fff7e2;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.65), 0 0 18px rgba(126, 242, 214, 0.45);
+}
+.ws-j-row {
+  display: grid; grid-template-columns: 30px 92px 1fr 130px auto 28px; gap: 6px; align-items: center;
+}
+@media (max-width: 768px) {
+  .ws-j-row { grid-template-columns: 30px 84px 1fr auto 28px; }
+  .ws-j-row .ws-j-note { order: 10; grid-column: 1 / -1; }
+}
 .ws-ord-btns { display: inline-flex; gap: 3px; }
 .ws-ord-btns button {
   width: 22px; height: 22px; border-radius: 6px; padding: 0; cursor: pointer; font-size: 11px;

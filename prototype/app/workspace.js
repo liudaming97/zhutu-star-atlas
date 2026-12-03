@@ -1067,8 +1067,8 @@ const CastWorkspace = (() => {
                       <strong>Day ${dayNum}</strong>
                       <span>${formatCNDateWithWeekday(dayISO)}</span>
                       <span class="ws-day-wx-pill" data-day-wx="${dayNum}">${dw ? `${dw.ico} ${dw.tMin}°~${dw.tMax}° ${dw.text}` : ''}</span>
-                      <button type="button" class="ws-finalize-switch ${isLocked ? 'is-locked' : ''}" data-lock-day="${dayNum}">
-                        <i class="sw-dot"></i><span>${isLocked ? '✓ 本日已敲定（点此修改）' : '○ 敲定本日'}</span>
+                      <button type="button" class="ws-finalize-switch ${isLocked ? 'is-locked' : ''}" data-lock-day="${dayNum}" title="${isLocked ? '点击解锁修改' : '点击敲定本日行程'}">
+                        ${isLocked ? '✓ 已敲定' : '敲定本日'}
                       </button>
                     </div>
                     ${renderDayLogisticsBar(card, ws, di)}
@@ -1138,8 +1138,8 @@ const CastWorkspace = (() => {
                             <strong>Day ${dayNum}</strong>
                             <span>${formatCNDateWithWeekday(dayISO)}</span>
                             <span class="ws-day-wx-pill" data-day-wx="${dayNum}">${dw ? `${dw.ico} ${dw.tMin}°~${dw.tMax}° ${dw.text}` : ''}</span>
-                            <button type="button" class="ws-finalize-switch ${isLocked ? 'is-locked' : ''}" data-lock-day="${dayNum}">
-                              <i class="sw-dot"></i><span>${isLocked ? '✓ 本日已敲定（点此修改）' : '○ 敲定本日'}</span>
+                            <button type="button" class="ws-finalize-switch ${isLocked ? 'is-locked' : ''}" data-lock-day="${dayNum}" title="${isLocked ? '点击解锁修改' : '点击敲定本日行程'}">
+                              ${isLocked ? '✓ 已敲定' : '敲定本日'}
                             </button>
                           </div>
                           ${renderDayLogisticsBar(card, ws, di)}
@@ -1162,6 +1162,7 @@ const CastWorkspace = (() => {
                                 const im = findItemMeta(ws, `${r.title} ${r.note}`, r);
                                 return `
                                 <div class="ws-j-row ws-drag-item" draggable="true" data-j-drag="${r.id}">
+                                  <span class="ws-drag-grip" title="按住拖动跨天移动">⋮⋮</span>
                                   <input type="time" data-j-time="${r.id}" value="${r.time || '09:00'}"/>
                                   <input type="text" data-j-title="${r.id}" value="${String(r.title || '').replaceAll('"', '&quot;')}" placeholder="具体地点 / 店名"/>
                                   <input type="text" class="ws-j-note" data-j-note="${r.id}" value="${String(r.note || '').replaceAll('"', '&quot;')}" placeholder="片区/交通/预约备注"/>
@@ -1495,9 +1496,15 @@ const CastWorkspace = (() => {
           if (payload.di === dayNum - 1 && payload.ai < targetIdx) targetIdx = Math.max(0, targetIdx - 1);
           dstArr.splice(targetIdx, 0, moved);
           persist(); render();
+          if (payload.di !== dayNum - 1) showToast(`已移至 Day ${dayNum}`);
         } else if (payload.src === 'jitem') {
           const row = (ws.jSchedule || []).find(x => x.id === payload.id);
-          if (row) { row.day = dayNum; persist(); render(); }
+          if (row) {
+            const movedDay = Number(row.day) !== Number(dayNum);
+            row.day = dayNum;
+            persist(); render();
+            if (movedDay) showToast(`已移至 Day ${dayNum}`);
+          }
         }
       }
 
@@ -1521,9 +1528,16 @@ const CastWorkspace = (() => {
           handleDropToDay(dayNum, null, e.dataTransfer.getData('application/json'));
         };
         dayEl.onclick = e => {
-          if (!pickedPlace || e.target.closest('button,input,a')) return;
+          if (!pickedPlace || e.target.closest('button,input,a,.ws-drag-grip')) return;
           if (ws.dayLocked[dayNum] || ws.dayLocked[String(dayNum)]) {
             showToast(`Day ${dayNum} 已敲定，请先点右上角按钮解锁`);
+            return;
+          }
+          if (pickedPlace._movePayload) {
+            const mp = pickedPlace._movePayload;
+            pickedPlace = null;
+            handleDropToDay(dayNum, null, JSON.stringify(mp));
+            showToast(`已移至 Day ${dayNum}`);
             return;
           }
           const name = pickedPlace.name;
@@ -1531,6 +1545,102 @@ const CastWorkspace = (() => {
           pickedPlace = null;
           persist(); render();
           showToast(`已放入 Day ${dayNum}：${name}`);
+        };
+      });
+
+      // 手机端触屏跟手拖拽引擎（按住日程项「⋮⋮」手柄立即跨天/插队拖动，轻点手柄也可拿起跨天放置）
+      function attachTouchDrag(handleEl, labelText, payloadObj) {
+        let ghost = null, dragging = false, startX = 0, startY = 0;
+        let lastDayEl = null, lastSlotEl = null;
+
+        const clearHi = () => {
+          if (lastDayEl) { lastDayEl.classList.remove('is-drop-over'); lastDayEl = null; }
+          if (lastSlotEl) { lastSlotEl.classList.remove('is-slot-over'); lastSlotEl = null; }
+        };
+
+        handleEl.addEventListener('touchstart', e => {
+          if (!e.touches || e.touches.length !== 1) return;
+          startX = e.touches[0].clientX;
+          startY = e.touches[0].clientY;
+          dragging = false;
+        }, { passive: true });
+
+        handleEl.addEventListener('touchmove', e => {
+          if (!e.touches || e.touches.length !== 1) return;
+          const tx = e.touches[0].clientX, ty = e.touches[0].clientY;
+          if (!dragging && Math.hypot(tx - startX, ty - startY) > 8) {
+            dragging = true;
+            ghost = document.createElement('div');
+            ghost.className = 'ws-touch-ghost';
+            ghost.textContent = `✦ ${String(labelText || '行程卡片').slice(0, 18)}`;
+            document.body.appendChild(ghost);
+          }
+          if (!dragging) return;
+          e.preventDefault();
+          ghost.style.transform = `translate(${tx - 60}px, ${ty - 24}px)`;
+          // 边缘自动滚屏，跨多天拖动也顺滑
+          if (ty < 95) ov.scrollTop -= 12;
+          else if (ty > window.innerHeight - 95) ov.scrollTop += 12;
+
+          clearHi();
+          const els = document.elementsFromPoint(tx, ty);
+          const slotHit = els.find(x => x.dataset && x.dataset.dropSlot);
+          const dayHit = els.find(x => x.dataset && x.dataset.dropDay);
+          if (slotHit) { lastSlotEl = slotHit; slotHit.classList.add('is-slot-over'); }
+          else if (dayHit) { lastDayEl = dayHit; dayHit.classList.add('is-drop-over'); }
+        }, { passive: false });
+
+        const finishTouch = () => {
+          if (ghost) { ghost.remove(); ghost = null; }
+          if (!dragging) return;
+          dragging = false;
+          handleEl._justDragged = true;
+          setTimeout(() => { handleEl._justDragged = false; }, 260);
+          if (lastSlotEl) {
+            const [dayNum, idx] = lastSlotEl.dataset.dropSlot.split(':').map(Number);
+            clearHi();
+            handleDropToDay(dayNum, idx, JSON.stringify(payloadObj));
+          } else if (lastDayEl) {
+            const dayNum = Number(lastDayEl.dataset.dropDay);
+            clearHi();
+            handleDropToDay(dayNum, null, JSON.stringify(payloadObj));
+          } else {
+            clearHi();
+          }
+        };
+        handleEl.addEventListener('touchend', finishTouch);
+        handleEl.addEventListener('touchcancel', () => { if (ghost) { ghost.remove(); ghost = null; } dragging = false; clearHi(); });
+      }
+
+      ov.querySelectorAll('[data-day-drag]').forEach(el => {
+        const grip = el.querySelector('.ws-drag-grip');
+        if (!grip) return;
+        const [di, ai] = el.dataset.dayDrag.split(':').map(Number);
+        const label = (ws.dayItems[di] && ws.dayItems[di].anchors[ai]) || '行程';
+        const payload = { src: 'pitem', di, ai };
+        attachTouchDrag(grip, label, payload);
+        grip.onclick = e => {
+          e.stopPropagation();
+          if (grip._justDragged) return;
+          pickedPlace = { name: label, _srcKey: `m:${di}:${ai}`, _movePayload: payload };
+          render();
+          showToast(`已拿起「${label}」→ 点目标日期卡片即可跨天移动`);
+        };
+      });
+      ov.querySelectorAll('[data-j-drag]').forEach(el => {
+        const grip = el.querySelector('.ws-drag-grip');
+        if (!grip) return;
+        const id = el.dataset.jDrag;
+        const row = (ws.jSchedule || []).find(x => x.id === id);
+        const label = (row && row.title) || '时段';
+        const payload = { src: 'jitem', id };
+        attachTouchDrag(grip, label, payload);
+        grip.onclick = e => {
+          e.stopPropagation();
+          if (grip._justDragged) return;
+          pickedPlace = { name: label, _srcKey: `jm:${id}`, _movePayload: payload };
+          render();
+          showToast(`已拿起「${label}」→ 点目标日期卡片即可跨天移动`);
         };
       });
       // 逐日「敲定本日 / 修改」切换按键联动总完成度
