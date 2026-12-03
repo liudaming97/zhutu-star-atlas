@@ -279,8 +279,8 @@ const RouteMap = (() => {
     return { name: fallbackName, icon: isRailDefault ? '🚄' : '✈', label: isRailDefault ? '抵离车站' : '抵离机场' };
   }
 
-  /* 挂载交互式逐日规划地图到指定容器（编辑态支持 showDeck=true 在地图上直接查看未分配活动池并点击分入日期） */
-  function mount(hostEl, { card, ws, isJMode = false, showDeck = false, onPersist = null, onDayFilter = null, onAssignPlace = null, onMoveStop = null }) {
+  /* 挂载交互式逐日规划地图到指定容器（编辑态支持 showDeck=true 在地图上直接查看未分配活动池并点击/顺序多选分入日期） */
+  function mount(hostEl, { card, ws, isJMode = false, showDeck = false, onPersist = null, onDayFilter = null, onAssignPlace = null, onAssignBatch = null, onMoveStop = null }) {
     if (!hostEl || typeof L === 'undefined') return null;
     if (!ws.geoCache || typeof ws.geoCache !== 'object') ws.geoCache = {};
 
@@ -291,6 +291,8 @@ const RouteMap = (() => {
     let hubInfo = extractHubInfo(card, ws, stops);
 
     let activeDay = 0; // 0 = 全部, -1 = 仅看未分配活动池, 1..N = 指定天
+    let multiMode = false;
+    let selectedPoolIdx = [];
     let isFullscreen = false;
     let destroyed = false;
     const markersByKey = new Map();
@@ -308,17 +310,23 @@ const RouteMap = (() => {
               return `<button type="button" class="rm-pill" data-rm-day="${i + 1}"><i style="background:${c}"></i>D${i + 1}</button>`;
             }).join('')}
           </div>
-          <button type="button" class="rm-expand-btn" id="rm-expand">⤢ 放大</button>
+          <div class="rm-tb-acts">
+            ${showDeck ? `<button type="button" class="rm-expand-btn is-multi" id="rm-multi">☑ 多选</button>` : ''}
+            <button type="button" class="rm-expand-btn" id="rm-expand">⤢ 放大</button>
+          </div>
         </div>
         <div class="rm-canvas"></div>
+        <div class="rm-batch-bar" id="rm-batch-bar" hidden></div>
         <div class="rm-stay-alert" id="rm-stay-alert" hidden></div>
         <div class="rm-status">正在初始化路线地图…</div>
       </div>`;
 
     const wrapEl = hostEl.querySelector('.rm-wrap');
+    const batchBarEl = hostEl.querySelector('#rm-batch-bar');
     const stayAlertEl = hostEl.querySelector('#rm-stay-alert');
     const mapDiv = hostEl.querySelector('.rm-canvas');
     const statusEl = hostEl.querySelector('.rm-status');
+    const multiBtn = hostEl.querySelector('#rm-multi');
     const expBtn = hostEl.querySelector('#rm-expand');
 
     const centerDisp = toDisplayCoord(card.lat, card.lng, useGcj02);
@@ -576,11 +584,19 @@ const RouteMap = (() => {
         }
       }
 
-      // 3. 编辑态活动池（尚未分配到日期的地点，展示为空心「＋」标点，点击直接分入 D1/D2…）
+      // 3. 编辑态活动池（尚未分配到日期的地点：单选点「＋」弹气泡分日；多选模式按顺序编号 1/2/3 连线批量归日）
       let poolUnassignedCnt = 0;
+      const poolPtByIdx = new Map();
       if (showDeck) {
         const placedNames = new Set(stops.map(s => s.clean));
         const deck = Array.isArray(ws.placeDeck) ? ws.placeDeck : [];
+        selectedPoolIdx = selectedPoolIdx.filter(idx => {
+          const it = deck[idx];
+          if (!it || !it.name) return false;
+          const cl = cleanPlaceName(it.name);
+          return Boolean(cl && !SKIP_RE.test(cl) && !placedNames.has(cl));
+        });
+
         deck.forEach((p, pi) => {
           if (!p || !p.name) return;
           const cl = cleanPlaceName(p.name);
@@ -593,33 +609,50 @@ const RouteMap = (() => {
           if (!c) { unlocatedCnt++; return; }
           locatedCnt++;
           const pt = toDisplayCoord(c.lat, c.lng, useGcj02);
+          poolPtByIdx.set(pi, pt);
           const shortNm = cl.slice(0, 8);
           boundsPts.push(pt);
+          const selOrder = selectedPoolIdx.indexOf(pi);
+          const isSel = selOrder >= 0;
           const poolIcon = L.divIcon({
             className: 'rm-pin-host',
-            html: `<div class="rm-pin-wrap"><div class="rm-pin is-pool">＋</div><span class="rm-pin-lbl is-pool">${escHtml(shortNm)}</span></div>`,
+            html: `<div class="rm-pin-wrap"><div class="rm-pin ${isSel ? 'is-pool-sel' : 'is-pool'}">${isSel ? (selOrder + 1) : '＋'}</div><span class="rm-pin-lbl ${isSel ? 'is-pool-sel' : 'is-pool'}">${escHtml(shortNm)}</span></div>`,
             iconSize: [26, 26],
             iconAnchor: [13, 13]
           });
-          const locNm = (c && c.localName) || p.localName || '';
-          const navQ = (card.regionId !== 'china' && locNm) ? locNm : (p.mapQuery || cl);
-          const assignBtns = onAssignPlace ? `
-            <div class="rm-pop-assign">
-              <span>分配到：</span>
-              ${Array.from({ length: days }, (_, di) => {
-                const dn = di + 1;
-                const lk = !!(ws.dayLocked && (ws.dayLocked[dn] || ws.dayLocked[String(dn)]));
-                const dc = DAY_COLORS[di % DAY_COLORS.length];
-                return `<button type="button" class="rm-pop-day-btn ${lk ? 'is-lk' : 'is-fill'}" data-rm-assign="${pi}:${dn}" style="border-color:${dc};background:${lk ? '' : dc}" ${lk ? 'disabled' : ''}>${lk ? '🔒' : ''}D${dn}</button>`;
-              }).join('')}
-            </div>` : '';
-          const pmk = L.marker(pt, { icon: poolIcon, zIndexOffset: 220 })
-            .bindPopup(`<div class="rm-pop"><strong>○ 活动池待分配${Number.isFinite(Number(p.stamina)) ? ` · ⚡${p.stamina}` : ''}${p.isRemote ? ' · ⚠远郊' : ''}</strong><span>${escHtml(p.name)}</span>${locNm ? `<div class="rm-pop-local">${escHtml(locNm)}</div>` : ''}${p.area ? `<div style="font-size:11.5px;color:#475569">📍 ${escHtml(p.area)}</div>` : ''}${assignBtns}<a href="${buildNavUrl(card, navQ)}" target="_blank" rel="noopener">📍 地图核实</a></div>`);
+          const pmk = L.marker(pt, { icon: poolIcon, zIndexOffset: isSel ? 340 : 220 });
+          if (multiMode) {
+            pmk.on('click', () => { togglePoolSelect(pi); });
+          } else {
+            const locNm = (c && c.localName) || p.localName || '';
+            const navQ = (card.regionId !== 'china' && locNm) ? locNm : (p.mapQuery || cl);
+            const assignBtns = onAssignPlace ? `
+              <div class="rm-pop-assign">
+                <span>分配到：</span>
+                ${Array.from({ length: days }, (_, di) => {
+                  const dn = di + 1;
+                  const lk = !!(ws.dayLocked && (ws.dayLocked[dn] || ws.dayLocked[String(dn)]));
+                  const dc = DAY_COLORS[di % DAY_COLORS.length];
+                  return `<button type="button" class="rm-pop-day-btn ${lk ? 'is-lk' : 'is-fill'}" data-rm-assign="${pi}:${dn}" style="border-color:${dc};background:${lk ? '' : dc}" ${lk ? 'disabled' : ''}>${lk ? '🔒' : ''}D${dn}</button>`;
+                }).join('')}
+                <button type="button" class="rm-pop-day-btn is-multi-add" data-rm-addsel="${pi}">☑ 连选</button>
+              </div>` : '';
+            pmk.bindPopup(`<div class="rm-pop"><strong>○ 活动池${Number.isFinite(Number(p.stamina)) ? ` · ⚡${p.stamina}` : ''}${p.isRemote ? ' · ⚠远郊' : ''}</strong><span>${escHtml(p.name)}</span>${locNm ? `<div class="rm-pop-local">${escHtml(locNm)}</div>` : ''}${p.area ? `<div style="font-size:11.5px;color:#475569">📍 ${escHtml(p.area)}</div>` : ''}${assignBtns}<a href="${buildNavUrl(card, navQ)}" target="_blank" rel="noopener">📍 地图核实</a></div>`);
+          }
           pmk.addTo(layerGroup);
           labelEntries.push({ marker: pmk, pt, nameLen: shortNm.length });
         });
+
+        // 已按序多选 ≥2 处时，在地图上实时绘出顺路预览虚线
+        if (selectedPoolIdx.length >= 2) {
+          const selPts = selectedPoolIdx.map(idx => poolPtByIdx.get(idx)).filter(Boolean);
+          if (selPts.length >= 2) {
+            L.polyline(selPts, { color: '#7ef2d6', weight: 3.4, opacity: 0.92, dashArray: '6 5' }).addTo(layerGroup);
+          }
+        }
         const poolPill = hostEl.querySelector('#rm-pool-pill');
         if (poolPill) poolPill.textContent = `○ 活动池 (${poolUnassignedCnt})`;
+        renderBatchBar();
       }
 
       lastAllBoundsPts = boundsPts;
@@ -630,7 +663,7 @@ const RouteMap = (() => {
       if (farStayDays.length) {
         stayAlertEl.hidden = false;
         const txtList = farStayDays.map(x => `D${x.day}(距主住宿约${x.km}km)`).join('、');
-        stayAlertEl.innerHTML = `🏨 <strong>跨区换宿提醒：</strong>${txtList} 跨度较远，已自动断开折返连线，建议在当地单独预订住宿（可在「改图纸 → 行程规划」按日填入）`;
+        stayAlertEl.innerHTML = `🏨 <strong>跨区换宿提醒：</strong>${txtList} 跨度较远，已自动断开折返连线，建议在当地单独预订住宿`;
       } else if (ws.multiStayAlert && !Object.values(dayHotels).some(Boolean)) {
         stayAlertEl.hidden = false;
         stayAlertEl.innerHTML = `🏨 <strong>换宿提示：</strong>${escHtml(ws.multiStayAlert)}`;
@@ -638,8 +671,8 @@ const RouteMap = (() => {
         stayAlertEl.hidden = true;
       }
 
-      const parts = [`已定位 ${locatedCnt} 处地点`];
-      if (showDeck && poolUnassignedCnt > 0) parts.push(`活动池待分配 ${poolUnassignedCnt} 处（点「＋」直接分入日期）`);
+      const parts = [`已定位 ${locatedCnt} 处`];
+      if (showDeck && poolUnassignedCnt > 0) parts.push(`待分配 ${poolUnassignedCnt} 处`);
       if (hubNode) parts.push(`含${hubInfo.icon}枢纽`);
       if (mainHotelNode || Object.values(dayHotels).some(Boolean)) parts.push('含🏨住宿');
       if (unlocatedCnt > 0) parts.push(`未定位 ${unlocatedCnt} 处`);
@@ -647,7 +680,67 @@ const RouteMap = (() => {
       statusEl.textContent = parts.join(' · ');
     }
 
-    // 绑定弹窗内「分配到 D1/D2…」与「改到 D1/D2…」点击事件
+    function togglePoolSelect(pi) {
+      const pos = selectedPoolIdx.indexOf(pi);
+      if (pos >= 0) selectedPoolIdx.splice(pos, 1);
+      else selectedPoolIdx.push(pi);
+      redrawLayers(false);
+    }
+
+    function renderBatchBar() {
+      if (!batchBarEl || !showDeck) return;
+      if (multiBtn) {
+        multiBtn.classList.toggle('on', multiMode);
+        multiBtn.textContent = multiMode ? `☑ 多选(${selectedPoolIdx.length})` : '☑ 多选';
+      }
+      if (!multiMode && !selectedPoolIdx.length) {
+        batchBarEl.hidden = true;
+        return;
+      }
+      batchBarEl.hidden = false;
+      const deck = Array.isArray(ws.placeDeck) ? ws.placeDeck : [];
+      const seqNames = selectedPoolIdx.map((pi, k) => {
+        const p = deck[pi];
+        return p ? `${k + 1}.${escHtml(cleanPlaceName(p.name).slice(0, 8))}` : '';
+      }).filter(Boolean);
+      batchBarEl.innerHTML = `
+        <div class="rm-batch-top">
+          <div class="rm-batch-seq">${seqNames.length ? seqNames.join(' → ') : '按顺序点击地图「＋」连选'}</div>
+          <div class="rm-batch-tools">
+            ${seqNames.length ? `<button type="button" class="rm-batch-clr" id="rm-batch-undo">撤回</button><button type="button" class="rm-batch-clr" id="rm-batch-clr">清空</button>` : ''}
+            <button type="button" class="rm-batch-clr" id="rm-batch-exit">退出</button>
+          </div>
+        </div>
+        ${seqNames.length ? `
+          <div class="rm-batch-days">
+            <span>按序放入：</span>
+            ${Array.from({ length: days }, (_, di) => {
+              const dn = di + 1;
+              const lk = !!(ws.dayLocked && (ws.dayLocked[dn] || ws.dayLocked[String(dn)]));
+              const dc = DAY_COLORS[di % DAY_COLORS.length];
+              return `<button type="button" class="rm-pop-day-btn ${lk ? 'is-lk' : 'is-fill'}" data-rm-batch-day="${dn}" style="border-color:${dc};background:${lk ? '' : dc}" ${lk ? 'disabled' : ''}>${lk ? '🔒' : ''}D${dn}</button>`;
+            }).join('')}
+          </div>` : ''}`;
+
+      const undoBtn = batchBarEl.querySelector('#rm-batch-undo');
+      if (undoBtn) undoBtn.onclick = () => { selectedPoolIdx.pop(); redrawLayers(false); };
+      const clrBtn = batchBarEl.querySelector('#rm-batch-clr');
+      if (clrBtn) clrBtn.onclick = () => { selectedPoolIdx = []; redrawLayers(false); };
+      const exitBtn = batchBarEl.querySelector('#rm-batch-exit');
+      if (exitBtn) exitBtn.onclick = () => { multiMode = false; selectedPoolIdx = []; redrawLayers(false); };
+      batchBarEl.querySelectorAll('[data-rm-batch-day]').forEach(btn => {
+        btn.onclick = () => {
+          const dn = Number(btn.dataset.rmBatchDay);
+          const batch = selectedPoolIdx.map(i => deck[i]).filter(Boolean);
+          if (!batch.length) return;
+          selectedPoolIdx = [];
+          if (onAssignBatch) onAssignBatch(batch, dn);
+          else if (onAssignPlace) batch.forEach(p => onAssignPlace(p, dn));
+        };
+      });
+    }
+
+    // 绑定弹窗内「分配到 D1/D2…」「连选」与「改到 D1/D2…」点击事件
     map.on('popupopen', e => {
       const popEl = e.popup && e.popup.getElement();
       if (!popEl) return;
@@ -662,6 +755,16 @@ const RouteMap = (() => {
           }
         };
       });
+      popEl.querySelectorAll('[data-rm-addsel]').forEach(btn => {
+        btn.onclick = ev => {
+          ev.stopPropagation();
+          const pi = Number(btn.dataset.rmAddsel);
+          map.closePopup();
+          multiMode = true;
+          if (!selectedPoolIdx.includes(pi)) selectedPoolIdx.push(pi);
+          redrawLayers(false);
+        };
+      });
       popEl.querySelectorAll('[data-rm-move]').forEach(btn => {
         btn.onclick = ev => {
           ev.stopPropagation();
@@ -674,7 +777,7 @@ const RouteMap = (() => {
       });
     });
 
-    // 绑定天数切换与全屏按钮
+    // 绑定天数切换、多选开关与全屏按钮
     hostEl.querySelectorAll('[data-rm-day]').forEach(btn => {
       btn.onclick = () => {
         activeDay = Number(btn.dataset.rmDay);
@@ -683,6 +786,21 @@ const RouteMap = (() => {
         if (onDayFilter) onDayFilter(activeDay);
       };
     });
+    if (multiBtn) {
+      multiBtn.onclick = () => {
+        multiMode = !multiMode;
+        if (multiMode) {
+          map.closePopup();
+          if (activeDay > 0) {
+            activeDay = 0;
+            hostEl.querySelectorAll('[data-rm-day]').forEach(b => b.classList.toggle('on', Number(b.dataset.rmDay) === 0));
+          }
+        } else {
+          selectedPoolIdx = [];
+        }
+        redrawLayers(false);
+      };
+    }
     expBtn.onclick = () => {
       isFullscreen = !isFullscreen;
       wrapEl.classList.toggle('is-full', isFullscreen);

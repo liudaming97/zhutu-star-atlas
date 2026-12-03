@@ -1550,14 +1550,27 @@ const CastWorkspace = (() => {
           },
           onAssignPlace: !readyMode ? (place, dayNum) => {
             if (ws.dayLocked[dayNum] || ws.dayLocked[String(dayNum)]) {
-              showToast(`Day ${dayNum} 已敲定，请先解锁再分配`);
+              showToast(`Day ${dayNum} 已敲定，请先解锁`);
               return;
             }
             addPlaceToDay(ws, place, dayNum, null);
             pickedPlace = null;
             persist();
             render(false, true);
-            showToast(`已将「${place.name}」分配至 Day ${dayNum}`);
+            showToast(`已分配至 Day ${dayNum}：${place.name}`);
+          } : null,
+          onAssignBatch: !readyMode ? (placesList, dayNum) => {
+            if (ws.dayLocked[dayNum] || ws.dayLocked[String(dayNum)]) {
+              showToast(`Day ${dayNum} 已敲定，请先解锁`);
+              return;
+            }
+            const list = Array.isArray(placesList) ? placesList.filter(Boolean) : [];
+            if (!list.length) return;
+            list.forEach(p => addPlaceToDay(ws, p, dayNum, null));
+            pickedPlace = null;
+            persist();
+            render(false, true);
+            showToast(`已按序放入 Day ${dayNum}（${list.length}处）`);
           } : null,
           onMoveStop: !readyMode ? (fromD, stopIdx, toD) => {
             if (ws.dayLocked[fromD] || ws.dayLocked[String(fromD)]) {
