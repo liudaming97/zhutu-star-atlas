@@ -771,7 +771,8 @@ const CastWorkspace = (() => {
     let activeTab = 'route'; // 常态仅两页：'route'（行程规划）| 'timeline'（筹备清单）
     let readyMode = !!ws.readyToDepart; // 正式待出行态默认进纯净路书 + 规划地图视图
     let editingSetup = !ws.setupConfirmed && !readyMode; // 首次必经「定档期与同行」，确认后收起
-    let showEditMap = false; // 编辑态可折叠路线地图预览
+    let deckViewMode = 'map'; // 'map' | 'list'：地图视角与列表视角二选一，默认地图视角
+    let forceFullCards = false; // 列表视角 >6 项默认自动转简版标签
     let activeMapCtrl = null;
     let showMoreMenu = false;
     let showManualAdd = false;
@@ -1046,7 +1047,8 @@ const CastWorkspace = (() => {
                 <h3 class="serif">大交通与住宿（${bookDone}/${bookTotal}）</h3>
               </div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;flex-shrink:0">
-                <button type="button" class="ws-btn-ghost" id="ws-rec-hotel-btn">🏨 按行程荐宿</button>
+                <button type="button" class="ws-btn-ghost" id="ws-rec-trans-btn">✈ 荐大交通</button>
+                <button type="button" class="ws-btn-ghost" id="ws-rec-hotel-btn">🏨 荐住宿</button>
                 <button type="button" class="ws-btn-secondary" id="ws-parse-sms">✦ 智能识别</button>
               </div>
             </div>
@@ -1148,21 +1150,37 @@ const CastWorkspace = (() => {
               <div class="ws-pc-meta">${p.area || card.title}${p.duration ? ` · ${p.duration}` : ''}${p.bookTip ? ` · ${p.bookTip}` : ''}</div>
             </div>`;
         };
+        const renderCompactChip = (p, srcKey) => {
+          const used = !p.isBuiltin && placedText.includes(p.name);
+          const isPicked = pickedPlace && pickedPlace._srcKey === srcKey;
+          const st = Number.isFinite(Number(p.stamina)) ? Number(p.stamina) : inferQuickStamina(p.name).stamina;
+          return `
+            <div class="ws-place-chip ${used ? 'is-used' : ''} ${isPicked ? 'is-picked' : ''}" draggable="true" data-drag-key="${srcKey}" title="${p.area || card.title}${p.duration ? ` · ${p.duration}` : ''}">
+              <span class="ws-pch-nm">${used ? '✓ ' : ''}${p.name}</span>
+              <em class="ws-pch-st ${st >= 5 ? 'is-high' : ''}">⚡${st}</em>
+              ${p.isRemote ? `<em class="ws-pch-rem">远</em>` : ''}
+              <button type="button" class="ws-pch-del" data-del-place="${srcKey.replace('u:', '')}" title="移出">×</button>
+            </div>`;
+        };
         const renderRelaxChip = (p, srcKey) => {
           const isPicked = pickedPlace && pickedPlace._srcKey === srcKey;
           const shortName = p.name.replace(/（[^）]*）/g, '').slice(0, 6);
-          return `<button type="button" class="ws-relax-chip ${isPicked ? 'is-picked' : ''}" draggable="true" data-drag-key="${srcKey}" title="${p.name} · 拖入或轻点拿起">${shortName} <em>⚡${p.stamina}</em></button>`;
+          return `<button type="button" class="ws-relax-chip ${isPicked ? 'is-picked' : ''}" draggable="true" data-drag-key="${srcKey}" title="${p.name}">${shortName} <em>⚡${p.stamina}</em></button>`;
         };
         const deckEmpty = ws.placeDeck.length === 0;
+        const isCompactList = ws.placeDeck.length > 6 && !forceFullCards;
         const deckHtml = `
           <div class="ws-sec-block is-step1 ws-deck-col ${deckCollapsed ? 'is-collapsed' : ''}">
             <div class="ws-sec-block-hd">
               <span class="ws-step-badge">1</span>
               <div class="ws-sec-block-t">
-                <h3 class="serif">意向地点篮（${ws.placeDeck.length}）</h3>
+                <h3 class="serif">意向地点池（${ws.placeDeck.length}）</h3>
               </div>
               <div style="display:flex;gap:6px;align-items:center;flex-shrink:0">
-                ${ws.placeDeck.length ? `<button type="button" class="${showEditMap ? 'ws-btn-secondary' : 'ws-btn-ghost'}" id="ws-open-map-assign">🗺 地图分配</button>` : ''}
+                <div class="ws-view-switch" role="tablist">
+                  <button type="button" class="ws-vs-btn ${deckViewMode === 'map' ? 'on' : ''}" data-deck-view="map">🗺 地图</button>
+                  <button type="button" class="ws-vs-btn ${deckViewMode === 'list' ? 'on' : ''}" data-deck-view="list">☰ 列表</button>
+                </div>
                 <button type="button" class="ws-collapse-btn" id="ws-toggle-deck">${deckCollapsed ? '展开 ▾' : '收起 ▴'}</button>
               </div>
             </div>
@@ -1192,21 +1210,29 @@ const CastWorkspace = (() => {
                     <button type="button" class="ws-btn-secondary" id="ws-pl-add">加入</button>
                   </div>
                 </div>` : ''}
-              <div class="ws-relax-strip">
-                <span class="ws-relax-lbl">☕ 留白：</span>
-                ${BUILTIN_RELAX_CARDS.map((p, bi) => renderRelaxChip(p, `b:${bi}`)).join('')}
-              </div>
-              <div class="ws-deck-scroll">
-                ${ws.placeDeck.length ? `
-                  <div class="ws-deck-list">
-                    ${ws.placeDeck.map((p, pi) => renderBasketCard(p, `u:${pi}`)).join('')}
-                  </div>`
-                  : `<div class="ws-deck-empty">暂无候选地点</div>`}
-              </div>` : ''}
+              ${deckViewMode === 'map' ? `
+                <div class="ws-edit-map-box is-inline"><div id="ws-route-map-host"></div></div>` : `
+                <div class="ws-relax-strip">
+                  <span class="ws-relax-lbl">☕ 留白：</span>
+                  ${BUILTIN_RELAX_CARDS.map((p, bi) => renderRelaxChip(p, `b:${bi}`)).join('')}
+                </div>
+                ${ws.placeDeck.length > 6 ? `
+                  <div class="ws-compact-bar">
+                    <span>${isCompactList ? '简版标签模式' : '详情卡片模式'}（${ws.placeDeck.length}处）</span>
+                    <button type="button" class="ws-compact-btn" id="ws-toggle-compact">${isCompactList ? '展开详情 ▾' : '收为简版 ▴'}</button>
+                  </div>` : ''}
+                <div class="ws-deck-scroll ${isCompactList ? 'is-compact' : ''}">
+                  ${ws.placeDeck.length ? (isCompactList
+                    ? `<div class="ws-chip-cloud">${ws.placeDeck.map((p, pi) => renderCompactChip(p, `u:${pi}`)).join('')}</div>`
+                    : `<div class="ws-deck-list">${ws.placeDeck.map((p, pi) => renderBasketCard(p, `u:${pi}`)).join('')}</div>`)
+                    : `<div class="ws-deck-empty">暂无候选地点</div>`}
+                </div>`}
+              ${deckViewMode === 'map' ? `
+                <div class="ws-relax-strip">
+                  <span class="ws-relax-lbl">☕ 留白：</span>
+                  ${BUILTIN_RELAX_CARDS.map((p, bi) => renderRelaxChip(p, `b:${bi}`)).join('')}
+                </div>` : ''}` : ''}
           </div>`;
-
-        const editMapBtnHtml = `<button type="button" class="ws-btn-ghost ${showEditMap ? 'on' : ''}" id="ws-toggle-edit-map" style="flex-shrink:0">🗺 路线图 ${showEditMap ? '▴' : '▾'}</button>`;
-        const editMapBoxHtml = showEditMap ? `<div class="ws-edit-map-box"><div id="ws-route-map-host"></div></div>` : '';
 
         const daysColumnHtml = !isJMode
           ? `<div class="ws-sec-block is-step2 ws-days-col">
@@ -1215,7 +1241,6 @@ const CastWorkspace = (() => {
                 <div class="ws-sec-block-t">
                   <h3 class="serif">逐日行程排布（${lockedDaysCnt}/${ws.days}天）</h3>
                 </div>
-                ${editMapBtnHtml}
               </div>
               <div class="ws-days-list">
                 ${ws.dayItems.map((d, di) => {
@@ -1288,7 +1313,6 @@ const CastWorkspace = (() => {
                       <div class="ws-sec-block-t">
                         <h3 class="serif">J人精密时刻表（${lockedDaysCnt}/${ws.days}天）</h3>
                       </div>
-                      ${editMapBtnHtml}
                     </div>
                     <div class="ws-days-list">
                       ${Array.from({ length: ws.days }, (_, di) => {
@@ -1376,8 +1400,7 @@ const CastWorkspace = (() => {
 
         const allDaysLocked = lockedDaysCnt >= ws.days;
         tabBodyHtml = `
-          ${editMapBoxHtml}
-          <div class="ws-planner-split">
+          <div class="ws-planner-split ${deckViewMode === 'map' && !deckCollapsed ? 'is-map-split' : ''}">
             ${deckHtml}
             ${daysColumnHtml}
           </div>
@@ -1640,14 +1663,17 @@ const CastWorkspace = (() => {
       if (rIcsBtn) rIcsBtn.onclick = () => { persist(); exportTripICS(card, ws); };
       const rPosterBtn = ov.querySelector('#ws-ready-poster');
       if (rPosterBtn) rPosterBtn.onclick = () => { persist(); openInvitePosterModal(card, ws); };
-      const toggleEditMapBtn = ov.querySelector('#ws-toggle-edit-map');
-      if (toggleEditMapBtn) toggleEditMapBtn.onclick = () => { showEditMap = !showEditMap; render(); };
-      const openMapAssignBtn = ov.querySelector('#ws-open-map-assign');
-      if (openMapAssignBtn) openMapAssignBtn.onclick = () => {
-        showEditMap = !showEditMap;
-        render(showEditMap);
-        if (showEditMap) showToast('已开启地图分配：点击金色「＋」图钉直接分入对应日期');
-      };
+      ov.querySelectorAll('[data-deck-view]').forEach(btn => {
+        btn.onclick = () => {
+          const mode = btn.dataset.deckView;
+          if (deckViewMode === mode && !deckCollapsed) return;
+          deckViewMode = mode;
+          deckCollapsed = false;
+          render();
+        };
+      });
+      const toggleCompactBtn = ov.querySelector('#ws-toggle-compact');
+      if (toggleCompactBtn) toggleCompactBtn.onclick = () => { forceFullCards = !forceFullCards; render(); };
       const closeAll = () => { persist(); removeOv(); if (onChanged) onChanged(); };
       const triggerLightUp = () => {
         if (!activeSlot) return;
@@ -1851,10 +1877,10 @@ const CastWorkspace = (() => {
           }
           if (targetDay) addPlaceToDay(ws, p, targetDay);
         });
-        if (!targetDay && newPlaces.length) showEditMap = true;
+        if (!targetDay && newPlaces.length) { deckViewMode = 'map'; deckCollapsed = false; }
         persist();
-        render(showEditMap && !targetDay);
-        showToast(targetDay ? `已排入 Day ${targetDay}（${newPlaces.length}处）` : `已装入 ${newPlaces.length} 处到活动池并展开地图`);
+        render(!targetDay);
+        showToast(targetDay ? `已排入 Day ${targetDay}（${newPlaces.length}处）` : `已装入 ${newPlaces.length} 处到地图`);
       };
 
       const deckAiBtn = ov.querySelector('#ws-deck-ai-btn');
@@ -2284,6 +2310,19 @@ const CastWorkspace = (() => {
           if (hasT && /机票|高铁|大交通|航班|车票/.test(m.title)) m.done = true;
           if (hasH && /酒店|民宿|特色宿|住宿/.test(m.title)) m.done = true;
         });
+      };
+      const recTransBtn = ov.querySelector('#ws-rec-trans-btn');
+      if (recTransBtn) recTransBtn.onclick = () => {
+        if (typeof AIPlanner !== 'undefined' && AIPlanner.openTransportRecommendModal) {
+          AIPlanner.openTransportRecommendModal({
+            card, ws,
+            onApplied: () => {
+              syncBookingMilestones();
+              persist();
+              render();
+            }
+          });
+        }
       };
       const recHotelBtn = ov.querySelector('#ws-rec-hotel-btn');
       if (recHotelBtn) recHotelBtn.onclick = () => {

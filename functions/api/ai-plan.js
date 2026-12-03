@@ -507,6 +507,30 @@ ${dayPlan || '尚未填入具体地点，请按该目的地常规核心动线推
     return jsonResp({ ok: true, model: res.model, stayRec: res.parsed });
   }
 
+  // 3.75 航班/高铁大交通推荐模式（提供真实航线/车站方案，一键填入行程并同步地图枢纽）
+  if (body.mode === 'recommend_transport') {
+    const dest = String(body.destination || '').trim();
+    const origin = String(body.originCity || '上海').trim();
+    if (!dest) return jsonResp({ ok: false, msg: '缺少目的地' }, 400);
+    const transPrompt = `你是严谨的实地旅行大交通顾问。请为从【${origin}】前往【${dest}】（出发日：${body.startDate || '近期'}，共 ${Number(body.days) || 3} 天，同行：${body.companions || '双人'}，预算档：${body.budgetTier || '舒适品质'}，${body.isOverseas ? '出境航线' : '国内航线/高铁'}）推荐 2–3 套最实用、真实存在的大交通往返方案。
+要求：
+1. 必须使用真实机场/高铁站名称（如“上海浦东T2 → 关西国际机场”“上海虹桥站 → 杭州东站”“上海浦东 → 丽江三义机场”），禁止虚构具体航班号或车次号（可写常规航司/直飞或高铁时段建议，如“东航/南航直飞 早去晚回”）。
+2. 若目的地为复合多地（如丽江+香格里拉），可包含“异地开口（进A出B）”或“机场+城际动车/包车衔接”等更省折返的真实方案。
+3. fillText 必须是一行精炼文本，包含真实起降机场或车站（便于地图自动解析枢纽坐标）。
+严格只输出合法 JSON（无 Markdown 代码块）：
+{"summary":"一句整体出行交通建议","options":[{"title":"方案标题(如直飞早去晚回/高铁往返/开口程)","fillText":"单行填入文本(如上海浦东 → 丽江三义机场 · 直飞早去晚回)","departTime":"08:30","duration":"单程约3.5h","why":"核心优缺点与衔接建议(≤35字)","priceTip":"往返人均参考价"}]}`;
+
+    const res = await callGeminiWithFallback(apiKey, models, transPrompt, {
+      expectJson: true,
+      arrayKey: 'options',
+      validate: d => Boolean(d && Array.isArray(d.options) && d.options.length > 0),
+      temperature: 0.3,
+      maxTokens: 2048
+    });
+    if (!res.ok) return jsonResp({ ok: false, msg: `大交通推荐失败：${res.err}` }, res.authError ? 401 : 502);
+    return jsonResp({ ok: true, model: res.model, transRec: res.parsed });
+  }
+
   // 3.8 三方攻略导入模式（支持链接合规读取 + 复制正文 + 1-3张攻略截图多模态识别 → 批量输出真实地点与坐标）
   if (body.mode === 'import_guide') {
     const dest = String(body.destination || '').trim();

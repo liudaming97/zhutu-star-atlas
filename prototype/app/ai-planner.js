@@ -871,6 +871,101 @@ const AIPlanner = (() => {
     });
   }
 
+  function openTransportRecommendModal({ card, ws, onApplied = null }) {
+    const old = document.getElementById('ai-planner-overlay');
+    if (old) old.remove();
+    const ov = document.createElement('div');
+    ov.id = 'ai-planner-overlay';
+    ov.className = 'planner-overlay';
+    ov.style.zIndex = '360';
+    document.body.appendChild(ov);
+
+    const pf = AtlasEngine.getProfileStats().profile || {};
+    let loading = true, errMsg = '', rec = null;
+
+    function render() {
+      ov.innerHTML = `
+        <div class="planner-modal pl-clean-modal" style="max-width:560px">
+          <div class="pl-head">
+            <div>
+              <h2 class="serif">✈ 推荐往返大交通 · ${escHtml(card.title)}</h2>
+            </div>
+            <button type="button" class="pl-close" id="tr-x">×</button>
+          </div>
+          ${loading ? `<div class="ai-loading-box"><div class="ai-spinner"></div><p class="serif">正在匹配 ${escHtml(pf.originCity || '上海')} → ${escHtml(card.title)} 最优航线/车次方案...</p></div>` : ''}
+          ${errMsg ? `<div class="ai-err-box">⚠ ${escHtml(errMsg)}</div>` : ''}
+          ${rec && !loading ? `
+            <div class="ai-summary-bar" style="margin-top:10px">
+              <strong class="serif">✦ 出行建议</strong>
+              <p>${escHtml(rec.summary || '')}</p>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:9px;margin-top:10px">
+              ${(rec.options || []).map((o, idx) => `
+                <div class="ws-sec-block" style="padding:11px 12px;gap:6px">
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+                    <strong style="color:#ffe59e;font-size:14px">${escHtml(o.title)}</strong>
+                    <span style="font-size:11.5px;color:#9cf5df">${escHtml(o.duration || '')}${o.priceTip ? ` · ${escHtml(o.priceTip)}` : ''}</span>
+                  </div>
+                  <div style="font-size:12.5px;color:#e6decb;line-height:1.45">${escHtml(o.fillText || '')}</div>
+                  ${o.why ? `<div style="font-size:12px;color:#a7b1c2;line-height:1.4">${escHtml(o.why)}</div>` : ''}
+                  <div style="display:flex;justify-content:flex-end;margin-top:2px">
+                    <button type="button" class="ws-btn-secondary" data-tr-pick="${idx}" style="padding:5px 12px;font-size:12px">✓ 填入此方案</button>
+                  </div>
+                </div>`).join('')}
+            </div>` : ''}
+          <div class="modal-footer-bar">
+            <button type="button" class="craft-btn back-btn" id="tr-close">← 返回</button>
+          </div>
+        </div>`;
+
+      const close = () => ov.remove();
+      ov._onEscClose = close;
+      ov.onclick = e => { if (e.target === ov) close(); };
+      ov.querySelector('#tr-x').onclick = close;
+      ov.querySelector('#tr-close').onclick = close;
+      ov.querySelectorAll('[data-tr-pick]').forEach(btn => {
+        btn.onclick = () => {
+          const opt = rec && rec.options && rec.options[Number(btn.dataset.trPick)];
+          if (!opt) return;
+          ws.bookings = ws.bookings || {};
+          ws.bookings.transport = String(opt.fillText || opt.title || '').trim();
+          if (opt.departTime && /^\d{2}:\d{2}$/.test(opt.departTime) && !ws.departTime) {
+            ws.departTime = opt.departTime;
+          }
+          close();
+          if (typeof showToast === 'function') showToast(`已填入大交通：${ws.bookings.transport.slice(0, 22)}`);
+          if (onApplied) onApplied(opt);
+        };
+      });
+    }
+    render();
+
+    const bdMap = { B2: '经济实用', B3: '舒适品质', B4: '奢华不设限' };
+    fetch('/api/ai-plan', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        mode: 'recommend_transport',
+        originCity: pf.originCity || '上海',
+        destination: card.title,
+        startDate: ws.startDate || '',
+        days: ws.days || 3,
+        isOverseas: card.regionId !== 'china',
+        budgetTier: bdMap[pf.budgetTier || 'B3'] || '舒适品质',
+        companions: `${(ws.companions && ws.companions.mode) || '双人'} ${(ws.companions && ws.companions.count) || 2}人`,
+        apiKey: getSavedKey() || undefined
+      })
+    }).then(r => r.json().catch(() => ({}))).then(j => {
+      loading = false;
+      if (j && j.ok && j.transRec) rec = j.transRec;
+      else errMsg = (j && j.msg) || '大交通推荐请求失败';
+      if (document.body.contains(ov)) render();
+    }).catch(e => {
+      loading = false; errMsg = `网络异常：${e.message || e}`;
+      if (document.body.contains(ov)) render();
+    });
+  }
+
   function compressGuideImage(file, maxSide = 1280) {
     return new Promise((resolve, reject) => {
       const fr = new FileReader();
@@ -1103,5 +1198,5 @@ const AIPlanner = (() => {
     render();
   }
 
-  return { openModal, openBookingParserModal, openPlaceDeckModal, openStayRecommendModal, openGuideImportModal, buildMapSearchUrl };
+  return { openModal, openBookingParserModal, openPlaceDeckModal, openStayRecommendModal, openTransportRecommendModal, openGuideImportModal, buildMapSearchUrl };
 })();
