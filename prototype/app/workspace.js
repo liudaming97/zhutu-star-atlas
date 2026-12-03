@@ -1171,8 +1171,9 @@ const CastWorkspace = (() => {
                 <button type="button" class="${deckEmpty ? 'ws-btn-primary' : 'ws-btn-secondary'}" id="ws-deck-ai-btn" style="flex:1">
                   ${deckEmpty ? '✦ AI 推荐真实地点卡' : '✦ 继续 AI 补卡'}
                 </button>
+                <button type="button" class="ws-btn-secondary" id="ws-import-guide-btn">📥 攻略导入</button>
                 <button type="button" class="ws-btn-ghost ${showManualAdd ? 'on' : ''}" id="ws-toggle-manual">＋ 手动加卡</button>
-                <button type="button" class="ws-btn-ghost" id="ws-ai-plan-btn" title="可选：按日整套生成">整套排程</button>
+                <button type="button" class="ws-btn-ghost" id="ws-ai-plan-btn">整套排程</button>
               </div>
               ${showManualAdd ? `
                 <div class="ws-deck-add">
@@ -1837,24 +1838,35 @@ const CastWorkspace = (() => {
       // Tab 3 bindings (必去地点卡片篮子 + 拖拽/放入 + 逐日敲定 + P/J双模式 + AI每日候选)
       const mergePlaces = (newPlaces, targetDay) => {
         ws.placeDeck = ws.placeDeck || [];
+        ws.geoCache = ws.geoCache || {};
         const existingNames = new Set(ws.placeDeck.map(x => x.name));
         newPlaces.forEach(p => {
           if (!existingNames.has(p.name)) {
             ws.placeDeck.push(p);
             existingNames.add(p.name);
           }
+          if (p.lat != null && p.lng != null && typeof RouteMap !== 'undefined' && RouteMap.isReasonableCoord(Number(p.lat), Number(p.lng), card)) {
+            const cl = RouteMap.cleanPlaceName(p.name);
+            if (cl) ws.geoCache[cl] = { lat: Number(p.lat), lng: Number(p.lng), localName: p.localName || '', localChecked: Boolean(p.localName), src: 'ai' };
+          }
           if (targetDay) addPlaceToDay(ws, p, targetDay);
         });
         if (!targetDay && newPlaces.length) showEditMap = true;
         persist();
         render(showEditMap && !targetDay);
-        showToast(targetDay ? `已将 ${newPlaces.length} 个地点加入篮子并排入 Day ${targetDay}` : `已装入 ${newPlaces.length} 处到活动池，已展开地图（点金色「＋」图钉直接分入日期）`);
+        showToast(targetDay ? `已排入 Day ${targetDay}（${newPlaces.length}处）` : `已装入 ${newPlaces.length} 处到活动池并展开地图`);
       };
 
       const deckAiBtn = ov.querySelector('#ws-deck-ai-btn');
       if (deckAiBtn) deckAiBtn.onclick = () => {
         if (typeof AIPlanner !== 'undefined' && AIPlanner.openPlaceDeckModal) {
           AIPlanner.openPlaceDeckModal({ card, ws, onAddPlaces: mergePlaces });
+        }
+      };
+      const importGuideBtn = ov.querySelector('#ws-import-guide-btn');
+      if (importGuideBtn) importGuideBtn.onclick = () => {
+        if (typeof AIPlanner !== 'undefined' && AIPlanner.openGuideImportModal) {
+          AIPlanner.openGuideImportModal({ card, ws, onAddPlaces: mergePlaces });
         }
       };
       const aiPlanBtn = ov.querySelector('#ws-ai-plan-btn');

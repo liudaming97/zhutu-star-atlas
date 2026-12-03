@@ -116,6 +116,86 @@ function extractInteractionText(payload) {
   return cand;
 }
 
+function isSafePublicUrl(urlStr) {
+  try {
+    const u = new URL(urlStr);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
+    const h = u.hostname.toLowerCase();
+    if (
+      h === 'localhost' || h.endsWith('.local') || h.endsWith('.internal') ||
+      /^127\./.test(h) || /^10\./.test(h) || /^192\.168\./.test(h) ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(h) || h === '::1' || h === '0.0.0.0'
+    ) return false;
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+function decodeHtmlEntities(s) {
+  return String(s || '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+async function fetchPublicGuideUrl(rawUrl) {
+  if (!isSafePublicUrl(rawUrl)) return { status: 'invalid', title: '', text: '' };
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 6500);
+    const resp = await fetch(rawUrl, {
+      method: 'GET',
+      redirect: 'follow',
+      signal: ctrl.signal,
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (compatible; ZhutuStarAtlas/1.0)',
+        'Accept': 'text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5',
+        'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8'
+      }
+    });
+    clearTimeout(timer);
+    if (!resp.ok) {
+      return { status: (resp.status === 401 || resp.status === 403 || resp.status === 429) ? 'blocked' : 'error', title: '', text: '' };
+    }
+    const ct = (resp.headers.get('content-type') || '').toLowerCase();
+    if (!ct.includes('text/') && !ct.includes('html') && !ct.includes('xml')) {
+      return { status: 'error', title: '', text: '' };
+    }
+    const html = (await resp.text()).slice(0, 260000);
+    const titleM = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+    const ogTitleM = html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i)
+      || html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:title["']/i);
+    const ogDescM = html.match(/<meta[^>]+property=["']og:description["'][^>]+content=["']([^"']+)["']/i)
+      || html.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']+)["']/i);
+    const title = decodeHtmlEntities((ogTitleM && ogTitleM[1]) || (titleM && titleM[1]) || '');
+    const desc = decodeHtmlEntities((ogDescM && ogDescM[1]) || '');
+
+    const bodyText = decodeHtmlEntities(
+      html
+        .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+        .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+        .replace(/<noscript[\s\S]*?<\/noscript>/gi, ' ')
+        .replace(/<[^>]+>/g, ' ')
+    ).slice(0, 4200);
+
+    const combined = [title, desc, bodyText].filter(Boolean).join('\n').trim();
+    const looksBlocked = /安全验证|滑动验证|验证码|访问受限|请先登录|登录后查看|Access Denied|Verify you are human/i.test(title + ' ' + bodyText.slice(0, 320))
+      || (combined.length < 70 && /xiaohongshu|xhslink/i.test(resp.url || rawUrl));
+    if (looksBlocked) {
+      return { status: 'blocked', title, text: [title, desc].filter(Boolean).join('\n').slice(0, 600) };
+    }
+    return { status: 'ok', title, text: combined.slice(0, 4500) };
+  } catch (_) {
+    return { status: 'error', title: '', text: '' };
+  }
+}
+
 async function callGeminiWithFallback(apiKey, models, prompt, opts = {}) {
   const {
     expectJson = true,
@@ -124,10 +204,15 @@ async function callGeminiWithFallback(apiKey, models, prompt, opts = {}) {
     temperature = 0.45,
     maxTokens = 2048,
     imageBase64 = '',
-    imageMime = 'image/jpeg'
+    imageMime = 'image/jpeg',
+    images = []
   } = opts;
   const errs = [];
-  const hasImg = Boolean(imageBase64);
+  const imgList = [
+    ...(imageBase64 ? [{ data: imageBase64, mime: imageMime }] : []),
+    ...(Array.isArray(images) ? images.filter(x => x && x.data) : [])
+  ].slice(0, 4);
+  const hasImg = imgList.length > 0;
 
   const tryParseResult = (model, chTag, rawText) => {
     const text = String(rawText || '').trim();
@@ -151,9 +236,7 @@ async function callGeminiWithFallback(apiKey, models, prompt, opts = {}) {
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
       const genCfg = { temperature, maxOutputTokens: maxTokens };
       if (expectJson) genCfg.responseMimeType = 'application/json';
-      const parts = hasImg
-        ? [{ text: prompt }, { inline_data: { mime_type: imageMime, data: imageBase64 } }]
-        : [{ text: prompt }];
+      const parts = [{ text: prompt }, ...imgList.map(im => ({ inline_data: { mime_type: im.mime || 'image/jpeg', data: im.data } }))];
       const gResp = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
@@ -182,7 +265,7 @@ async function callGeminiWithFallback(apiKey, models, prompt, opts = {}) {
       const interactionInput = hasImg
         ? [
             { type: 'text', text: prompt },
-            { type: 'image', data: imageBase64, mime_type: imageMime }
+            ...imgList.map(im => ({ type: 'image', data: im.data, mime_type: im.mime || 'image/jpeg' }))
           ]
         : prompt;
       const iResp = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
@@ -422,6 +505,94 @@ ${dayPlan || '尚未填入具体地点，请按该目的地常规核心动线推
     });
     if (!res.ok) return jsonResp({ ok: false, msg: `住宿推荐失败：${res.err}` }, res.authError ? 401 : 502);
     return jsonResp({ ok: true, model: res.model, stayRec: res.parsed });
+  }
+
+  // 3.8 三方攻略导入模式（支持链接合规读取 + 复制正文 + 1-3张攻略截图多模态识别 → 批量输出真实地点与坐标）
+  if (body.mode === 'import_guide') {
+    const dest = String(body.destination || '').trim();
+    if (!dest) return jsonResp({ ok: false, msg: '缺少目的地名称' }, 400);
+    const rawText = String(body.rawText || '').trim().slice(0, 6000);
+    const rawImgs = Array.isArray(body.images) ? body.images.slice(0, 3) : [];
+    const cleanImgs = [];
+    let totalB64 = 0;
+    for (const im of rawImgs) {
+      const s = String((typeof im === 'string' ? im : im && im.base64) || '').trim();
+      if (!s) continue;
+      const mm = s.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,/i);
+      const mime = (mm && mm[1]) || (typeof im === 'object' && im.mime) || 'image/jpeg';
+      const data = s.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/i, '');
+      totalB64 += data.length;
+      if (totalB64 > 6_000_000) break;
+      cleanImgs.push({ data, mime });
+    }
+    if (!rawText && !cleanImgs.length) {
+      return jsonResp({ ok: false, msg: '请粘贴攻略链接/正文，或上传 1–3 张攻略截图' }, 400);
+    }
+
+    const urlMatch = rawText.match(/https?:\/\/[^\s<>"'）)，。！？]+/i);
+    let urlInfo = { status: 'none', title: '', text: '' };
+    if (urlMatch) {
+      urlInfo = await fetchPublicGuideUrl(urlMatch[0]);
+    }
+    const textWithoutUrl = rawText.replace(/https?:\/\/[^\s<>"'）)，。！？]+/gi, '').trim();
+    const hasUsableText = textWithoutUrl.length >= 12 || (urlInfo.status === 'ok' && urlInfo.text.length >= 40) || urlInfo.text.length >= 50;
+    if (!cleanImgs.length && !hasUsableText) {
+      if (urlInfo.status === 'blocked') {
+        return jsonResp({
+          ok: false,
+          code: 'URL_BLOCKED',
+          msg: '该链接所在平台存在登录墙/访问限制，无法直接抓取全文。请直接复制攻略正文粘贴到上方，或上传 1–3 张攻略截图识别。'
+        }, 422);
+      }
+      if (urlMatch) {
+        return jsonResp({
+          ok: false,
+          code: 'URL_EMPTY',
+          msg: '未能从该链接读取到有效正文，请复制攻略文字粘贴到上方，或上传攻略截图识别。'
+        }, 422);
+      }
+    }
+
+    const existing = Array.isArray(body.existingNames) ? body.existingNames.filter(Boolean).slice(0, 40) : [];
+    const isOverseas = Boolean(body.isOverseas);
+    const sourceBlocks = [
+      textWithoutUrl ? `【用户粘贴的攻略文本/口令】\n${textWithoutUrl.slice(0, 4000)}` : '',
+      urlInfo.text ? `【从链接读取到的公开网页内容】\n${urlInfo.text.slice(0, 4000)}` : '',
+      cleanImgs.length ? `【附带 ${cleanImgs.length} 张攻略截图】请完整识别截图中的所有文字、路线清单与地图标注地名。` : ''
+    ].filter(Boolean).join('\n\n');
+
+    const guidePrompt = `你是严谨的实地旅行地理提取助手。用户正在规划【${dest}】行程，请从下方攻略材料（文本/网页/截图）中提取所有真实存在、可在高德或 Google 地图定位的具体地点、景点、餐厅、街区、咖啡馆或体验点。
+
+${sourceBlocks}
+
+【严格要求】
+1. 只提取材料中明确提及的具体真实地点（专有名词），剔除情绪词、泛指词（如“某网红店”“回酒店休息”“逛街”），严禁凭空编造材料中未提及的地点。
+2. 尽量按材料中的先后出现顺序排列（最多 16 处），并补全每个地点的真实 WGS-84 经纬度（lat/lng，不确定填 null，绝不瞎编）、片区（area）与合理精力分（stamina 1–6；远郊/跨市/跳岛填 5–6 且 isRemote=true）。
+3. ${isOverseas ? '由于是海外目的地，localName 必填当地官方外语或通行英文原名，mapQuery 优先用外语原名。' : '国内目的地 localName 留空字符串。'}
+4. 已有地点可跳过避免重复：${existing.length ? existing.join('、') : '无'}。
+
+严格只输出合法 JSON（无 Markdown 代码块，字段值内禁用未转义双引号）：
+{"sourceNote":"一句话概括识别来源或提示","places":[{"name":"具体真实地名(中文≤15字)","localName":"海外外语原名，国内留空","area":"具体片区/街道","mapQuery":"地图精确搜索词","lat":35.01,"lng":135.76,"duration":"建议耗时","cat":"地标|Citywalk|夜市美食|运动休闲|展馆|远郊跳岛","stamina":2,"isRemote":false,"remoteTip":"远郊简述交通耗时否则留空","bookTip":"免预约|建议提前预约|需抢票"}]}`;
+
+    const res = await callGeminiWithFallback(apiKey, models, guidePrompt, {
+      expectJson: true,
+      arrayKey: 'places',
+      validate: d => Boolean(d && Array.isArray(d.places)),
+      temperature: 0.25,
+      maxTokens: 4096,
+      images: cleanImgs
+    });
+    if (!res.ok) return jsonResp({ ok: false, msg: `攻略识别失败：${res.err}` }, res.authError ? 401 : 502);
+    const list = (res.parsed && Array.isArray(res.parsed.places)) ? res.parsed.places : [];
+    console.log(JSON.stringify({ event: 'import_guide_ok', model: res.model, dest, cnt: list.length, imgs: cleanImgs.length, urlStatus: urlInfo.status, ms: Date.now() - t0 }));
+    return jsonResp({
+      ok: true,
+      model: res.model,
+      places: list,
+      urlStatus: urlInfo.status,
+      urlTitle: urlInfo.title || '',
+      sourceNote: String((res.parsed && res.parsed.sourceNote) || '').trim()
+    });
   }
 
   // 4. 整套按日排程模式

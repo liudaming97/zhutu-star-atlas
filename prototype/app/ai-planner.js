@@ -871,5 +871,237 @@ const AIPlanner = (() => {
     });
   }
 
-  return { openModal, openBookingParserModal, openPlaceDeckModal, openStayRecommendModal, buildMapSearchUrl };
+  function compressGuideImage(file, maxSide = 1280) {
+    return new Promise((resolve, reject) => {
+      const fr = new FileReader();
+      fr.onerror = () => reject(new Error('读取图片失败'));
+      fr.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('图片格式无效'));
+        img.onload = () => {
+          const scale = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1));
+          const w = Math.max(1, Math.round(img.width * scale));
+          const h = Math.max(1, Math.round(img.height * scale));
+          const c = document.createElement('canvas');
+          c.width = w; c.height = h;
+          const ctx = c.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+          resolve(c.toDataURL('image/jpeg', 0.80));
+        };
+        img.src = fr.result;
+      };
+      fr.readAsDataURL(file);
+    });
+  }
+
+  function openGuideImportModal({ card, ws, onAddPlaces = null }) {
+    const old = document.getElementById('ai-planner-overlay');
+    if (old) old.remove();
+
+    let rawText = '';
+    let images = []; // [{ base64, name }]
+    let loading = false;
+    let errMsg = '';
+    let warnNote = '';
+    let modelUsed = '';
+    let places = [];
+
+    const ov = document.createElement('div');
+    ov.id = 'ai-planner-overlay';
+    ov.className = 'planner-overlay';
+    ov.style.zIndex = '360';
+    document.body.appendChild(ov);
+
+    async function runExtract() {
+      const txt = rawText.trim();
+      if (!txt && !images.length) {
+        errMsg = '请先粘贴攻略链接 / 正文，或上传攻略截图';
+        render();
+        return;
+      }
+      loading = true; errMsg = ''; warnNote = '';
+      render();
+      const existingNames = [
+        ...(ws.placeDeck || []).map(p => p.name),
+        ...(ws.dayItems || []).flatMap(d => d.anchors || [])
+      ].filter(Boolean);
+      try {
+        const resp = await fetch('/api/ai-plan', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            mode: 'import_guide',
+            destination: card.title,
+            isOverseas: card.regionId !== 'china',
+            rawText: txt,
+            images: images.map(x => ({ base64: x.base64, mime: 'image/jpeg' })),
+            existingNames,
+            apiKey: getSavedKey() || undefined
+          })
+        });
+        const j = await resp.json().catch(() => ({}));
+        if (!resp.ok || !j.ok || !Array.isArray(j.places)) {
+          errMsg = j.msg || `识别失败 (${resp.status})`;
+        } else {
+          modelUsed = j.model || 'gemini-flash';
+          if (j.urlStatus === 'blocked') {
+            warnNote = '该链接存在平台登录墙，当前已基于粘贴文字/截图识别；若地点不全，可复制正文或补传截图。';
+          }
+          places = j.places.filter(p => p && p.name).map(p => {
+            const isRem = !!p.isRemote || /远郊|跳岛|跨市|出海|全日/.test(`${p.cat || ''} ${p.duration || ''} ${p.remoteTip || ''}`);
+            return {
+              id: 'gi_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+              name: String(p.name).trim(),
+              localName: String(p.localName || '').trim(),
+              area: String(p.area || '').trim(),
+              mapQuery: String(p.mapQuery || `${card.title} ${p.name}`).trim(),
+              lat: Number.isFinite(Number(p.lat)) ? Number(p.lat) : null,
+              lng: Number.isFinite(Number(p.lng)) ? Number(p.lng) : null,
+              duration: String(p.duration || '').trim(),
+              cat: String(p.cat || '攻略地点').trim(),
+              stamina: inferStamina({ ...p, isRemote: isRem }),
+              isRemote: isRem,
+              remoteTip: String(p.remoteTip || (isRem ? '涉及远郊/跨市，单日建议仅排 1 个' : '')).trim(),
+              bookTip: String(p.bookTip || '').trim(),
+              _picked: true
+            };
+          });
+          if (!places.length) {
+            errMsg = j.urlStatus === 'blocked'
+              ? '该链接受登录墙限制未能读出地点，请复制笔记正文或上传 1–3 张攻略截图重试。'
+              : '未提取到明确可定位的地点，请检查粘贴内容或补充截图。';
+          }
+        }
+      } catch (e) {
+        errMsg = `网络异常：${e.message || e}`;
+      }
+      loading = false;
+      if (document.body.contains(ov)) render();
+    }
+
+    function render() {
+      const pickedCnt = places.filter(p => p._picked).length;
+      ov.innerHTML = `
+        <div class="planner-modal pl-clean-modal ai-plan-modal" style="max-width:740px">
+          <div class="pl-head">
+            <div>
+              <h2 class="serif">📥 导入三方攻略 · ${escHtml(card.title)}</h2>
+            </div>
+            <button type="button" class="pl-close" id="gi-x">×</button>
+          </div>
+
+          <div class="ai-pref-box">
+            <textarea id="gi-text" rows="4" class="arc-input" placeholder="粘贴小红书分享口令 / 公众号或游记链接，或直接粘贴攻略正文...">${escHtml(rawText)}</textarea>
+            <div class="gi-bar">
+              <input type="file" id="gi-file" accept="image/*" multiple hidden/>
+              <button type="button" class="ws-btn-ghost" id="gi-add-img" ${images.length >= 3 || loading ? 'disabled' : ''}>📷 攻略截图 (${images.length}/3)</button>
+              <button type="button" class="craft-btn craft-gold" id="gi-run" style="margin-left:auto;padding:8px 18px;min-height:40px;font-size:13.5px" ${loading ? 'disabled' : ''}>
+                ${loading ? '✦ 识别提取中...' : (places.length ? '↻ 重新识别' : '✦ 识别攻略地点')}
+              </button>
+            </div>
+            ${images.length ? `
+              <div class="gi-thumbs">
+                ${images.map((im, i) => `
+                  <div class="gi-thumb">
+                    <img src="${im.base64}" alt="攻略截图"/>
+                    <button type="button" data-gi-del="${i}" title="移除">×</button>
+                  </div>`).join('')}
+              </div>` : ''}
+          </div>
+
+          ${warnNote ? `<div class="ws-remote-alert" style="margin:8px 0 0">${escHtml(warnNote)}</div>` : ''}
+          ${errMsg ? `<div class="ai-err-box">⚠ ${escHtml(errMsg)}</div>` : ''}
+          ${loading ? `<div class="ai-loading-box"><div class="ai-spinner"></div><p class="serif">正在提取真实地点与坐标...</p></div>` : ''}
+
+          ${places.length && !loading ? `
+            <div class="ai-result-wrap">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;font-size:12px;color:#9cf5df">
+                <span>✦ 提取到 ${places.length} 处真实地点 · ${escHtml(modelUsed)}</span>
+                <button type="button" class="mini-btn" id="gi-toggle-all" style="font-size:11px;padding:3px 9px">${pickedCnt === places.length ? '取消全选' : '全选'}</button>
+              </div>
+              <div class="ai-cand-grid">
+                ${places.map((p, idx) => `
+                  <div class="ai-cand-card ${p._picked ? 'is-picked' : ''}" data-gi-toggle="${idx}">
+                    <div class="ai-cand-top">
+                      <span class="ai-cand-time">${escHtml(p.cat)} · ⚡${p.stamina}${p.duration ? ` · ${escHtml(p.duration)}` : ''}</span>
+                      <span class="ai-cand-chk">${p._picked ? '✓ 已选' : '＋ 选入'}</span>
+                    </div>
+                    <div class="ai-cand-title">${escHtml(p.name)}</div>
+                    ${p.localName ? `<div style="font-size:11px;color:#7dd3fc">${escHtml(p.localName)}</div>` : ''}
+                    ${p.area ? `<div class="ai-cand-area">📍 ${escHtml(p.area)}</div>` : ''}
+                    ${p.isRemote ? `<div style="font-size:11px;color:#fda4af;background:rgba(244,63,94,0.14);border:1px solid rgba(244,63,94,0.34);padding:2px 6px;border-radius:5px">⚠ 远郊：${escHtml(p.remoteTip || '单日建议仅排 1 个')}</div>` : ''}
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-top:auto;padding-top:4px">
+                      <span style="font-size:11px;color:#bfb4a0">${p.lat != null && p.lng != null ? '✓ 已含坐标' : '地图自动定位'}</span>
+                      <a class="ws-ms-link" href="${buildMapSearchUrl(card, p.mapQuery)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">📍 核实</a>
+                    </div>
+                  </div>`).join('')}
+              </div>
+            </div>` : ''}
+
+          <div class="modal-footer-bar">
+            <button type="button" class="craft-btn back-btn" id="gi-close">← 返回</button>
+            ${places.length && !loading ? `
+              <button type="button" class="craft-btn craft-gold" id="gi-apply" style="padding:10px 20px;min-height:44px;font-size:14.5px">
+                ✦ 装入活动池并在地图查看（${pickedCnt}处）
+              </button>` : ''}
+          </div>
+        </div>`;
+
+      const close = () => ov.remove();
+      ov._onEscClose = close;
+      ov.onclick = e => { if (e.target === ov) close(); };
+      ov.querySelector('#gi-x').onclick = close;
+      ov.querySelector('#gi-close').onclick = close;
+      const ta = ov.querySelector('#gi-text');
+      if (ta) ta.oninput = e => { rawText = e.target.value; };
+      const fileInp = ov.querySelector('#gi-file');
+      const addImgBtn = ov.querySelector('#gi-add-img');
+      if (addImgBtn && fileInp) {
+        addImgBtn.onclick = () => fileInp.click();
+        fileInp.onchange = async () => {
+          const pickedFiles = Array.from(fileInp.files || []).slice(0, Math.max(0, 3 - images.length));
+          for (const f of pickedFiles) {
+            try {
+              const b64 = await compressGuideImage(f, 1280);
+              images.push({ base64: b64, name: f.name || 'img' });
+            } catch (_) {}
+          }
+          render();
+        };
+      }
+      ov.querySelectorAll('[data-gi-del]').forEach(btn => {
+        btn.onclick = () => { images.splice(Number(btn.dataset.giDel), 1); render(); };
+      });
+      ov.querySelector('#gi-run').onclick = runExtract;
+      const tgAll = ov.querySelector('#gi-toggle-all');
+      if (tgAll) tgAll.onclick = () => {
+        const allOn = places.every(p => p._picked);
+        places.forEach(p => { p._picked = !allOn; });
+        render();
+      };
+      ov.querySelectorAll('[data-gi-toggle]').forEach(el => {
+        el.onclick = () => {
+          const idx = Number(el.dataset.giToggle);
+          places[idx]._picked = !places[idx]._picked;
+          el.classList.toggle('is-picked', places[idx]._picked);
+          const chk = el.querySelector('.ai-cand-chk');
+          if (chk) chk.textContent = places[idx]._picked ? '✓ 已选' : '＋ 选入';
+          const cnt = places.filter(p => p._picked).length;
+          const ap = ov.querySelector('#gi-apply');
+          if (ap) ap.textContent = `✦ 装入活动池并在地图查看（${cnt}处）`;
+        };
+      });
+      const apBtn = ov.querySelector('#gi-apply');
+      if (apBtn) apBtn.onclick = () => {
+        const chosen = places.filter(p => p._picked).map(({ _picked, ...rest }) => rest);
+        if (!chosen.length) return showToast('请至少保留 1 处地点');
+        close();
+        if (onAddPlaces) onAddPlaces(chosen, null);
+      };
+    }
+
+    render();
+  }
+
+  return { openModal, openBookingParserModal, openPlaceDeckModal, openStayRecommendModal, openGuideImportModal, buildMapSearchUrl };
 })();
