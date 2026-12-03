@@ -287,7 +287,7 @@ function openLightUpModal({ uid = null, card, isBackfill = false, onDone }) {
     <div class="planner-modal" style="max-width:560px">
       <div class="pl-head">
         <div>
-          <h2 class="serif">${isBackfill ? '补登过往足迹' : '点亮星图 · 觉醒铭刻'}</h2>
+          <h2 class="serif">${isBackfill ? '补登过往足迹' : '完成浇筑 · 铭刻入藏'}</h2>
           <p>${card.title}（${TIER_META[card.tier].short} · ${card.stars}★）</p>
         </div>
         <button class="pl-close" id="lu-x">×</button>

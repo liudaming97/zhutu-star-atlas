@@ -31,16 +31,23 @@ const TripGuideExport = (() => {
     const hubInfo = RM ? RM.extractHubInfo(card, ws, stops) : null;
     const hotelName = (ws.bookings && ws.bookings.hotel) ? String(ws.bookings.hotel).trim() : '';
 
-    const lookupCoord = (name, sLat, sLng) => {
-      if (sLat != null && sLng != null) return { lat: sLat, lng: sLng };
+    const isOverseas = card.regionId !== 'china';
+    const deck = Array.isArray(ws.placeDeck) ? ws.placeDeck : [];
+    const lookupMeta = (name, sLat, sLng) => {
       const cl = RM ? RM.cleanPlaceName(name) : String(name || '').trim();
       const h = cache[cl];
-      if (h && typeof h === 'object' && RM && RM.isReasonableCoord(h.lat, h.lng, card)) return h;
-      return null;
+      const dm = deck.find(p => p && (p.name === cl || String(name || '').includes(p.name)));
+      const localName = isOverseas ? String((h && h.localName) || (dm && dm.localName) || '').trim() : '';
+      let coord = null;
+      if (sLat != null && sLng != null) coord = { lat: sLat, lng: sLng };
+      else if (h && typeof h === 'object' && RM && RM.isReasonableCoord(h.lat, h.lng, card)) coord = h;
+      return { coord, localName };
     };
 
-    const hotelCoord = hotelName ? lookupCoord(hotelName) : null;
-    const hubCoord = hubInfo ? lookupCoord(hubInfo.name) : null;
+    const hotelMeta = hotelName ? lookupMeta(hotelName) : { coord: null, localName: '' };
+    const hubMeta = hubInfo ? lookupMeta(hubInfo.name) : { coord: null, localName: '' };
+    const hotelCoord = hotelMeta.coord;
+    const hubCoord = hubMeta.coord;
     const allPts = [];
     if (hotelCoord) allPts.push({ lat: hotelCoord.lat, lng: hotelCoord.lng, kind: 'hotel', tag: '🏨', name: (RM ? RM.cleanPlaceName(hotelName) : hotelName).slice(0, 10), color: '#fde68a' });
     if (hubCoord) allPts.push({ lat: hubCoord.lat, lng: hubCoord.lng, kind: 'hub', tag: hubInfo.icon, name: (RM ? RM.cleanPlaceName(hubInfo.name) : hubInfo.name).slice(0, 10), color: '#7dd3fc' });
@@ -51,14 +58,17 @@ const TripGuideExport = (() => {
       const dayISO = ws.startDate ? addDaysISO(ws.startDate, d - 1) : '';
       const dw = wxCached && wxCached.days ? wxCached.days.find(x => x.day === d) : null;
       const dStops = stops.filter(s => s.day === d).map(s => {
-        const c = s.skipGeo ? null : lookupCoord(s.clean, s.seedLat, s.seedLng);
+        const meta = s.skipGeo ? { coord: null, localName: '' } : lookupMeta(s.clean, s.seedLat, s.seedLng);
+        const c = meta.coord;
         if (c) allPts.push({ lat: c.lat, lng: c.lng, kind: 'stop', day: d, tag: `D${d}`, name: s.clean.slice(0, 9), color });
+        const navQ = (isOverseas && meta.localName) ? meta.localName : (s.mapQuery || s.clean);
         return {
           title: s.label,
           clean: s.clean,
+          localName: meta.localName,
           time: s.time || '',
           coord: c,
-          navUrl: RM ? RM.buildNavUrl(card, s.mapQuery || s.clean) : ''
+          navUrl: RM ? RM.buildNavUrl(card, navQ) : ''
         };
       });
 
@@ -242,12 +252,13 @@ const TripGuideExport = (() => {
       mapPanels.push({ title: `🔍 ${data.zones[0].label} 放大图（${data.zones[0].count} 处）`, pts: data.zones[0].pts });
     }
 
-    // 精确预估总高度
+    // 精确预估总高度（海外地点含外语原名子行）
     let totalH = 220 + mapPanels.length * 468 + 30;
     data.dayList.forEach(dl => {
       const stopRows = Math.max(1, dl.stops.length);
+      const localCnt = dl.stops.filter(s => s.localName).length;
       const legCnt = dl.legs.filter(Boolean).length;
-      totalH += 88 + stopRows * 48 + legCnt * 28 + 24;
+      totalH += 88 + stopRows * 48 + localCnt * 22 + legCnt * 28 + 24;
     });
     totalH += 100;
 
@@ -294,8 +305,9 @@ const TripGuideExport = (() => {
     cy += 10;
     data.dayList.forEach(dl => {
       const stopRows = Math.max(1, dl.stops.length);
+      const localCnt = dl.stops.filter(s => s.localName).length;
       const legCnt = dl.legs.filter(Boolean).length;
-      const cardH = 74 + stopRows * 48 + legCnt * 28;
+      const cardH = 74 + stopRows * 48 + localCnt * 22 + legCnt * 28;
       rRect(ctx, pad, cy, W - pad * 2, cardH, 16);
       ctx.fillStyle = '#12182b'; ctx.fill();
       ctx.strokeStyle = 'rgba(148,163,184,0.24)'; ctx.lineWidth = 1.5; ctx.stroke();
@@ -333,7 +345,14 @@ const TripGuideExport = (() => {
           ctx.fillStyle = '#f8f2e4';
           ctx.font = '600 21px "PingFang SC","Microsoft YaHei",sans-serif';
           ctx.fillText(st.title.slice(0, 34), pad + 52 + txOff, ry);
-          ry += 44;
+          ry += 30;
+          if (st.localName) {
+            ctx.fillStyle = '#7dd3fc';
+            ctx.font = '500 16px -apple-system,"Segoe UI",sans-serif';
+            ctx.fillText(st.localName.slice(0, 56), pad + 52 + txOff, ry);
+            ry += 22;
+          }
+          ry += 14;
           const leg = dl.legs[idx];
           if (leg) {
             ctx.fillStyle = '#94a3b8';
@@ -365,7 +384,7 @@ const TripGuideExport = (() => {
       lines.push(`▸ Day ${dl.day} ${dl.dateLabel}${dl.weatherTxt ? ` | ${dl.weatherTxt}` : ''}`);
       if (!dl.stops.length) lines.push('  · 自由休整');
       dl.stops.forEach((st, i) => {
-        lines.push(`  · ${st.time ? `${st.time} ` : ''}${st.title}`);
+        lines.push(`  · ${st.time ? `${st.time} ` : ''}${st.localName ? `${st.localName}（${st.title}）` : st.title}`);
         if (dl.legs[i]) lines.push(`    ↓ 直线约 ${dl.legs[i].distTxt}（建议${dl.legs[i].mode}）`);
       });
     });
@@ -379,7 +398,10 @@ const TripGuideExport = (() => {
         <ul>
           ${dl.stops.length ? dl.stops.map((st, i) => `
             <li>
-              <strong>${st.time ? `<em>${escHtml(st.time)}</em> ` : ''}${escHtml(st.title)}</strong>
+              <div>
+                <strong>${st.time ? `<em>${escHtml(st.time)}</em> ` : ''}${escHtml(st.title)}</strong>
+                ${st.localName ? `<div style="font-size:12px;color:#0369a1;margin-top:2px">${escHtml(st.localName)}</div>` : ''}
+              </div>
               ${st.navUrl ? `<a href="${st.navUrl}" target="_blank" rel="noopener">📍导航</a>` : ''}
             </li>
             ${dl.legs[i] ? `<li class="leg">↓ 直线约 ${dl.legs[i].distTxt} · 建议 ${dl.legs[i].icon} ${dl.legs[i].mode}</li>` : ''}

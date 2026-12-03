@@ -185,8 +185,8 @@ const OnTripToday = (() => {
         <div class="planner-modal pl-clean-modal ot-modal" style="max-width:640px">
           <div class="pl-head">
             <div>
-              <h2 class="serif">✦ 今日随行 · ${escHtml(card.title)}</h2>
-              <p>Day ${dayNum} / ${ws.days} · ${dayISO}${dayISO === todayISO ? '（今天）' : ''} · 随拍照片 AI 自动识图命名并直通归来点亮</p>
+              <h2 class="serif">🔥 熔铸中 · 今日随行 · ${escHtml(card.title)}</h2>
+              <p>Day ${dayNum} / ${ws.days} · ${dayISO}${dayISO === todayISO ? '（今天）' : ''} · 随拍与手记将熔入最终星卡，圆满归来即完成浇筑收入收藏</p>
             </div>
             <button type="button" class="pl-close" id="ot-x">×</button>
           </div>
@@ -310,7 +310,7 @@ const OnTripToday = (() => {
             <button type="button" class="craft-btn back-btn" id="ot-close">← 收起</button>
             ${activeSlot ? `
               <button type="button" class="craft-btn craft-gold" id="ot-lightup" style="padding:10px 20px;min-height:44px;font-size:14.5px">
-                ${iconSpan('awaken')}<span>归来点亮归档</span>
+                ${iconSpan('awaken')}<span>完成浇筑 · 收入收藏</span>
               </button>` : ''}
           </div>
         </div>`;

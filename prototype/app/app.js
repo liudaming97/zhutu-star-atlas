@@ -109,7 +109,7 @@ function renderHomeLobby(root) {
           ${iconSpan('ontrip')}
           <div>
             <span class="lobby-title">今日随行</span>
-            <span class="craft-sub">${lt.card.title} · 行程与随拍</span>
+            <span class="craft-sub">熔铸中 · ${lt.card.title}</span>
           </div>
           <span class="lobby-badge">D${lt.dayIndex + 1}</span>
         </button>` : ''}
@@ -118,7 +118,7 @@ function renderHomeLobby(root) {
           ${iconSpan('astrolabe')}
           <div>
             <span class="lobby-title">选卡</span>
-            <span class="craft-sub">三境择一 · 启封远方</span>
+            <span class="craft-sub">三境择一 · 启封素坯</span>
           </div>
         </button>
 
@@ -126,7 +126,7 @@ function renderHomeLobby(root) {
           ${iconSpan('compass')}
           <div>
             <span class="lobby-title">浇筑</span>
-            <span class="craft-sub">在途铸模 · 启程筹备</span>
+            <span class="craft-sub">图纸设计 · 旅途熔铸</span>
           </div>
           <span class="lobby-badge">${s.activeSlots.length}</span>
         </button>
@@ -359,20 +359,31 @@ function renderActiveVault(root) {
         <div class="clean-meta-line">⏳ 距封匣余 <strong style="color:#fce3a2">${leftDays} 天</strong> · ${ti.name}</div>
         <div class="clean-actions">
           <button type="button" class="craft-round" data-inspect-card="${card.id}" title="查看风物详情与图集" style="font-size:15px;font-weight:700">ℹ</button>
-          <button class="craft-btn craft-gold" data-lit="${slot.uid}" data-cid="${card.id}">${iconSpan('awaken')}<span>浇筑点亮</span></button>
+          <button class="craft-btn craft-gold" data-lit="${slot.uid}" data-cid="${card.id}">${iconSpan('awaken')}<span>完成浇筑</span></button>
           <button class="craft-round" data-more="${slot.uid}" title="延期或暂封归匣">${iconSpan('more')}</button>
         </div>
       </div>`;
   }
 
-  const readySlots = s.activeSlots.filter(sl => sl.plan && sl.plan.readyToDepart);
-  const forgingSlots = s.activeSlots.filter(sl => !(sl.plan && sl.plan.readyToDepart) && sl.plan && (sl.plan.startDate || (sl.plan.milestones && sl.plan.milestones.some(m => m.done))));
-  const rawSlots = s.activeSlots.filter(sl => !readySlots.includes(sl) && !forgingSlots.includes(sl));
+  const todayISO = fmtISO(new Date());
+  const isSlotMelting = sl => {
+    if (!sl || !sl.plan || !sl.plan.startDate) return false;
+    const d0 = new Date(sl.plan.startDate + 'T00:00:00');
+    const days = Math.max(1, Number(sl.plan.days) || 2);
+    d0.setDate(d0.getDate() + days - 1);
+    const endISO = fmtISO(d0);
+    return todayISO >= sl.plan.startDate && todayISO <= endISO;
+  };
+  const meltingSlots = s.activeSlots.filter(isSlotMelting);
+  const readySlots = s.activeSlots.filter(sl => !meltingSlots.includes(sl) && sl.plan && sl.plan.readyToDepart);
+  const forgingSlots = s.activeSlots.filter(sl => !meltingSlots.includes(sl) && !readySlots.includes(sl) && sl.plan && (sl.plan.startDate || (sl.plan.milestones && sl.plan.milestones.some(m => m.done))));
+  const rawSlots = s.activeSlots.filter(sl => !meltingSlots.includes(sl) && !readySlots.includes(sl) && !forgingSlots.includes(sl));
 
   const sections = [
-    { key: 'ready',   cls: 'altar-ready',   badge: '✦ READY TO DEPART', title: '启程在即 · 待出行展台', sub: '万事俱备，静候启程日到来后归来点亮', items: readySlots },
-    { key: 'forging', cls: 'altar-forging', badge: '⚒ FORGING IN PROGRESS', title: '铸造中 · 筹备展台', sub: '已启动拼假或筹备清单，点卡继续完善时间表', items: forgingSlots },
-    { key: 'raw',     cls: 'altar-raw',     badge: '◎ AWAITING PLAN', title: '待启封 · 素坯展台', sub: '刚刚落印锁定，点卡进入浇筑工作台设定日期', items: rawSlots }
+    { key: 'melting', cls: 'altar-ready',   badge: '🔥 MELTING · 熔铸中',    title: '熔铸中 · 旅途随行展台', sub: '正在实地探索与随拍记录，圆满归来后即完成浇筑收入收藏', items: meltingSlots },
+    { key: 'ready',   cls: 'altar-ready',   badge: '✦ BLUEPRINT READY',    title: '图纸定稿 · 待出行展台', sub: '图纸设计与清单已完备，启程日到来即进入「熔铸中」', items: readySlots },
+    { key: 'forging', cls: 'altar-forging', badge: '📐 BLUEPRINT DESIGN',  title: '图纸设计中 · 规划展台', sub: '正在完善出发档期、路线图纸与行前清单，点卡继续设计', items: forgingSlots },
+    { key: 'raw',     cls: 'altar-raw',     badge: '◎ RAW BLANK',          title: '待绘图纸 · 素坯展台',   sub: '刚刚落印锁定，点卡开启「图纸设计」定档期与路线', items: rawSlots }
   ].filter(sec => sec.items.length > 0);
 
   const bodyHtml = !s.activeSlots.length

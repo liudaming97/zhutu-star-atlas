@@ -586,6 +586,7 @@ const AIPlanner = (() => {
             return {
               id: 'pl_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
               name: String(p.name).trim(),
+              localName: String(p.localName || '').trim(),
               area: String(p.area || '').trim(),
               mapQuery: String(p.mapQuery || `${card.title} ${p.name}`).trim(),
               lat: Number.isFinite(Number(p.lat)) ? Number(p.lat) : null,

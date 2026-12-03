@@ -145,7 +145,7 @@ function buildPlanPrompt(body) {
 2. 按地理片区顺路编排；降水日优先排具体真实室内场馆。
 
 【严格 JSON 格式】
-{"summary":"一句凝练整体策略","days":[{"day":1,"theme":"当日片区主题","items":[{"time":"14:30","title":"具体真实地名","area":"具体片区","lat":35.01,"lng":135.76,"why":"客观实用提示","rainAlt":"具体室内备选地名"}]}]}`;
+{"summary":"一句凝练整体策略","days":[{"day":1,"theme":"当日片区主题","items":[{"time":"14:30","title":"具体真实地名(中文)","localName":"海外填当地外语/英文官方原名，国内留空","area":"具体片区","lat":35.01,"lng":135.76,"why":"客观实用提示","rainAlt":"具体室内备选地名"}]}]}`;
 }
 
 export async function onRequestPost({ request, env }) {
@@ -222,7 +222,7 @@ export async function onRequestPost({ request, env }) {
 6. 酒店=${body.hotel || '未定'}；同行=${body.companions || '未定'}；偏好=${userNote || '经典地标与非景点体验兼顾'}。
 
 严格只输出合法 JSON（无 Markdown 代码块）：
-{"places":[{"name":"具体真实地名(≤15字)","area":"具体片区/街道","mapQuery":"地图精确搜索词","lat":35.01,"lng":135.76,"duration":"建议耗时","cat":"地标|Citywalk|夜市美食|运动休闲|展馆|远郊跳岛","stamina":2,"isRemote":false,"remoteTip":"若isRemote为true简述往返交通耗时否则留空","bookTip":"免预约|建议提前预约|需抢票"}]}`;
+{"places":[{"name":"具体真实地名(中文≤15字)","localName":"若为海外目的地必填当地外语/英文官方原名(如Kiyomizu-dera/Улица Баумана)，国内留空","area":"具体片区/街道","mapQuery":"地图精确搜索词(海外优先用外语原名)","lat":35.01,"lng":135.76,"duration":"建议耗时","cat":"地标|Citywalk|夜市美食|运动休闲|展馆|远郊跳岛","stamina":2,"isRemote":false,"remoteTip":"若isRemote为true简述往返交通耗时否则留空","bookTip":"免预约|建议提前预约|需抢票"}]}`;
 
     const res = await callGeminiWithFallback(apiKey, models, deckPrompt, { expectJson: true, temperature: 0.35, maxTokens: 2048 });
     if (!res.ok) return jsonResp({ ok: false, msg: `地点卡片获取失败：${res.err}` }, res.authError ? 401 : 502);
@@ -289,14 +289,15 @@ export async function onRequestPost({ request, env }) {
     if (!places.length) return jsonResp({ ok: false, msg: '缺少地点列表' }, 400);
     const cLat = Number(body.centerLat), cLng = Number(body.centerLng);
     const centerHint = (Number.isFinite(cLat) && Number.isFinite(cLng)) ? `（目的地中心参考坐标：${cLat.toFixed(3)}, ${cLng.toFixed(3)}）` : '';
-    const geoPrompt = `你是严谨的地理坐标检索助手。请为【${dest}】${centerHint}的以下具体地点/车站/街道/酒店返回其真实 WGS-84 经纬度坐标。
+    const isOverseas = Boolean(body.isOverseas);
+    const geoPrompt = `你是严谨的地理坐标检索助手。请为【${dest}】${centerHint}的以下具体地点/车站/街道/酒店返回其真实 WGS-84 经纬度坐标${isOverseas ? '以及当地官方外语/英文原名（便于海外地图搜索与问路）' : ''}。
 地点列表：${JSON.stringify(places)}
 要求：
 1. 尽量给出精确到小数点后 4 位的真实 WGS-84 坐标；
 2. 若某项是“躺平休息/自由活动”等非具体地点，或你无法确认其大致位置，则 lat 和 lng 填 null，绝不瞎编远离该城市的坐标。
-3. name 字段必须与输入地点列表中的原字符串一字不差。
+3. name 字段必须与输入地点列表中的原字符串一字不差。${isOverseas ? '\n4. localName 填写当地官方外语或通行英文原名（如 Улица Баумана / Bauman Street、Kiyomizu-dera），非具体地点留空字符串。' : ''}
 严格只输出合法 JSON（无 Markdown 代码块）：
-{"coords":[{"name":"原地点名","lat":55.7905,"lng":49.1135}]}`;
+{"coords":[{"name":"原地点名","localName":"外语原名(国内留空)","lat":55.7905,"lng":49.1135}]}`;
 
     const res = await callGeminiWithFallback(apiKey, models, geoPrompt, { expectJson: true, temperature: 0.1, maxTokens: 1024 });
     if (!res.ok) return jsonResp({ ok: false, msg: `AI 坐标解析失败：${res.err}` }, res.authError ? 401 : 502);

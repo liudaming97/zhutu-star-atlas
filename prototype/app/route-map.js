@@ -136,6 +136,7 @@ const RouteMap = (() => {
         body: JSON.stringify({
           mode: 'geocode_batch',
           destination: card.title,
+          isOverseas: card.regionId !== 'china',
           centerLat: card.lat,
           centerLng: card.lng,
           places: names,
@@ -148,8 +149,9 @@ const RouteMap = (() => {
         data.coords.forEach(it => {
           if (!it || !it.name) return;
           const lat = Number(it.lat), lng = Number(it.lng);
+          const localName = String(it.localName || '').trim();
           if (isReasonableCoord(lat, lng, card)) {
-            out[String(it.name).trim()] = { lat, lng, src: 'ai_geo' };
+            out[String(it.name).trim()] = { lat, lng, localName, localChecked: true, src: 'ai_geo' };
           }
         });
       }
@@ -503,8 +505,10 @@ const RouteMap = (() => {
             iconSize: [30, 22],
             iconAnchor: [15, 11]
           });
+          const locNm = (c && c.localName) || '';
+          const navQ = (card.regionId !== 'china' && locNm) ? locNm : (s.mapQuery || s.clean);
           const mk = L.marker(pt, { icon: pinIcon })
-            .bindPopup(`<div class="rm-pop"><strong style="color:${color}">Day ${d}${s.time ? ` · ${escHtml(s.time)}` : ''}</strong><span>${escHtml(s.label)}</span><a href="${buildNavUrl(card, s.mapQuery || s.clean)}" target="_blank" rel="noopener">📍 打开导航</a></div>`);
+            .bindPopup(`<div class="rm-pop"><strong style="color:${color}">Day ${d}${s.time ? ` · ${escHtml(s.time)}` : ''}</strong><span>${escHtml(s.label)}</span>${locNm ? `<div class="rm-pop-local">${escHtml(locNm)}</div>` : ''}<a href="${buildNavUrl(card, navQ)}" target="_blank" rel="noopener">📍 打开导航</a></div>`);
           mk.addTo(layerGroup);
           markersByKey.set(s.key, { marker: mk, pt });
           labelEntries.push({ marker: mk, pt, nameLen: shortNm.length });
@@ -588,9 +592,11 @@ const RouteMap = (() => {
 
     (async () => {
       const queue = [];
+      const isOverseas = card.regionId !== 'china';
       const needsLookup = name => {
         const hit = ws.geoCache[name];
-        return !(hit && typeof hit === 'object' && isReasonableCoord(hit.lat, hit.lng, card));
+        if (!(hit && typeof hit === 'object' && isReasonableCoord(hit.lat, hit.lng, card))) return true;
+        return isOverseas && !hit.localName && !hit.localChecked;
       };
       if (hotelName && needsLookup(cleanPlaceName(hotelName))) {
         queue.push({ clean: cleanPlaceName(hotelName), query: hotelName });

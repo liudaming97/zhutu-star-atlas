@@ -1317,17 +1317,25 @@ const CastWorkspace = (() => {
               </div>
               ${renderDayLogisticsBar(card, ws, di)}
               <div class="ws-ready-stops">
-                ${stopsList.length ? stopsList.map((st, si) => `
+                ${stopsList.length ? stopsList.map((st, si) => {
+                  const cl = (typeof RouteMap !== 'undefined' && RouteMap.cleanPlaceName) ? RouteMap.cleanPlaceName(st.title) : st.title;
+                  const gc = ws.geoCache && ws.geoCache[cl];
+                  const dm = (ws.placeDeck || []).find(p => p && (p.name === cl || st.title.includes(p.name)));
+                  const locNm = card.regionId !== 'china' ? String((gc && gc.localName) || (dm && dm.localName) || '').trim() : '';
+                  const navQ = locNm ? locNm : `${card.title} ${st.title}`;
+                  return `
                   <div class="ws-ready-stop" data-map-focus="${dayNum}:${si}" title="点击在地图上定位该地点">
                     <i class="ws-ready-dot" style="background:${dc}"></i>
                     ${st.time ? `<span class="tut-time-tag">${st.time}</span>` : ''}
                     <div class="ws-ready-stop-txt">
                       <strong>${st.title}</strong>
+                      ${locNm ? `<span class="ws-ready-local">${locNm}</span>` : ''}
                       ${st.note ? `<em>${st.note}</em>` : ''}
                     </div>
                     <span class="ws-pc-st ${st.meta.stamina === 0 ? 'is-zero' : (st.meta.stamina >= 5 ? 'is-high' : '')}">⚡${st.meta.stamina}</span>
-                    <a class="ws-ms-link" href="${buildPlaceNavUrl(card, `${card.title} ${st.title}`)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">📍 导航</a>
-                  </div>`).join('') : `<div class="ws-ready-rest">自由休整 / 随性漫步</div>`}
+                    <a class="ws-ms-link" href="${buildPlaceNavUrl(card, navQ)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">📍 导航</a>
+                  </div>`;
+                }).join('') : `<div class="ws-ready-rest">自由休整 / 随性漫步</div>`}
               </div>
             </div>`;
         }).join('');
@@ -1365,12 +1373,12 @@ const CastWorkspace = (() => {
           <div class="ws-top-center">
             <div class="ws-top-line1">
               <h2 class="serif">${card.title}</h2>
-              ${!readyMode ? `<span class="ws-top-pct">${pct}%</span>` : ''}
+              ${!readyMode ? `<span class="ws-top-pct">图纸 ${pct}%</span>` : ''}
             </div>
-            ${readyMode ? `<div class="ws-top-sub">✦ 待出行 · ${countdownTxt}</div>` : `<div class="ws-top-prog"><i style="width:${pct}%"></i></div>`}
+            ${readyMode ? `<div class="ws-top-sub">✦ 图纸定稿 · 待出行 · ${countdownTxt}</div>` : `<div class="ws-top-prog"><i style="width:${pct}%"></i></div>`}
           </div>
           <div class="ws-top-right-grp">
-            ${readyMode ? `<button type="button" class="ws-tb-edit-pill" id="ws-enter-edit">✎ 编辑</button>` : (ws.readyToDepart ? `<button type="button" class="ws-tb-edit-pill is-ready" id="ws-back-ready">🗺 纯净路书</button>` : '')}
+            ${readyMode ? `<button type="button" class="ws-tb-edit-pill" id="ws-enter-edit">✎ 改图纸</button>` : (ws.readyToDepart ? `<button type="button" class="ws-tb-edit-pill is-ready" id="ws-back-ready">🗺 纯净路书</button>` : '')}
             <div class="ws-top-more-wrap">
               <button type="button" class="ws-tb-icon-btn" id="ws-more-btn" title="更多操作">···</button>
               ${showMoreMenu ? `
@@ -1379,7 +1387,7 @@ const CastWorkspace = (() => {
                   <button type="button" id="ws-menu-poster">✦ 生成微信邀约海报</button>
                   <button type="button" id="ws-menu-setup">📅 修改档期与同行人</button>
                   <button type="button" id="ws-menu-ics">📆 导出手机日历提醒</button>
-                  ${isInActive ? `<button type="button" id="ws-menu-lit" class="is-gold">✦ 归来点亮归档</button>` : ''}
+                  ${isInActive ? `<button type="button" id="ws-menu-lit" class="is-gold">✦ 完成浇筑 · 收入收藏</button>` : ''}
                 </div>` : ''}
             </div>
           </div>
