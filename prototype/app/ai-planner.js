@@ -264,8 +264,8 @@ const AIPlanner = (() => {
       const statusBadge = serverReady === true
         ? `<span class="ai-status-pill is-ok">✦ 云端 ${escHtml(serverModel)} 已就绪</span>`
         : (userKey
-          ? `<span class="ai-status-pill is-ok">✦ 已配置本机 Gemini Key</span>`
-          : `<span class="ai-status-pill is-warn">⚙ 待配置 GEMINI_API_KEY（可点此展开）</span>`);
+          ? `<span class="ai-status-pill is-ok">✦ 已配置本机 Key</span>`
+          : `<span class="ai-status-pill is-warn">⚙ 待配置 AI Key（点此展开）</span>`);
 
       ov.innerHTML = `
         <div class="planner-modal pl-clean-modal ai-plan-modal" style="max-width:780px">
@@ -287,11 +287,11 @@ const AIPlanner = (() => {
           ${showKeyBox ? `
             <div class="ai-key-box">
               <div style="font-size:12px;color:#d8ccb4;line-height:1.5;margin-bottom:8px">
-                <strong>如何免配置开箱即用：</strong>在 Cloudflare Pages 控制台 → <code>Settings → Variables and Secrets</code> 新增变量 <code>GEMINI_API_KEY</code> 后重新部署即可。<br/>
-                或者在此临时填写个人 Gemini Key（仅保存在当前浏览器本地）：
+                <strong>云端免配置：</strong>在 Cloudflare Pages → <code>Settings → Variables and Secrets</code> 新增 <code>DASHSCOPE_API_KEY</code>（通义千问）或 <code>GEMINI_API_KEY</code> 后重新部署即可。<br/>
+                或在此临时填写个人 Key（支持千问 <code>sk-...</code> / Gemini <code>AIza...</code>）：
               </div>
               <div style="display:flex;gap:8px;flex-wrap:wrap">
-                <input type="password" id="ai-key-inp" class="arc-input" style="flex:1;min-width:200px" value="${escHtml(userKey)}" placeholder="AIzaSy..."/>
+                <input type="password" id="ai-key-inp" class="arc-input" style="flex:1;min-width:200px" value="${escHtml(userKey)}" placeholder="sk-... 或 AIzaSy..."/>
                 <button type="button" class="mini-btn on" id="ai-key-save">保存本机 Key</button>
                 <button type="button" class="mini-btn" id="ai-toggle-paste">${showPasteBox ? '收起手动导入' : '📋 复制提示词 / 粘贴JSON'}</button>
               </div>

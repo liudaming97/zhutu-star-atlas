@@ -1,7 +1,12 @@
 /* Cloudflare Pages Function: POST /api/ai-plan
- * 代理 Google Gemini Flash（Interactions API + generateContent 双通道自动兼容）
- * 默认优先使用 gemini-3.5-flash-lite（新免费 Key 稳定可用）并自动降级 3.8 / 3.7 / 3.6 / 3.5 Flash
- * 环境变量：GEMINI_API_KEY（必填 Secret）、GEMINI_MODEL（可选）
+ * 双引擎 AI 代理：优先阿里云百炼通义千问（OpenAI 兼容接口，国内/香港节点直连稳定，单 Key 覆盖文本 + 多模态识图）
+ * 并兼容保留 Google Gemini Flash 自动兜底。
+ *
+ * 环境变量：
+ * - DASHSCOPE_API_KEY（或 QWEN_API_KEY）：阿里云百炼 API Key（推荐必填）
+ * - QWEN_MODEL（可选，默认 qwen-plus）、QWEN_VL_MODEL（可选，默认 qwen-vl-max）
+ * - DASHSCOPE_BASE_URL（可选，默认 https://dashscope.aliyuncs.com/compatible-mode/v1）
+ * - GEMINI_API_KEY（可选兜底）、GEMINI_MODEL（可选）、AI_PROVIDER（可选：qwen | gemini | auto）
  */
 
 const CORS_HEADERS = {
@@ -17,15 +22,41 @@ function jsonResp(data, status = 200) {
   });
 }
 
+function resolveEngineConfig(env, userKeyRaw = '') {
+  const userKey = String(userKeyRaw || '').trim();
+  const userIsQwen = /^sk-/i.test(userKey);
+  const userIsGemini = /^AIza/i.test(userKey);
+  const qwenKey = String((env && (env.DASHSCOPE_API_KEY || env.QWEN_API_KEY)) || (userIsQwen ? userKey : '') || '').trim();
+  const geminiKey = String((env && env.GEMINI_API_KEY) || (userIsGemini ? userKey : (!userIsQwen ? userKey : '')) || '').trim();
+  const qwenBaseUrl = String((env && env.DASHSCOPE_BASE_URL) || 'https://dashscope.aliyuncs.com/compatible-mode/v1').replace(/\/+$/, '');
+  const qwenTextPref = String((env && env.QWEN_MODEL) || 'qwen-plus').trim();
+  const qwenVlPref = String((env && env.QWEN_VL_MODEL) || 'qwen-vl-max').trim();
+  const geminiPref = String((env && env.GEMINI_MODEL) || 'gemini-3.5-flash-lite').trim();
+  const prefer = String((env && env.AI_PROVIDER) || 'auto').toLowerCase();
+
+  return {
+    qwenKey,
+    geminiKey,
+    qwenBaseUrl,
+    qwenTextModels: [...new Set([qwenTextPref, 'qwen-plus', 'qwen-turbo'])].slice(0, 2),
+    qwenVlModels: [...new Set([qwenVlPref, 'qwen-vl-max', 'qwen-vl-plus'])].slice(0, 2),
+    geminiModels: [...new Set([geminiPref, 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash'])].slice(0, 3),
+    prefer
+  };
+}
+
 export async function onRequestOptions() {
   return new Response(null, { status: 204, headers: CORS_HEADERS });
 }
 
 export async function onRequestGet({ env }) {
+  const cfg = resolveEngineConfig(env);
+  const useQwen = Boolean(cfg.qwenKey) && !(cfg.prefer === 'gemini' && cfg.geminiKey);
   return jsonResp({
     ok: true,
-    configured: Boolean(env && env.GEMINI_API_KEY),
-    model: (env && env.GEMINI_MODEL) || 'gemini-3.5-flash-lite'
+    configured: Boolean(cfg.qwenKey || cfg.geminiKey),
+    provider: useQwen ? 'qwen' : (cfg.geminiKey ? 'gemini' : 'none'),
+    model: useQwen ? cfg.qwenTextModels[0] : cfg.geminiModels[0]
   });
 }
 
@@ -196,7 +227,20 @@ async function fetchPublicGuideUrl(rawUrl) {
   }
 }
 
-async function callGeminiWithFallback(apiKey, models, prompt, opts = {}) {
+function extractOpenAIText(payload) {
+  const msg = payload?.choices?.[0]?.message;
+  if (!msg) return '';
+  if (typeof msg.content === 'string') return msg.content;
+  if (Array.isArray(msg.content)) {
+    return msg.content.map(p => (typeof p === 'string' ? p : (p && p.text) || '')).join('');
+  }
+  return '';
+}
+
+async function callGeminiWithFallback(engineCtx, models, prompt, opts = {}) {
+  const ctx = (engineCtx && typeof engineCtx === 'object')
+    ? engineCtx
+    : { geminiKey: String(engineCtx || ''), geminiModels: Array.isArray(models) ? models : ['gemini-3.5-flash-lite'], qwenKey: '', prefer: 'gemini' };
   const {
     expectJson = true,
     arrayKey = '',
@@ -231,12 +275,78 @@ async function callGeminiWithFallback(apiKey, models, prompt, opts = {}) {
     }
   };
 
-  const fetchUpstream = (url, init, ms = 14000) => {
+  const fetchUpstream = (url, init, ms = 15000) => {
     const ctrl = new AbortController();
     const t = setTimeout(() => ctrl.abort(), ms);
     return fetch(url, { ...init, signal: ctrl.signal }).finally(() => clearTimeout(t));
   };
 
+  const callQwenModel = async model => {
+    try {
+      const messages = [];
+      if (expectJson && !hasImg) {
+        messages.push({ role: 'system', content: '你是严谨的旅行数据引擎，必须严格只输出合法 JSON 对象，禁止输出 Markdown 代码块或多余文字。' });
+      }
+      if (hasImg) {
+        messages.push({
+          role: 'user',
+          content: [
+            { type: 'text', text: prompt },
+            ...imgList.map(im => ({
+              type: 'image_url',
+              image_url: { url: `data:${im.mime || 'image/jpeg'};base64,${im.data}` }
+            }))
+          ]
+        });
+      } else {
+        messages.push({ role: 'user', content: prompt });
+      }
+      const reqBody = {
+        model,
+        messages,
+        temperature,
+        max_tokens: maxTokens
+      };
+      if (expectJson && !hasImg) reqBody.response_format = { type: 'json_object' };
+
+      const qResp = await fetchUpstream(`${ctx.qwenBaseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${ctx.qwenKey}`
+        },
+        body: JSON.stringify(reqBody)
+      }, hasImg ? 20000 : 15000);
+      const qPayload = await qResp.json().catch(() => ({}));
+      if (qResp.ok) {
+        return tryParseResult(model, 'qwen', extractOpenAIText(qPayload));
+      }
+      const msg = qPayload?.error?.message || `HTTP ${qResp.status}`;
+      if (qResp.status === 401 || qResp.status === 403) {
+        return { ok: false, authError: true, err: `通义千问 API Key 无效或无权限：${msg}` };
+      }
+      errs.push(`${model}(qwen): ${msg.slice(0, 72)}`);
+    } catch (e) {
+      errs.push(`${model}(qwen): ${e.name === 'AbortError' ? '上游超时' : e.message}`);
+    }
+    return null;
+  };
+
+  const runQwenEngine = async () => {
+    if (!ctx.qwenKey) return null;
+    const qModels = hasImg ? (ctx.qwenVlModels || ['qwen-vl-max', 'qwen-vl-plus']) : (ctx.qwenTextModels || ['qwen-plus', 'qwen-turbo']);
+    for (const m of qModels) {
+      const hit = await callQwenModel(m);
+      if (hit) {
+        if (hit.ok) return hit;
+        if (hit.authError && !ctx.geminiKey) return hit;
+        if (hit.authError) { errs.push(hit.err); break; }
+      }
+    }
+    return null;
+  };
+
+  const apiKey = ctx.geminiKey;
   const callGenerateContent = async model => {
     try {
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
@@ -294,13 +404,31 @@ async function callGeminiWithFallback(apiKey, models, prompt, opts = {}) {
     return null;
   };
 
-  for (const model of models) {
-    // JSON 结构化任务优先走 generateContent（支持 responseMimeType=application/json + maxOutputTokens），失败再回退 Interactions
-    const order = expectJson ? [callGenerateContent, callInteractions] : [callInteractions, callGenerateContent];
-    for (const fn of order) {
-      const hit = await fn(model);
-      if (hit) return hit;
+  const runGeminiEngine = async () => {
+    if (!apiKey) return null;
+    const gModels = ctx.geminiModels || models || ['gemini-3.5-flash-lite'];
+    for (const model of gModels) {
+      const order = expectJson ? [callGenerateContent, callInteractions] : [callInteractions, callGenerateContent];
+      for (const fn of order) {
+        const hit = await fn(model);
+        if (hit) {
+          if (hit.ok) return hit;
+          if (hit.authError && !ctx.qwenKey) return hit;
+          if (hit.authError) { errs.push(hit.err); return null; }
+        }
+      }
     }
+    return null;
+  };
+
+  // 默认优先走通义千问（国内/香港节点免代理直连极稳），若同时配了 Gemini Key 则自动兜底
+  const engines = (ctx.prefer === 'gemini' && ctx.geminiKey)
+    ? [runGeminiEngine, runQwenEngine]
+    : [runQwenEngine, runGeminiEngine];
+
+  for (const run of engines) {
+    const hit = await run();
+    if (hit) return hit;
   }
 
   return { ok: false, err: errs.slice(0, 4).join(' | ') || '所有候选模型均未响应' };
@@ -344,22 +472,16 @@ export async function onRequestPost({ request, env }) {
     return jsonResp({ ok: false, code: 'BAD_JSON', msg: '请求体必须为 JSON' }, 400);
   }
 
-  const apiKey = String((env && env.GEMINI_API_KEY) || body.apiKey || '').trim();
-  if (!apiKey) {
+  const engineCtx = resolveEngineConfig(env, body.apiKey);
+  if (!engineCtx.qwenKey && !engineCtx.geminiKey) {
     return jsonResp({
       ok: false,
       code: 'NO_API_KEY',
-      msg: '服务端尚未配置 GEMINI_API_KEY。请在 Cloudflare Pages 环境变量中添加，或在下方面板临时填入个人 Gemini Key。'
+      msg: '服务端尚未配置 AI 密钥。请在 Cloudflare Pages 环境变量中添加 DASHSCOPE_API_KEY（通义千问）或 GEMINI_API_KEY。'
     }, 400);
   }
-
-  const preferred = (env && env.GEMINI_MODEL) || 'gemini-3.5-flash-lite';
-  const models = [...new Set([
-    preferred,
-    'gemini-3.5-flash-lite',
-    'gemini-3.8-flash',
-    'gemini-3.6-flash'
-  ])].slice(0, 3);
+  const apiKey = engineCtx;
+  const models = engineCtx.geminiModels;
 
   // 1. 轻聊向导模式（玑衡）
   if (body.mode === 'chat') {
