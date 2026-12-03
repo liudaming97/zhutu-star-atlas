@@ -298,7 +298,7 @@ const RouteMap = (() => {
     let hubInfo = extractHubInfo(card, ws, stops);
 
     let activeDay = 0; // 0 = 全部, -1 = 仅看未分配活动池, 1..N = 指定天
-    let multiMode = false;
+    let multiMode = Boolean(showDeck);
     let selectedPoolIdx = [];
     let isFullscreen = false;
     let destroyed = false;
@@ -318,7 +318,7 @@ const RouteMap = (() => {
             }).join('')}
           </div>
           <div class="rm-tb-acts">
-            ${showDeck ? `<button type="button" class="rm-expand-btn is-multi" id="rm-multi">☑ 多选</button>` : ''}
+            ${showDeck ? `<button type="button" class="rm-expand-btn is-multi on" id="rm-multi" title="切换连选归日 / 单点看详情">☑ 连选</button>` : ''}
             <button type="button" class="rm-expand-btn" id="rm-regeo" title="重新精确定位全部地点">↻</button>
             <button type="button" class="rm-expand-btn" id="rm-expand">⤢ 放大</button>
           </div>
@@ -683,12 +683,12 @@ const RouteMap = (() => {
       }
 
       const parts = [`已定位 ${locatedCnt} 处`];
-      if (showDeck && poolUnassignedCnt > 0) parts.push(`待分配 ${poolUnassignedCnt} 处`);
+      if (showDeck && poolUnassignedCnt > 0) parts.push(`待分配 ${poolUnassignedCnt} 处${multiMode ? ' · 点「＋」按序连选' : ''}`);
       if (hubNode) parts.push(`含${hubInfo.icon}枢纽`);
       if (mainHotelNode || Object.values(dayHotels).some(Boolean)) parts.push('含🏨住宿');
       if (approxCnt > 0) parts.push(`⚠ ${approxCnt} 处为估算坐标${useGcj02 ? '（配 AMAP_KEY 可精确到门口）' : ''}`);
       if (unlocatedCnt > 0) parts.push(`未定位 ${unlocatedCnt} 处`);
-      if (relaxCnt > 0) parts.push(`休整 ${relaxCnt} 项`);
+      if (relaxCnt > 0) parts.push(`自由活动 ${relaxCnt} 项`);
       statusEl.textContent = parts.join(' · ');
     }
 
@@ -703,9 +703,11 @@ const RouteMap = (() => {
       if (!batchBarEl || !showDeck) return;
       if (multiBtn) {
         multiBtn.classList.toggle('on', multiMode);
-        multiBtn.textContent = multiMode ? `☑ 多选(${selectedPoolIdx.length})` : '☑ 多选';
+        multiBtn.textContent = multiMode
+          ? (selectedPoolIdx.length ? `☑ 连选(${selectedPoolIdx.length})` : '☑ 连选')
+          : 'ℹ 详情';
       }
-      if (!multiMode && !selectedPoolIdx.length) {
+      if (!selectedPoolIdx.length) {
         batchBarEl.hidden = true;
         return;
       }
@@ -717,29 +719,26 @@ const RouteMap = (() => {
       }).filter(Boolean);
       batchBarEl.innerHTML = `
         <div class="rm-batch-top">
-          <div class="rm-batch-seq">${seqNames.length ? seqNames.join(' → ') : '按顺序点击地图「＋」连选'}</div>
+          <div class="rm-batch-seq">${seqNames.join(' → ')}</div>
           <div class="rm-batch-tools">
-            ${seqNames.length ? `<button type="button" class="rm-batch-clr" id="rm-batch-undo">撤回</button><button type="button" class="rm-batch-clr" id="rm-batch-clr">清空</button>` : ''}
-            <button type="button" class="rm-batch-clr" id="rm-batch-exit">退出</button>
+            <button type="button" class="rm-batch-clr" id="rm-batch-undo">撤回</button>
+            <button type="button" class="rm-batch-clr" id="rm-batch-clr">清空</button>
           </div>
         </div>
-        ${seqNames.length ? `
-          <div class="rm-batch-days">
-            <span>按序放入：</span>
-            ${Array.from({ length: days }, (_, di) => {
-              const dn = di + 1;
-              const lk = !!(ws.dayLocked && (ws.dayLocked[dn] || ws.dayLocked[String(dn)]));
-              const dc = DAY_COLORS[di % DAY_COLORS.length];
-              return `<button type="button" class="rm-pop-day-btn ${lk ? 'is-lk' : 'is-fill'}" data-rm-batch-day="${dn}" style="border-color:${dc};background:${lk ? '' : dc}" ${lk ? 'disabled' : ''}>${lk ? '🔒' : ''}D${dn}</button>`;
-            }).join('')}
-          </div>` : ''}`;
+        <div class="rm-batch-days">
+          <span>按序放入：</span>
+          ${Array.from({ length: days }, (_, di) => {
+            const dn = di + 1;
+            const lk = !!(ws.dayLocked && (ws.dayLocked[dn] || ws.dayLocked[String(dn)]));
+            const dc = DAY_COLORS[di % DAY_COLORS.length];
+            return `<button type="button" class="rm-pop-day-btn ${lk ? 'is-lk' : 'is-fill'}" data-rm-batch-day="${dn}" style="border-color:${dc};background:${lk ? '' : dc}" ${lk ? 'disabled' : ''}>${lk ? '🔒' : ''}D${dn}</button>`;
+          }).join('')}
+        </div>`;
 
       const undoBtn = batchBarEl.querySelector('#rm-batch-undo');
       if (undoBtn) undoBtn.onclick = () => { selectedPoolIdx.pop(); redrawLayers(false); };
       const clrBtn = batchBarEl.querySelector('#rm-batch-clr');
       if (clrBtn) clrBtn.onclick = () => { selectedPoolIdx = []; redrawLayers(false); };
-      const exitBtn = batchBarEl.querySelector('#rm-batch-exit');
-      if (exitBtn) exitBtn.onclick = () => { multiMode = false; selectedPoolIdx = []; redrawLayers(false); };
       batchBarEl.querySelectorAll('[data-rm-batch-day]').forEach(btn => {
         btn.onclick = () => {
           const dn = Number(btn.dataset.rmBatchDay);
