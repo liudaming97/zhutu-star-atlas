@@ -1701,3 +1701,17 @@ body.ws-open #map-bg-wrap { visibility: hidden !important; }
 .ge-preview-box img { width: 100%; display: block; }
 .ge-actions-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 @media (max-width: 520px) { .ge-actions-grid { grid-template-columns: 1fr; } }
+
+.ws-bk-lbl { display: flex !important; align-items: center; justify-content: space-between; gap: 6px; }
+.ws-bk-st {
+  font-style: normal; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 99px;
+  background: rgba(245, 158, 11, 0.16); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.36);
+}
+.ws-bk-st.is-ok {
+  background: rgba(45, 212, 191, 0.16); color: #8ef5dc; border-color: rgba(45, 212, 191, 0.48);
+}
+.ws-bk-hint-bar {
+  margin-top: 6px; padding: 10px 13px; border-radius: 11px; font-size: 12.5px; font-weight: 600;
+  background: rgba(245, 158, 11, 0.12); border: 1px dashed rgba(245, 158, 11, 0.46); color: #fde68a;
+  text-align: center;
+}

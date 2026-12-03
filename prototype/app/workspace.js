@@ -851,9 +851,16 @@ const CastWorkspace = (() => {
       for (let d = 1; d <= ws.days; d++) {
         if (ws.dayLocked[d] || ws.dayLocked[String(d)]) lockedDaysCnt++;
       }
-      const allDone = ms.length > 0 && doneCnt === ms.length && lockedDaysCnt === ws.days;
-      const pct = Math.round(((doneCnt + lockedDaysCnt) / Math.max(1, ms.length + ws.days)) * 100);
-      const nextMs = ms.find(m => !m.done) || (lockedDaysCnt < ws.days ? { title: `敲定第 ${Array.from({ length: ws.days }, (_, i) => i + 1).find(d => !(ws.dayLocked[d] || ws.dayLocked[String(d)])) || 1} 天日程` } : null);
+      const hasTrans = Boolean(ws.bookings && String(ws.bookings.transport || '').trim());
+      const hasHotel = Boolean(ws.bookings && String(ws.bookings.hotel || '').trim());
+      const bookTotal = ws.days >= 2 ? 2 : 1;
+      const bookDone = (hasTrans ? 1 : 0) + (ws.days >= 2 && hasHotel ? 1 : 0);
+      const allDone = ms.length > 0 && doneCnt === ms.length && lockedDaysCnt === ws.days && bookDone === bookTotal;
+      const pct = Math.round(((doneCnt + lockedDaysCnt + bookDone) / Math.max(1, ms.length + ws.days + bookTotal)) * 100);
+      const nextMs = (!hasTrans ? { title: '填入往返大交通信息' } : null)
+        || (ws.days >= 2 && !hasHotel ? { title: '填入核心下榻住宿' } : null)
+        || ms.find(m => !m.done)
+        || (lockedDaysCnt < ws.days ? { title: `敲定第 ${Array.from({ length: ws.days }, (_, i) => i + 1).find(d => !(ws.dayLocked[d] || ws.dayLocked[String(d)])) || 1} 天日程` } : null);
       const today = new Date(); today.setHours(0, 0, 0, 0);
       const daysUntil = Math.ceil((new Date(ws.startDate + 'T00:00:00').getTime() - today.getTime()) / 86400000);
       const countdownTxt = daysUntil > 0 ? `距出发 ${daysUntil} 天` : (daysUntil === 0 ? '今日启程！' : `行程进行中 / 已过 ${Math.abs(daysUntil)} 天`);
@@ -949,14 +956,20 @@ const CastWorkspace = (() => {
             <div class="ws-sec-block-hd">
               <span class="ws-step-badge">1</span>
               <div class="ws-sec-block-t">
-                <h3 class="serif">已订票务与住宿</h3>
-                <p>填入或粘贴订单短信，自动同步至首尾日程与日历</p>
+                <h3 class="serif">大交通与住宿（${bookDone}/${bookTotal} · 计入图纸进度）</h3>
+                <p>可直接下方手输，或点右侧「智能识别」粘贴短信 / 手打一句话，均自动同步地图枢纽、酒店与图纸进度</p>
               </div>
-              <button type="button" class="ws-btn-secondary" id="ws-parse-sms">✦ 短信识别</button>
+              <button type="button" class="ws-btn-secondary" id="ws-parse-sms">✦ 智能识别</button>
             </div>
             <div class="ws-book-grid">
-              <label class="pl-field"><span>航班 / 高铁车次</span><input type="text" id="ws-bk-trans" value="${(ws.bookings.transport || '').replaceAll('"', '&quot;')}" placeholder="如：MU523 09:20 浦东T1 → 普吉"/></label>
-              <label class="pl-field"><span>核心住宿 / 民宿</span><input type="text" id="ws-bk-hotel" value="${(ws.bookings.hotel || '').replaceAll('"', '&quot;')}" placeholder="如：卡伦海滩度假村（可免费退）"/></label>
+              <label class="pl-field">
+                <span class="ws-bk-lbl">✈ 航班 / 高铁车次 <em class="ws-bk-st ${hasTrans ? 'is-ok' : ''}">${hasTrans ? '✓ 已计入' : '待填写'}</em></span>
+                <input type="text" id="ws-bk-trans" value="${(ws.bookings.transport || '').replaceAll('"', '&quot;')}" placeholder="手动输入，如：MU523 09:20 浦东T1 → 普吉"/>
+              </label>
+              <label class="pl-field">
+                <span class="ws-bk-lbl">🏨 核心住宿 / 民宿 <em class="ws-bk-st ${hasHotel ? 'is-ok' : ''}">${hasHotel ? '✓ 已计入' : (bookTotal === 2 ? '待填写' : '选填')}</em></span>
+                <input type="text" id="ws-bk-hotel" value="${(ws.bookings.hotel || '').replaceAll('"', '&quot;')}" placeholder="手动输入，如：卡伦海滩度假村（可免费退）"/>
+              </label>
             </div>
           </div>
           <div class="ws-sec-block is-step2">
@@ -1015,8 +1028,9 @@ const CastWorkspace = (() => {
           ${allDone ? `
             <button type="button" class="ws-ready-banner" id="ws-ready-btn">
               <div class="ws-ready-title serif">✦ 万事俱备，只待出行 ✦</div>
-              <div class="ws-ready-sub">${ws.readyToDepart ? '已标记为待出行 · 点击可修改出发时间或重新生成手机日历提醒 →' : `全部 ${ws.days} 天日程已敲定且 ${ms.length} 项待办已完成！点击确认待出行并生成手机提醒 →`}</div>
-            </button>` : ''}`;
+              <div class="ws-ready-sub">${ws.readyToDepart ? '已完成图纸定稿 · 点击可修改出发时间或重新生成手机日历提醒 →' : `全部 ${ws.days} 天日程、大交通与住宿及 ${ms.length} 项待办已完成！点击定稿进入待出行 →`}</div>
+            </button>` : (doneCnt === ms.length && lockedDaysCnt === ws.days && bookDone < bookTotal ? `
+            <div class="ws-bk-hint-bar">✦ 日程与待办已全部完成，补填上方「${!hasTrans ? '大交通' : ''}${!hasTrans && !hasHotel && bookTotal === 2 ? '与' : ''}${bookTotal === 2 && !hasHotel ? '住宿' : ''}」即可达成 100% 图纸定稿！</div>` : '')}`;
       } else {
         const curProf = AtlasEngine.getProfileStats().profile;
         const isJMode = (curProf.planStyle || 'P') === 'J';
@@ -1405,7 +1419,7 @@ const CastWorkspace = (() => {
                 </div>
                 <nav class="ws-seg-tabs" role="tablist">
                   <button type="button" class="ws-seg-tab ${activeTab === 'route' ? 'on' : ''}" data-ws-tab="route">行程规划 <em>${lockedDaysCnt}/${ws.days}</em></button>
-                  <button type="button" class="ws-seg-tab ${activeTab === 'timeline' ? 'on' : ''}" data-ws-tab="timeline">筹备清单 <em>${doneCnt}/${ms.length}</em></button>
+                  <button type="button" class="ws-seg-tab ${activeTab === 'timeline' ? 'on' : ''}" data-ws-tab="timeline">机酒与清单 <em>${doneCnt + bookDone}/${ms.length + bookTotal}</em></button>
                 </nav>` : ''}
               ${!isInActive ? `<button type="button" class="ws-btn-primary" id="ws-lock-card" style="width:100%">✦ 选定此卡加入在途浇筑</button>` : ''}
               <div class="ws-tab-panel">${tabBodyHtml}</div>
@@ -2030,6 +2044,14 @@ const CastWorkspace = (() => {
           persist(); render();
         };
       });
+      const syncBookingMilestones = () => {
+        const hasT = Boolean(ws.bookings && String(ws.bookings.transport || '').trim());
+        const hasH = Boolean(ws.bookings && String(ws.bookings.hotel || '').trim());
+        (ws.milestones || []).forEach(m => {
+          if (hasT && /机票|高铁|大交通|航班|车票/.test(m.title)) m.done = true;
+          if (hasH && /酒店|民宿|特色宿|住宿/.test(m.title)) m.done = true;
+        });
+      };
       const smsBtn = ov.querySelector('#ws-parse-sms');
       if (smsBtn) smsBtn.onclick = () => {
         if (typeof AIPlanner !== 'undefined' && AIPlanner.openBookingParserModal) {
@@ -2037,6 +2059,7 @@ const CastWorkspace = (() => {
             card, ws,
             onApplied: () => {
               ws.dayItems = ensureDayItems(card, ws);
+              syncBookingMilestones();
               persist();
               render();
             }
@@ -2044,8 +2067,18 @@ const CastWorkspace = (() => {
         }
       };
       const bkT = ov.querySelector('#ws-bk-trans'), bkH = ov.querySelector('#ws-bk-hotel');
-      if (bkT) bkT.onchange = () => { ws.bookings.transport = bkT.value.trim(); persist(); render(); };
-      if (bkH) bkH.onchange = () => { ws.bookings.hotel = bkH.value.trim(); persist(); render(); };
+      if (bkT) bkT.onchange = () => {
+        ws.bookings.transport = bkT.value.trim();
+        syncBookingMilestones();
+        persist(); render();
+        if (ws.bookings.transport) showToast('✓ 大交通已保存并计入图纸进度');
+      };
+      if (bkH) bkH.onchange = () => {
+        ws.bookings.hotel = bkH.value.trim();
+        syncBookingMilestones();
+        persist(); render();
+        if (ws.bookings.hotel) showToast('✓ 住宿已保存并计入图纸进度');
+      };
 
       // 保持独立滚动区位置，避免点击敲定本日、放入地点卡或勾选待办时跳回顶部或闪动
       if (scrollPane && prevScrollTop > 0) scrollPane.scrollTop = prevScrollTop;

@@ -451,12 +451,12 @@ const AIPlanner = (() => {
       <div class="planner-modal pl-clean-modal" style="max-width:560px">
         <div class="pl-head">
           <div>
-            <h2 class="serif">✦ 粘贴机酒确认短信 · 一键识别回填</h2>
-            <p>支持携程、航旅纵横、12306、飞猪、Booking 短信或行程片段（离线正则 + 云端 Flash 双引擎）</p>
+            <h2 class="serif">✦ 机酒信息智能识别（短信 / 手输均可）</h2>
+            <p>可粘贴携程、航旅纵横、12306、Booking 订单短信，或直接手动输入一句话（如航班、酒店与天数），自动识别回填</p>
           </div>
           <button type="button" class="pl-close" id="bp-x">×</button>
         </div>
-        <textarea id="bp-raw" rows="5" class="arc-input" style="margin-top:12px" placeholder="例如：【携程】您预订的2026年5月1日 MU523 09:20 上海浦东T1→大阪关西T1 航班已出票；入住京都祇园某町屋酒店3晚..."></textarea>
+        <textarea id="bp-raw" rows="5" class="arc-input" style="margin-top:12px" placeholder="【粘贴订单短信】或【直接手输一句话】，例如：&#10;· 2月6日东航MU523 09:20 浦东飞普吉，住卡伦海滩希尔顿酒店，5天4晚&#10;· 【携程】您预订的5月1日 G1234 虹桥站→杭州东站 已出票，入住西湖某民宿2晚"></textarea>
         <div id="bp-status" style="font-size:12px;color:#9cf5df;margin-top:8px;min-height:18px"></div>
         <div class="modal-footer-bar">
           <button type="button" class="craft-btn back-btn" id="bp-cancel">← 返回</button>
@@ -470,7 +470,7 @@ const AIPlanner = (() => {
     ov.querySelector('#bp-cancel').onclick = close;
     ov.querySelector('#bp-go').onclick = async () => {
       const raw = (ov.querySelector('#bp-raw').value || '').trim();
-      if (!raw) return showToast('请先粘贴订单短信内容');
+      if (!raw) return showToast('请粘贴订单短信，或直接手打一句话描述航班与酒店');
       const stEl = ov.querySelector('#bp-status');
       stEl.textContent = '✦ 正在解析航班、日期与住宿信息...';
       let parsed = localParseBooking(raw);

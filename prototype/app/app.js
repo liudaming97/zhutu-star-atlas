@@ -346,7 +346,7 @@ function renderActiveVault(root) {
     const forgeBarHtml = `
       <button type="button" class="vault-forge-bar ${isReady ? 'is-ready' : ''}" data-plan="${card.id}" title="打开浇筑行程工作台">
         <div class="vault-forge-top">
-          <span>${isReady ? `✦ 万事俱备 · ${prog.daysUntil != null && prog.daysUntil > 0 ? `距出发 ${prog.daysUntil} 天` : '静候启程'}` : `日程 ${prog.lockedDays}/${prog.totalDays}天 · 清单 ${prog.msDone}/${prog.msTotal}`}</span>
+          <span>${isReady ? `✦ 图纸定稿 · ${prog.daysUntil != null && prog.daysUntil > 0 ? `距出发 ${prog.daysUntil} 天` : '静候启程'}` : `日程 ${prog.lockedDays}/${prog.totalDays} · 机酒 ${prog.bookDone}/${prog.bookTotal} · 清单 ${prog.msDone}/${prog.msTotal}`}</span>
           <strong>${prog.pct}%</strong>
         </div>
         <div class="vault-forge-track"><i style="width:${prog.pct}%"></i></div>

@@ -344,7 +344,7 @@ const AtlasEngine = (() => {
   }
 
   function getSlotProgress(slot) {
-    if (!slot) return { done: 0, total: 0, pct: 0, msDone: 0, msTotal: 0, lockedDays: 0, totalDays: 0, allReady: false, nextTask: null, daysUntil: null };
+    if (!slot) return { done: 0, total: 0, pct: 0, msDone: 0, msTotal: 0, lockedDays: 0, totalDays: 0, bookDone: 0, bookTotal: 0, hasTrans: false, hasHotel: false, allReady: false, nextTask: null, daysUntil: null };
     const card = getCard(slot.cardId);
     const ms = (slot.plan && Array.isArray(slot.plan.milestones) && slot.plan.milestones.length)
       ? slot.plan.milestones
@@ -357,18 +357,27 @@ const AtlasEngine = (() => {
     for (let d = 1; d <= totalDays; d++) {
       if (lockedMap[d] || lockedMap[String(d)]) lockedDays++;
     }
-    const done = msDone + lockedDays;
-    const total = Math.max(1, msTotal + totalDays);
+    const bk = (slot.plan && slot.plan.bookings) || {};
+    const hasTrans = Boolean(String(bk.transport || '').trim());
+    const hasHotel = Boolean(String(bk.hotel || '').trim());
+    const bookTotal = totalDays >= 2 ? 2 : 1;
+    const bookDone = (hasTrans ? 1 : 0) + (totalDays >= 2 && hasHotel ? 1 : 0);
+
+    const done = msDone + lockedDays + bookDone;
+    const total = Math.max(1, msTotal + totalDays + bookTotal);
     const pct = Math.round((done / total) * 100);
-    const allReady = (msTotal > 0 && msDone === msTotal && lockedDays === totalDays);
-    const nextTask = ms.find(m => !m.done) || (lockedDays < totalDays ? { title: `待敲定第 ${Array.from({ length: totalDays }, (_, i) => i + 1).find(d => !(lockedMap[d] || lockedMap[String(d)])) || 1} 天行程` } : null);
+    const allReady = (msTotal > 0 && msDone === msTotal && lockedDays === totalDays && bookDone === bookTotal);
+    const nextTask = (!hasTrans ? { title: '填入往返大交通信息' } : null)
+      || (totalDays >= 2 && !hasHotel ? { title: '填入核心下榻住宿' } : null)
+      || ms.find(m => !m.done)
+      || (lockedDays < totalDays ? { title: `待敲定第 ${Array.from({ length: totalDays }, (_, i) => i + 1).find(d => !(lockedMap[d] || lockedMap[String(d)])) || 1} 天行程` } : null);
     let daysUntil = null;
     if (slot.plan && slot.plan.startDate) {
       const target = new Date(slot.plan.startDate + 'T00:00:00').getTime();
       const today = new Date(); today.setHours(0, 0, 0, 0);
       daysUntil = Math.ceil((target - today.getTime()) / 86400000);
     }
-    return { done, total, pct, msDone, msTotal, lockedDays, totalDays, allReady, nextTask, daysUntil };
+    return { done, total, pct, msDone, msTotal, lockedDays, totalDays, bookDone, bookTotal, hasTrans, hasHotel, allReady, nextTask, daysUntil };
   }
 
   function extendSlot(uid) {
