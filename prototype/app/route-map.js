@@ -279,18 +279,18 @@ const RouteMap = (() => {
     return { name: fallbackName, icon: isRailDefault ? '🚄' : '✈', label: isRailDefault ? '抵离车站' : '抵离机场' };
   }
 
-  /* 挂载交互式逐日规划地图到指定容器 */
-  function mount(hostEl, { card, ws, isJMode = false, onPersist = null, onDayFilter = null }) {
+  /* 挂载交互式逐日规划地图到指定容器（编辑态支持 showDeck=true 在地图上直接查看未分配活动池并点击分入日期） */
+  function mount(hostEl, { card, ws, isJMode = false, showDeck = false, onPersist = null, onDayFilter = null, onAssignPlace = null, onMoveStop = null }) {
     if (!hostEl || typeof L === 'undefined') return null;
     if (!ws.geoCache || typeof ws.geoCache !== 'object') ws.geoCache = {};
 
     const days = Math.max(1, Number(ws.days) || 1);
     const useGcj02 = card.regionId === 'china';
-    const stops = extractStops(card, ws, isJMode);
-    const hotelName = (ws.bookings && ws.bookings.hotel) ? String(ws.bookings.hotel).trim() : '';
-    const hubInfo = extractHubInfo(card, ws, stops);
+    let stops = extractStops(card, ws, isJMode);
+    let hotelName = (ws.bookings && ws.bookings.hotel) ? String(ws.bookings.hotel).trim() : '';
+    let hubInfo = extractHubInfo(card, ws, stops);
 
-    let activeDay = 0; // 0 = 全部
+    let activeDay = 0; // 0 = 全部, -1 = 仅看未分配活动池, 1..N = 指定天
     let isFullscreen = false;
     let destroyed = false;
     const markersByKey = new Map();
@@ -302,6 +302,7 @@ const RouteMap = (() => {
         <div class="rm-toolbar">
           <div class="rm-day-pills">
             <button type="button" class="rm-pill on" data-rm-day="0">全部</button>
+            ${showDeck ? `<button type="button" class="rm-pill is-pool-tab" data-rm-day="-1" id="rm-pool-pill">○ 活动池</button>` : ''}
             ${Array.from({ length: days }, (_, i) => {
               const c = DAY_COLORS[i % DAY_COLORS.length];
               return `<button type="button" class="rm-pill" data-rm-day="${i + 1}"><i style="background:${c}"></i>D${i + 1}</button>`;
@@ -517,8 +518,19 @@ const RouteMap = (() => {
           });
           const locNm = (c && c.localName) || '';
           const navQ = (card.regionId !== 'china' && locNm) ? locNm : (s.mapQuery || s.clean);
+          const moveBarHtml = onMoveStop ? `
+            <div class="rm-pop-assign">
+              <span>改到：</span>
+              ${Array.from({ length: days }, (_, di) => {
+                const dn = di + 1;
+                if (dn === d) return '';
+                const lk = !!(ws.dayLocked && (ws.dayLocked[dn] || ws.dayLocked[String(dn)]));
+                const dc = DAY_COLORS[di % DAY_COLORS.length];
+                return `<button type="button" class="rm-pop-day-btn ${lk ? 'is-lk' : 'is-fill'}" data-rm-move="${d}:${s.idx}:${dn}" style="border-color:${dc};background:${lk ? '' : dc}" ${lk ? 'disabled' : ''}>${lk ? '🔒' : ''}D${dn}</button>`;
+              }).join('')}
+            </div>` : '';
           const mk = L.marker(pt, { icon: pinIcon })
-            .bindPopup(`<div class="rm-pop"><strong style="color:${color}">Day ${d}${s.time ? ` · ${escHtml(s.time)}` : ''}</strong><span>${escHtml(s.label)}</span>${locNm ? `<div class="rm-pop-local">${escHtml(locNm)}</div>` : ''}<a href="${buildNavUrl(card, navQ)}" target="_blank" rel="noopener">📍 打开导航</a></div>`);
+            .bindPopup(`<div class="rm-pop"><strong style="color:${color}">Day ${d}${s.time ? ` · ${escHtml(s.time)}` : ''}</strong><span>${escHtml(s.label)}</span>${locNm ? `<div class="rm-pop-local">${escHtml(locNm)}</div>` : ''}${moveBarHtml}<a href="${buildNavUrl(card, navQ)}" target="_blank" rel="noopener">📍 打开导航</a></div>`);
           mk.addTo(layerGroup);
           markersByKey.set(s.key, { marker: mk, pt });
           labelEntries.push({ marker: mk, pt, nameLen: shortNm.length });
@@ -564,6 +576,52 @@ const RouteMap = (() => {
         }
       }
 
+      // 3. 编辑态活动池（尚未分配到日期的地点，展示为空心「＋」标点，点击直接分入 D1/D2…）
+      let poolUnassignedCnt = 0;
+      if (showDeck) {
+        const placedNames = new Set(stops.map(s => s.clean));
+        const deck = Array.isArray(ws.placeDeck) ? ws.placeDeck : [];
+        deck.forEach((p, pi) => {
+          if (!p || !p.name) return;
+          const cl = cleanPlaceName(p.name);
+          if (!cl || SKIP_RE.test(cl) || placedNames.has(cl)) return;
+          poolUnassignedCnt++;
+          if (activeDay !== 0 && activeDay !== -1) return;
+          const sLat = Number.isFinite(Number(p.lat)) ? Number(p.lat) : null;
+          const sLng = Number.isFinite(Number(p.lng)) ? Number(p.lng) : null;
+          const c = getCachedCoord(cl, isReasonableCoord(sLat, sLng, card) ? sLat : null, isReasonableCoord(sLat, sLng, card) ? sLng : null);
+          if (!c) { unlocatedCnt++; return; }
+          locatedCnt++;
+          const pt = toDisplayCoord(c.lat, c.lng, useGcj02);
+          const shortNm = cl.slice(0, 8);
+          boundsPts.push(pt);
+          const poolIcon = L.divIcon({
+            className: 'rm-pin-host',
+            html: `<div class="rm-pin-wrap"><div class="rm-pin is-pool">＋</div><span class="rm-pin-lbl is-pool">${escHtml(shortNm)}</span></div>`,
+            iconSize: [26, 26],
+            iconAnchor: [13, 13]
+          });
+          const locNm = (c && c.localName) || p.localName || '';
+          const navQ = (card.regionId !== 'china' && locNm) ? locNm : (p.mapQuery || cl);
+          const assignBtns = onAssignPlace ? `
+            <div class="rm-pop-assign">
+              <span>分配到：</span>
+              ${Array.from({ length: days }, (_, di) => {
+                const dn = di + 1;
+                const lk = !!(ws.dayLocked && (ws.dayLocked[dn] || ws.dayLocked[String(dn)]));
+                const dc = DAY_COLORS[di % DAY_COLORS.length];
+                return `<button type="button" class="rm-pop-day-btn ${lk ? 'is-lk' : 'is-fill'}" data-rm-assign="${pi}:${dn}" style="border-color:${dc};background:${lk ? '' : dc}" ${lk ? 'disabled' : ''}>${lk ? '🔒' : ''}D${dn}</button>`;
+              }).join('')}
+            </div>` : '';
+          const pmk = L.marker(pt, { icon: poolIcon, zIndexOffset: 220 })
+            .bindPopup(`<div class="rm-pop"><strong>○ 活动池待分配${Number.isFinite(Number(p.stamina)) ? ` · ⚡${p.stamina}` : ''}${p.isRemote ? ' · ⚠远郊' : ''}</strong><span>${escHtml(p.name)}</span>${locNm ? `<div class="rm-pop-local">${escHtml(locNm)}</div>` : ''}${p.area ? `<div style="font-size:11.5px;color:#475569">📍 ${escHtml(p.area)}</div>` : ''}${assignBtns}<a href="${buildNavUrl(card, navQ)}" target="_blank" rel="noopener">📍 地图核实</a></div>`);
+          pmk.addTo(layerGroup);
+          labelEntries.push({ marker: pmk, pt, nameLen: shortNm.length });
+        });
+        const poolPill = hostEl.querySelector('#rm-pool-pill');
+        if (poolPill) poolPill.textContent = `○ 活动池 (${poolUnassignedCnt})`;
+      }
+
       lastAllBoundsPts = boundsPts;
       if (shouldFit) fitActiveView();
       else setTimeout(refreshLabelVisibility, 60);
@@ -581,12 +639,40 @@ const RouteMap = (() => {
       }
 
       const parts = [`已定位 ${locatedCnt} 处地点`];
+      if (showDeck && poolUnassignedCnt > 0) parts.push(`活动池待分配 ${poolUnassignedCnt} 处（点「＋」直接分入日期）`);
       if (hubNode) parts.push(`含${hubInfo.icon}枢纽`);
       if (mainHotelNode || Object.values(dayHotels).some(Boolean)) parts.push('含🏨住宿');
       if (unlocatedCnt > 0) parts.push(`未定位 ${unlocatedCnt} 处`);
       if (relaxCnt > 0) parts.push(`休整 ${relaxCnt} 项`);
-      statusEl.textContent = parts.join(' · ') + '（按上方 D1/D2… 切换每日视角）';
+      statusEl.textContent = parts.join(' · ');
     }
+
+    // 绑定弹窗内「分配到 D1/D2…」与「改到 D1/D2…」点击事件
+    map.on('popupopen', e => {
+      const popEl = e.popup && e.popup.getElement();
+      if (!popEl) return;
+      popEl.querySelectorAll('[data-rm-assign]').forEach(btn => {
+        btn.onclick = ev => {
+          ev.stopPropagation();
+          const [pi, dn] = btn.dataset.rmAssign.split(':').map(Number);
+          const place = ws.placeDeck && ws.placeDeck[pi];
+          if (place && onAssignPlace) {
+            map.closePopup();
+            onAssignPlace(place, dn);
+          }
+        };
+      });
+      popEl.querySelectorAll('[data-rm-move]').forEach(btn => {
+        btn.onclick = ev => {
+          ev.stopPropagation();
+          const [fromD, stopIdx, toD] = btn.dataset.rmMove.split(':').map(Number);
+          if (onMoveStop) {
+            map.closePopup();
+            onMoveStop(fromD, stopIdx, toD);
+          }
+        };
+      });
+    });
 
     // 绑定天数切换与全屏按钮
     hostEl.querySelectorAll('[data-rm-day]').forEach(btn => {
@@ -607,7 +693,9 @@ const RouteMap = (() => {
     // 先立刻用已有 AI 坐标 / 缓存渲染一遍，再后台温和补齐缺失坐标（限速防封）
     setTimeout(() => { if (!destroyed) { map.invalidateSize(); redrawLayers(true); } }, 80);
 
-    (async () => {
+    let geocoding = false;
+    async function geocodeMissing(fitAfter) {
+      if (destroyed || geocoding) return;
       const queue = [];
       const isOverseas = card.regionId !== 'china';
       const needsLookup = name => {
@@ -637,43 +725,72 @@ const RouteMap = (() => {
           queue.push({ clean: s.clean, query: s.mapQuery || s.clean });
         }
       });
+      if (showDeck && Array.isArray(ws.placeDeck)) {
+        ws.placeDeck.forEach(p => {
+          if (!p || !p.name || p.isBuiltin) return;
+          const cl = cleanPlaceName(p.name);
+          if (!cl || SKIP_RE.test(cl)) return;
+          if (p.lat != null && p.lng != null && isReasonableCoord(Number(p.lat), Number(p.lng), card)) {
+            if (!ws.geoCache[cl]) ws.geoCache[cl] = { lat: Number(p.lat), lng: Number(p.lng), src: 'ai', localName: p.localName || '' };
+            return;
+          }
+          if (needsLookup(cl) && !queue.some(q => q.clean === cl)) {
+            queue.push({ clean: cl, query: p.mapQuery || cl });
+          }
+        });
+      }
       if (!queue.length) return;
+      geocoding = true;
       statusEl.textContent = `正在为 ${queue.length} 处地点智能解析真实坐标…`;
 
       // 第一步：一次批量走 Gemini 坐标解析（精准识别俄/日/欧/中译地名，如“喀山站”“鲍曼步行街”）
       let changed = false;
-      const aiMap = await geocodeBatchViaAI(queue.map(q => q.clean), card);
-      if (destroyed) return;
-      const remain = [];
-      queue.forEach(item => {
-        if (aiMap[item.clean]) {
-          ws.geoCache[item.clean] = aiMap[item.clean];
-          changed = true;
-        } else {
-          remain.push(item);
-        }
-      });
-      if (changed && !destroyed) {
-        if (onPersist) onPersist();
-        redrawLayers(true);
-      }
-
-      // 第二步：仅对 AI 未命中的极少数项走 Photon/OSM 免费兜底
-      for (const item of remain.slice(0, 8)) {
+      try {
+        const aiMap = await geocodeBatchViaAI(queue.map(q => q.clean), card);
         if (destroyed) return;
-        const hit = await geocodePlace(item.query, card);
-        if (hit) {
-          ws.geoCache[item.clean] = hit;
-          changed = true;
-          if (!destroyed) redrawLayers(true);
+        const remain = [];
+        queue.forEach(item => {
+          if (aiMap[item.clean]) {
+            ws.geoCache[item.clean] = aiMap[item.clean];
+            changed = true;
+          } else {
+            remain.push(item);
+          }
+        });
+        if (changed && !destroyed) {
+          if (onPersist) onPersist();
+          redrawLayers(fitAfter);
         }
-        await new Promise(r => setTimeout(r, 200));
+
+        // 第二步：仅对 AI 未命中的极少数项走 Photon/OSM 免费兜底
+        for (const item of remain.slice(0, 8)) {
+          if (destroyed) return;
+          const hit = await geocodePlace(item.query, card);
+          if (hit) {
+            ws.geoCache[item.clean] = hit;
+            changed = true;
+            if (!destroyed) redrawLayers(fitAfter);
+          }
+          await new Promise(r => setTimeout(r, 200));
+        }
+        if (changed && onPersist) onPersist();
+        if (!destroyed) redrawLayers(fitAfter);
+      } finally {
+        geocoding = false;
       }
-      if (changed && onPersist) onPersist();
-      if (!destroyed) redrawLayers(true);
-    })();
+    }
+    geocodeMissing(true);
 
     return {
+      refreshData() {
+        if (destroyed) return;
+        stops = extractStops(card, ws, isJMode);
+        hotelName = (ws.bookings && ws.bookings.hotel) ? String(ws.bookings.hotel).trim() : '';
+        hubInfo = extractHubInfo(card, ws, stops);
+        map.invalidateSize();
+        redrawLayers(false);
+        geocodeMissing(false);
+      },
       focusStop(dayNum, idx) {
         if (destroyed) return;
         if (activeDay !== 0 && activeDay !== dayNum) {

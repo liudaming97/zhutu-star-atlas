@@ -1728,3 +1728,42 @@ body.ws-open #map-bg-wrap { visibility: hidden !important; }
   flex: 1; min-width: 0; padding: 6px 9px; border-radius: 8px; font-size: 12.5px;
   background: rgba(8, 11, 20, 0.72); border: 1px solid rgba(242, 212, 138, 0.28); color: #f5ecdc;
 }
+
+/* ==================== 地图活动池查看与一键分配日期 ==================== */
+.ws-edit-map-box { margin-bottom: 12px; }
+.ws-edit-map-box .rm-canvas { height: 320px; }
+@media (max-width: 780px) and (orientation: portrait) {
+  .ws-edit-map-box .rm-canvas { height: 290px; }
+}
+.rm-pill.is-pool-tab {
+  border-color: rgba(246, 212, 130, 0.44); color: #fde68a;
+  background: rgba(246, 212, 130, 0.10);
+}
+.rm-pill.is-pool-tab.on {
+  background: rgba(246, 212, 130, 0.24); border-color: #f6d482; color: #fff8dc;
+}
+.rm-pin.is-pool {
+  min-width: 24px; width: 24px; height: 24px; padding: 0; border-radius: 50%;
+  background: rgba(15, 23, 42, 0.92); color: #fde68a; font-size: 14px; font-weight: 900;
+  border: 2px dashed #f6d482; box-shadow: 0 3px 10px rgba(0, 0, 0, 0.55);
+}
+.rm-pin-lbl.is-pool {
+  border-color: rgba(246, 212, 130, 0.68); color: #fef3c7;
+  background: rgba(15, 23, 42, 0.92);
+}
+.rm-pop-meta { font-size: 11px; color: #475569; font-weight: 500; }
+.rm-pop-assign {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px;
+  margin-top: 4px; padding-top: 6px; border-top: 1px dashed #cbd5e1;
+}
+.rm-pop-assign span { font-size: 11px !important; color: #475569 !important; font-weight: 700; width: 100%; }
+.rm-pop-day-btn {
+  padding: 4px 10px; border-radius: 999px; border: 1.5px solid #0f766e; cursor: pointer;
+  background: #0f172a; color: #ffffff; font-size: 11.5px; font-weight: 800; line-height: 1.2;
+  transition: transform 0.12s, opacity 0.12s;
+}
+.rm-pop-day-btn.is-fill { color: #08101c; }
+.rm-pop-day-btn:hover:not(:disabled) { transform: translateY(-1px); opacity: 0.92; }
+.rm-pop-day-btn.is-lk {
+  background: #e2e8f0 !important; border-color: #94a3b8 !important; color: #64748b !important; cursor: not-allowed;
+}

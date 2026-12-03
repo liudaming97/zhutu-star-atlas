@@ -868,8 +868,14 @@ const CastWorkspace = (() => {
       </div>`;
   }
 
-  function render(resetScroll = false) {
-      destroyMap();
+  function render(resetScroll = false, preserveMap = false) {
+      let liveMapNode = null;
+      if (preserveMap && activeMapCtrl) {
+        liveMapNode = ov.querySelector('#ws-route-map-host');
+        if (liveMapNode) liveMapNode.remove();
+      } else {
+        destroyMap();
+      }
       const oldPane = ov.querySelector('.ws-scroll-pane');
       const prevScrollTop = resetScroll ? 0 : (oldPane ? oldPane.scrollTop : 0);
       const info = calcLeaveRange(ws.startDate, ws.days);
@@ -1159,9 +1165,12 @@ const CastWorkspace = (() => {
               <span class="ws-step-badge">1</span>
               <div class="ws-sec-block-t">
                 <h3 class="serif">意向地点篮（${ws.placeDeck.length}）</h3>
-                <p>${deckCollapsed ? '已收起，点击展开继续挑卡或补卡' : '选好卡片后拖入下方日程，或轻点卡片拿起放入'}</p>
+                <p>${deckCollapsed ? '已收起，点击展开继续挑卡或补卡' : '选好池子后可点「地图分配」看位置直分日期，或拖曳/轻点放入'}</p>
               </div>
-              <button type="button" class="ws-collapse-btn" id="ws-toggle-deck">${deckCollapsed ? '展开 ▾' : '收起 ▴'}</button>
+              <div style="display:flex;gap:6px;align-items:center;flex-shrink:0">
+                ${ws.placeDeck.length ? `<button type="button" class="${showEditMap ? 'ws-btn-secondary' : 'ws-btn-ghost'}" id="ws-open-map-assign" title="在地图上查看全部候选地点并直接点选日期分配">🗺 地图分配</button>` : ''}
+                <button type="button" class="ws-collapse-btn" id="ws-toggle-deck">${deckCollapsed ? '展开 ▾' : '收起 ▴'}</button>
+              </div>
             </div>
             ${!deckCollapsed ? `
               <div class="ws-deck-actions">
@@ -1214,7 +1223,6 @@ const CastWorkspace = (() => {
                 </div>
                 ${editMapBtnHtml}
               </div>
-              ${editMapBoxHtml}
               <div class="ws-days-list">
                 ${ws.dayItems.map((d, di) => {
                   const dayNum = d.day;
@@ -1289,7 +1297,6 @@ const CastWorkspace = (() => {
                       </div>
                       ${editMapBtnHtml}
                     </div>
-                    ${editMapBoxHtml}
                     <div class="ws-days-list">
                       ${Array.from({ length: ws.days }, (_, di) => {
                         const dayNum = di + 1;
@@ -1376,6 +1383,7 @@ const CastWorkspace = (() => {
 
         const allDaysLocked = lockedDaysCnt >= ws.days;
         tabBodyHtml = `
+          ${editMapBoxHtml}
           <div class="ws-planner-split">
             ${deckHtml}
             ${daysColumnHtml}
@@ -1534,15 +1542,69 @@ const CastWorkspace = (() => {
 
       const scrollPane = ov.querySelector('.ws-scroll-pane');
       const mapHost = ov.querySelector('#ws-route-map-host');
-      if (mapHost && typeof RouteMap !== 'undefined') {
+      if (preserveMap && liveMapNode && mapHost && activeMapCtrl) {
+        mapHost.replaceWith(liveMapNode);
+        if (typeof activeMapCtrl.refreshData === 'function') activeMapCtrl.refreshData();
+      } else if (mapHost && typeof RouteMap !== 'undefined') {
         activeMapCtrl = RouteMap.mount(mapHost, {
           card, ws, isJMode: curIsJ,
+          showDeck: !readyMode,
           onPersist: () => persist(),
           onDayFilter: dNum => {
             ov.querySelectorAll('[data-ready-day]').forEach(el => {
               el.classList.toggle('is-dim', dNum !== 0 && Number(el.dataset.readyDay) !== dNum);
             });
-          }
+          },
+          onAssignPlace: !readyMode ? (place, dayNum) => {
+            if (ws.dayLocked[dayNum] || ws.dayLocked[String(dayNum)]) {
+              showToast(`Day ${dayNum} 已敲定，请先解锁再分配`);
+              return;
+            }
+            addPlaceToDay(ws, place, dayNum, null);
+            pickedPlace = null;
+            persist();
+            render(false, true);
+            showToast(`已将「${place.name}」分配至 Day ${dayNum}`);
+          } : null,
+          onMoveStop: !readyMode ? (fromD, stopIdx, toD) => {
+            if (ws.dayLocked[fromD] || ws.dayLocked[String(fromD)]) {
+              showToast(`Day ${fromD} 已敲定，请先解锁再调整`);
+              return;
+            }
+            if (ws.dayLocked[toD] || ws.dayLocked[String(toD)]) {
+              showToast(`Day ${toD} 已敲定，请先解锁再移入`);
+              return;
+            }
+            if (curIsJ) {
+              const rows = (ws.jSchedule || [])
+                .filter(x => Number(x.day) === fromD && String(x.title || '').trim())
+                .sort((a, b) => String(a.time || '').localeCompare(String(b.time || '')));
+              const row = rows[stopIdx];
+              if (!row) return;
+              row.day = toD;
+              persist();
+              render(false, true);
+              showToast(`已将「${row.title}」改至 Day ${toD}`);
+            } else {
+              const srcObj = (ws.dayItems || []).find(x => Number(x.day) === fromD) || ws.dayItems[fromD - 1];
+              const dstObj = (ws.dayItems || []).find(x => Number(x.day) === toD) || ws.dayItems[toD - 1];
+              if (!srcObj || !dstObj || !Array.isArray(srcObj.anchors)) return;
+              let seen = 0, realIdx = -1;
+              for (let k = 0; k < srcObj.anchors.length; k++) {
+                if (String(srcObj.anchors[k] || '').trim()) {
+                  if (seen === stopIdx) { realIdx = k; break; }
+                  seen++;
+                }
+              }
+              if (realIdx < 0) return;
+              const [moved] = srcObj.anchors.splice(realIdx, 1);
+              dstObj.anchors = dstObj.anchors || [];
+              dstObj.anchors.push(moved);
+              persist();
+              render(false, true);
+              showToast(`已将「${moved}」改至 Day ${toD}`);
+            }
+          } : null
         });
       }
       ov.querySelectorAll('[data-map-focus]').forEach(row => {
@@ -1573,6 +1635,12 @@ const CastWorkspace = (() => {
       if (rPosterBtn) rPosterBtn.onclick = () => { persist(); openInvitePosterModal(card, ws); };
       const toggleEditMapBtn = ov.querySelector('#ws-toggle-edit-map');
       if (toggleEditMapBtn) toggleEditMapBtn.onclick = () => { showEditMap = !showEditMap; render(); };
+      const openMapAssignBtn = ov.querySelector('#ws-open-map-assign');
+      if (openMapAssignBtn) openMapAssignBtn.onclick = () => {
+        showEditMap = !showEditMap;
+        render(showEditMap);
+        if (showEditMap) showToast('已开启地图分配：点击金色「＋」图钉直接分入对应日期');
+      };
       const closeAll = () => { persist(); removeOv(); if (onChanged) onChanged(); };
       const triggerLightUp = () => {
         if (!activeSlot) return;
@@ -1763,9 +1831,10 @@ const CastWorkspace = (() => {
           }
           if (targetDay) addPlaceToDay(ws, p, targetDay);
         });
+        if (!targetDay && newPlaces.length) showEditMap = true;
         persist();
-        render();
-        showToast(targetDay ? `已将 ${newPlaces.length} 个地点加入篮子并排入 Day ${targetDay}` : `已装入 ${newPlaces.length} 张真实地点卡到篮子`);
+        render(showEditMap && !targetDay);
+        showToast(targetDay ? `已将 ${newPlaces.length} 个地点加入篮子并排入 Day ${targetDay}` : `已装入 ${newPlaces.length} 处到活动池，已展开地图（点金色「＋」图钉直接分入日期）`);
       };
 
       const deckAiBtn = ov.querySelector('#ws-deck-ai-btn');
