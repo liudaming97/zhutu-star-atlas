@@ -72,7 +72,7 @@ function openOnboardingModal(onDone) {
           <div class="pl-head">
             <div>
               <h2 class="serif">启封星图 · 建立行者档案</h2>
-              <p>第 1 / 2 步 · 设定你的专属称呼与出发母港</p>
+              <p>第 1 / 2 步</p>
             </div>
           </div>
 
@@ -82,23 +82,23 @@ function openOnboardingModal(onDone) {
           </div>
 
           <div class="drawer-row" style="margin-top:14px">
-            <span>出发母港（目前开放上海，其余城市后续陆续开放）</span>
+            <span>出发母港</span>
             <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:4px">
-              <button type="button" class="seg-pill on">✦ 上海（已开放）</button>
+              <button type="button" class="seg-pill on">✦ 上海</button>
               ${futureCities.map(ct => `<button type="button" class="seg-pill" disabled style="opacity:.38;cursor:not-allowed">${ct} · 即将开放</button>`).join('')}
             </div>
           </div>
 
           <div class="drawer-row" style="margin-top:12px">
-            <span>行程规划偏好（决定浇筑工作台默认视图，后续可在档案修改）</span>
+            <span>行程规划风格</span>
             <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:4px">
               <button type="button" class="seg-pill ${obPlanStyle === 'P' ? 'on' : ''}" data-ob-ps="P">✦ P人 · 随性锚点</button>
-              <button type="button" class="seg-pill ${obPlanStyle === 'J' ? 'on' : ''}" data-ob-ps="J">◈ J人 · 精密时刻表与账单</button>
+              <button type="button" class="seg-pill ${obPlanStyle === 'J' ? 'on' : ''}" data-ob-ps="J">◈ J人 · 精密时刻表</button>
             </div>
           </div>
 
           <div class="drawer-row" style="margin-top:12px">
-            <span>每日精力基准（决定行程规划中的精力上限）</span>
+            <span>每日精力基准</span>
             <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:4px">
               <button type="button" class="seg-pill ${obStamina === 'low' ? 'on' : ''}" data-ob-st="low">🍃 悠闲党（≤6）</button>
               <button type="button" class="seg-pill ${obStamina === 'mid' ? 'on' : ''}" data-ob-st="mid">✦ 常规适中（≤8）</button>
@@ -107,32 +107,28 @@ function openOnboardingModal(onDone) {
           </div>
 
           <div class="drawer-row" style="margin-top:12px">
-            <span>默认预算档位 & 出行方式（单次行程可临时微调）</span>
+            <span>默认预算 & 出行方式</span>
             <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:4px">
               <button type="button" class="seg-pill ${obBudget === 'B2' ? 'on' : ''}" data-ob-bd="B2">经济实用</button>
               <button type="button" class="seg-pill ${obBudget === 'B3' ? 'on' : ''}" data-ob-bd="B3">✦ 舒适品质</button>
               <button type="button" class="seg-pill ${obBudget === 'B4' ? 'on' : ''}" data-ob-bd="B4">奢华/不设限</button>
-              <button type="button" class="seg-pill ${obCanDrive ? 'on' : ''}" id="ob-drive">${obCanDrive ? '🚗 可自驾' : '🚇 公交/包车为主'}</button>
+              <button type="button" class="seg-pill ${obCanDrive ? 'on' : ''}" id="ob-drive">${obCanDrive ? '🚗 可自驾' : '🚇 公交/包车'}</button>
             </div>
           </div>
 
           <div class="drawer-row" style="margin-top:12px">
-            <span>常玩目的地偏好（多选，将温和影响选卡与 AI 推荐）</span>
+            <span>常玩偏好</span>
             <div style="display:flex;flex-wrap:wrap;gap:7px;margin-top:4px">
               ${DEST_PREF_OPTIONS.map(o => `<button type="button" class="mini-btn ${obPrefs.has(o.id) ? 'on' : ''}" data-ob-pref="${o.id}" style="padding:5px 10px;font-size:12px">${o.label}</button>`).join('')}
             </div>
           </div>
 
-          <div class="pl-summary-strip" style="margin-top:14px;justify-content:space-between;flex-wrap:wrap;gap:8px">
-            <span>初次来访？可先亲手体验 60 秒模拟点亮，或载入示范档</span>
-            <div style="display:flex;gap:8px;flex-wrap:wrap">
-              <button type="button" class="mini-btn on" id="ob-tut">✦ 60秒模拟点亮教程</button>
-              <button type="button" class="mini-btn" id="ob-demo">载入示范档</button>
-            </div>
+          <div class="pl-summary-strip" style="margin-top:14px;justify-content:flex-end;flex-wrap:wrap;gap:8px">
+            <button type="button" class="mini-btn on" id="ob-tut">✦ 60秒模拟点亮</button>
+            <button type="button" class="mini-btn" id="ob-demo">载入示范档</button>
           </div>
 
-          <div class="modal-footer-bar">
-            <span style="font-size:12px;color:#a79e8d">通用画像可在首页「行者档案」随时修改</span>
+          <div class="modal-footer-bar" style="justify-content:flex-end">
             <button class="craft-btn craft-gold" id="ob-next" style="padding:11px 28px;min-height:46px;font-size:16px">下一步 · 勾选过往足迹 →</button>
           </div>
         </div>`;
@@ -185,7 +181,7 @@ function openOnboardingModal(onDone) {
           <div class="pl-head">
             <div>
               <h2 class="serif">点亮过往足迹（已选 ${selectedIds.size} 处）</h2>
-              <p>第 2 / 2 步 · 勾选曾经去过的地方将自动记为「追忆印」点亮（也可跳过从零探索）</p>
+              <p>第 2 / 2 步</p>
             </div>
           </div>
 
@@ -268,7 +264,7 @@ function openProfileModal(onUpdate) {
       <div class="pl-head">
         <div>
           <h2 class="serif">行者档案 · ${st.profile.name}</h2>
-          <p>当前称号：${st.title} · 出发母港：${st.profile.originCity}（其他出发地后续开放）</p>
+          <p>${st.title} · ${st.profile.originCity}</p>
         </div>
         <button class="pl-close" id="pf-x">×</button>
       </div>
@@ -289,34 +285,34 @@ function openProfileModal(onUpdate) {
       </div>
 
       <div class="drawer-row" style="margin-top:12px">
-        <span>行程筹划风格（浇筑工作台将直接应用此设定）</span>
+        <span>行程筹划风格</span>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">
-          <button type="button" class="seg-pill ${(st.profile.planStyle || 'P') === 'P' ? 'on' : ''}" data-plan-style="P" style="padding:7px 14px;font-size:13px">✦ P人 · 随性锚点模式</button>
-          <button type="button" class="seg-pill ${st.profile.planStyle === 'J' ? 'on' : ''}" data-plan-style="J" style="padding:7px 14px;font-size:13px">◈ J人 · 精密时刻表与账单</button>
+          <button type="button" class="seg-pill ${(st.profile.planStyle || 'P') === 'P' ? 'on' : ''}" data-plan-style="P" style="padding:7px 14px;font-size:13px">✦ P人 · 随性锚点</button>
+          <button type="button" class="seg-pill ${st.profile.planStyle === 'J' ? 'on' : ''}" data-plan-style="J" style="padding:7px 14px;font-size:13px">◈ J人 · 精密时刻表</button>
         </div>
       </div>
 
       <div class="drawer-row" style="margin-top:12px">
-        <span>每日精力基准（决定行程规划中的精力推荐与超负荷预警）</span>
+        <span>每日精力基准</span>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">
-          <button type="button" class="seg-pill ${st.profile.staminaLevel === 'low' ? 'on' : ''}" data-stamina-lv="low" style="padding:7px 12px;font-size:12.5px">🍃 悠闲低精力（≤6点）</button>
-          <button type="button" class="seg-pill ${(st.profile.staminaLevel || 'mid') === 'mid' ? 'on' : ''}" data-stamina-lv="mid" style="padding:7px 12px;font-size:12.5px">✦ 常规适中（≤8点）</button>
-          <button type="button" class="seg-pill ${st.profile.staminaLevel === 'high' ? 'on' : ''}" data-stamina-lv="high" style="padding:7px 12px;font-size:12.5px">⚡ 高能充沛（≤10点）</button>
+          <button type="button" class="seg-pill ${st.profile.staminaLevel === 'low' ? 'on' : ''}" data-stamina-lv="low" style="padding:7px 12px;font-size:12.5px">🍃 悠闲（≤6）</button>
+          <button type="button" class="seg-pill ${(st.profile.staminaLevel || 'mid') === 'mid' ? 'on' : ''}" data-stamina-lv="mid" style="padding:7px 12px;font-size:12.5px">✦ 适中（≤8）</button>
+          <button type="button" class="seg-pill ${st.profile.staminaLevel === 'high' ? 'on' : ''}" data-stamina-lv="high" style="padding:7px 12px;font-size:12.5px">⚡ 高能（≤10）</button>
         </div>
       </div>
 
       <div class="drawer-row" style="margin-top:12px">
-        <span>默认预算档位 & 自驾能力（长期通用画像，单次行程可另行设定边界）</span>
+        <span>默认预算 & 出行方式</span>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">
           <button type="button" class="seg-pill ${st.profile.budgetTier === 'B2' ? 'on' : ''}" data-pf-budget="B2" style="padding:6px 12px;font-size:12.5px">经济实用</button>
           <button type="button" class="seg-pill ${(st.profile.budgetTier || 'B3') === 'B3' ? 'on' : ''}" data-pf-budget="B3" style="padding:6px 12px;font-size:12.5px">✦ 舒适品质</button>
           <button type="button" class="seg-pill ${st.profile.budgetTier === 'B4' ? 'on' : ''}" data-pf-budget="B4" style="padding:6px 12px;font-size:12.5px">奢华/不设限</button>
-          <button type="button" class="seg-pill ${st.profile.canDrive ? 'on' : ''}" id="pf-drive" style="padding:6px 12px;font-size:12.5px">${st.profile.canDrive ? '🚗 可自驾' : '🚇 公交/包车为主'}</button>
+          <button type="button" class="seg-pill ${st.profile.canDrive ? 'on' : ''}" id="pf-drive" style="padding:6px 12px;font-size:12.5px">${st.profile.canDrive ? '🚗 可自驾' : '🚇 公交/包车'}</button>
         </div>
       </div>
 
       <div class="drawer-row" style="margin-top:12px">
-        <span>常玩赛道与体验偏好（影响选卡倾斜与 AI 默认推荐）</span>
+        <span>常玩偏好</span>
         <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">
           ${DEST_PREF_OPTIONS.map(o => {
             const on = (st.profile.destPrefs || []).includes(o.id);
@@ -348,20 +344,13 @@ function openProfileModal(onUpdate) {
   };
   ov.querySelectorAll('[data-plan-style]').forEach(b => {
     b.onclick = () => {
-      const ps = b.dataset.planStyle;
-      AtlasEngine.updateProfile({ planStyle: ps });
-      if (typeof showToast === 'function') {
-        showToast(ps === 'J' ? '已切换为 J人 精密时刻表与逐笔账单模式' : '已切换为 P人 随性锚点模式');
-      }
+      AtlasEngine.updateProfile({ planStyle: b.dataset.planStyle });
       openProfileModal(onUpdate);
     };
   });
   ov.querySelectorAll('[data-stamina-lv]').forEach(b => {
     b.onclick = () => {
-      const lv = b.dataset.staminaLv;
-      AtlasEngine.updateProfile({ staminaLevel: lv });
-      const names = { low: '悠闲低精力（每日推荐 ≤6点）', mid: '常规适中（每日推荐 ≤8点）', high: '高能充沛（每日推荐 ≤10点）' };
-      if (typeof showToast === 'function') showToast(`已设定精力条档位：${names[lv]}`);
+      AtlasEngine.updateProfile({ staminaLevel: b.dataset.staminaLv });
       openProfileModal(onUpdate);
     };
   });
@@ -544,8 +533,7 @@ function openPackWorkshopModal(onUpdate) {
       <div class="planner-modal pl-clean-modal" style="max-width:680px">
         <div class="pl-head">
           <div>
-            <h2 class="serif">地域拓展包工坊（已开启 ${onCount} / ${packs.length}）</h2>
-            <p>共收录 ${totalExtra} 处远途与小众板块目的地 · 随时自由开关，已收藏与在途卡永不丢失</p>
+            <h2 class="serif">地域拓展包（${onCount} / ${packs.length} · ${totalExtra}处）</h2>
           </div>
           <button class="pl-close" id="pw-x">×</button>
         </div>

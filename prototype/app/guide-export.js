@@ -444,7 +444,6 @@ ${daysHtml}
         <div class="pl-head">
           <div>
             <h2 class="serif">📄 导出完整行程攻略</h2>
-            <p>已含真实坐标路线图、逐日时间表、双语地名及区间交通建议</p>
           </div>
           <button type="button" class="pl-close" id="ge-x">×</button>
         </div>

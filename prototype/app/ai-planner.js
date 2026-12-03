@@ -261,7 +261,6 @@ const AIPlanner = (() => {
           <div class="pl-head">
             <div>
               <h2 class="serif">✦ AI 每日行程策展 · ${escHtml(card.title)}</h2>
-              <p>已自动结合你的日期、机酒、同行与天气预报生成顺路候选，像挑卡一样勾选微调</p>
             </div>
             <button type="button" class="pl-close" id="ai-x">×</button>
           </div>
@@ -495,8 +494,7 @@ const AIPlanner = (() => {
       <div class="planner-modal pl-clean-modal" style="max-width:560px">
         <div class="pl-head">
           <div>
-            <h2 class="serif">✦ 机酒信息智能识别（短信 / 手输均可）</h2>
-            <p>可粘贴携程、航旅纵横、12306、Booking 订单短信，或直接手动输入一句话（如航班、酒店与天数），自动识别回填</p>
+            <h2 class="serif">✦ 机酒智能识别</h2>
           </div>
           <button type="button" class="pl-close" id="bp-x">×</button>
         </div>
@@ -663,14 +661,12 @@ const AIPlanner = (() => {
         <div class="planner-modal pl-clean-modal ai-plan-modal" style="max-width:740px">
           <div class="pl-head">
             <div>
-              <h2 class="serif">✦ 必去真实地点卡片 · ${escHtml(card.title)}${targetDay ? `（补入 Day ${targetDay}）` : ''}</h2>
-              <p>真实 > 完善 > 丰富 · 仅列地图可查的具体地名/老店/街区，拒绝虚词；选好装入篮子随时拖进日程</p>
+              <h2 class="serif">✦ 必去真实地点卡 · ${escHtml(card.title)}${targetDay ? `（Day ${targetDay}）` : ''}</h2>
             </div>
             <button type="button" class="pl-close" id="pd-x">×</button>
           </div>
 
           <div class="ai-pref-box">
-            <div style="font-size:11.5px;color:#9cf5df;margin-bottom:7px;line-height:1.45">✦ 已自动注入画像与本次边界：${escHtml(buildPersonaSummary(ws))}</div>
             <div class="ai-chip-row" style="margin-bottom:8px">
               ${DECK_CHIPS.map(ch => `<button type="button" class="mini-btn ${noteInput.includes(ch) ? 'on' : ''}" data-pd-chip="${ch}">＋ ${ch}</button>`).join('')}
             </div>
@@ -695,7 +691,7 @@ const AIPlanner = (() => {
 
           ${places.length && !loading ? `
             <div class="ai-result-wrap">
-              <div style="font-size:12px;color:#9cf5df;margin-bottom:8px">✦ 由 ${escHtml(modelUsed)} 返回 ${places.length} 处具体地点（点卡片勾选/取消，点「地图」直接核实位置）</div>
+              <div style="font-size:12px;color:#9cf5df;margin-bottom:8px">✦ ${places.length} 处真实地点 · ${escHtml(modelUsed)}</div>
               <div class="ai-cand-grid">
                 ${places.map((p, idx) => `
                   <div class="ai-cand-card ${p._picked ? 'is-picked' : ''}" data-pd-toggle="${idx}">
@@ -801,8 +797,7 @@ const AIPlanner = (() => {
         <div class="planner-modal pl-clean-modal" style="max-width:560px">
           <div class="pl-head">
             <div>
-              <h2 class="serif">🏨 按已排行程推荐住宿位置</h2>
-              <p>综合你已排的每日地点分布、换宿偏好与预算档，推荐最省通勤的落脚片区</p>
+              <h2 class="serif">🏨 推荐住宿位置 · ${escHtml(card.title)}</h2>
             </div>
             <button type="button" class="pl-close" id="sr-x">×</button>
           </div>

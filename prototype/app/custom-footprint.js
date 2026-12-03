@@ -113,13 +113,12 @@ function openCustomFootprintModal(preset = {}, onDone = null) {
         <div class="pl-head">
           <div>
             <h2 class="serif">自建库外足迹 · 铸造私人星标</h2>
-            <p>支持输入全球任意地名自动识别经纬度，或直接在地图上点选落点</p>
           </div>
           <button class="pl-close" id="cf-x">×</button>
         </div>
 
         <div class="drawer-row" style="margin-top:14px">
-          <span>目的地名称（中英文皆可，如：景德镇 / 法罗群岛 / 平遥）</span>
+          <span>目的地名称</span>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <input type="text" id="cf-title" maxlength="18" value="${draft.title.replaceAll('"', '&quot;')}" placeholder="输入地名..." class="arc-input" style="flex:1;min-width:180px"/>
             <button type="button" class="mini-btn on" id="cf-geo" style="padding:8px 14px;font-size:13px">⌕ 自动定位</button>

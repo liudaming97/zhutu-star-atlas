@@ -554,7 +554,7 @@ const CastWorkspace = (() => {
     ov.innerHTML = `
       <div class="planner-modal pl-clean-modal" style="max-width:480px;text-align:center">
         <div class="pl-head">
-          <div><h2 class="serif">微信邀约同行海报</h2><p>长按或点击保存高清长图，直接发微信群拉人</p></div>
+          <div><h2 class="serif">微信邀约同行海报</h2></div>
           <button class="pl-close" id="ip-x">×</button>
         </div>
         <img src="${dataUrl}" alt="邀约海报" style="width:100%;max-height:58vh;object-fit:contain;border-radius:12px;margin:10px 0;border:1px solid rgba(242,212,138,.3)"/>
@@ -944,8 +944,7 @@ const CastWorkspace = (() => {
             <div class="ws-step-hd">
               <span class="ws-step-badge is-gold">${isFirstSetup ? 'STEP 1' : '修改'}</span>
               <div>
-                <h3 class="serif">${isFirstSetup ? '设定本次行程边界（定完即收起）' : '调整本次档期与单次偏好'}</h3>
-                <p>${isFirstSetup ? '通用精力与规划风格已沿用你的旅行人画像，此处仅定本趟专属的日期、同行、换宿与活动偏好' : '修改后保存收起，AI 推卡与路线地图将实时按新边界生效'}</p>
+                <h3 class="serif">${isFirstSetup ? '设定本次行程边界' : '调整档期与单次偏好'}</h3>
               </div>
             </div>
           </div>
@@ -954,7 +953,6 @@ const CastWorkspace = (() => {
               <span class="ws-step-badge">1</span>
               <div class="ws-sec-block-t">
                 <h3 class="serif">出发窗口与天数</h3>
-                <p>推荐未来 6 个月最优拼假窗口，点击一键套用</p>
               </div>
             </div>
             <div class="ws-win-grid">
@@ -971,7 +969,7 @@ const CastWorkspace = (() => {
             </div>
             <div class="ws-form-row">
               <label class="pl-field"><span>出发日期</span><input type="date" id="ws-date" value="${ws.startDate}"/></label>
-              <div class="pl-field"><span>行程天数（建议 ≥${card.minDays}天）</span>
+              <div class="pl-field"><span>行程天数</span>
                 <div class="pl-stepper"><button type="button" id="ws-dm">−</button><strong>${ws.days}天${Math.max(1, ws.days - 1)}晚</strong><button type="button" id="ws-dp">＋</button></div>
               </div>
               <div class="ws-leave-summary">
@@ -984,8 +982,7 @@ const CastWorkspace = (() => {
             <div class="ws-sec-block-hd">
               <span class="ws-step-badge is-gold">2</span>
               <div class="ws-sec-block-t">
-                <h3 class="serif">本次同行、换宿与活动边界</h3>
-                <p>精准界定这一趟的节奏与换宿底线，后续 AI 推荐将直接遵循</p>
+                <h3 class="serif">同行、住宿与本次偏好</h3>
               </div>
             </div>
             <div class="ws-mode-bar">
@@ -993,39 +990,39 @@ const CastWorkspace = (() => {
               <div class="pl-stepper" style="margin-left:auto"><button type="button" id="ws-cm">−</button><strong>${ws.companions.count} 人</strong><button type="button" id="ws-cp">＋</button></div>
             </div>
             <div style="margin-top:8px">
-              <div style="font-size:12px;color:#b8ae9a;margin-bottom:6px">住宿决策顺序（决定先填酒店还是排完再推荐片区）</div>
+              <div style="font-size:12px;color:#b8ae9a;margin-bottom:6px">住宿顺序</div>
               <div class="ws-mode-bar">
                 ${stayOrders.map(so => `<button type="button" class="ws-chip-btn ${ws.tripPrefs.stayOrder === so.id ? 'on' : ''}" data-stay-order="${so.id}">${so.label}</button>`).join('')}
               </div>
               ${ws.tripPrefs.stayOrder === 'hotel_first' ? `
                 <div class="ws-form-row" style="margin-top:8px">
-                  <label class="pl-field" style="flex:1"><span>🏨 先填入已定/心仪酒店或片区（AI 将围绕此处推荐周边行程）</span>
-                    <input type="text" id="ws-setup-hotel" maxlength="40" value="${(ws.bookings.hotel || '').replaceAll('"', '&quot;')}" placeholder="如：丽江喜来登 / 京都四条河原町 / 卡伦海滩度假村"/>
+                  <label class="pl-field" style="flex:1"><span>🏨 已定 / 心仪酒店或片区</span>
+                    <input type="text" id="ws-setup-hotel" maxlength="40" value="${(ws.bookings.hotel || '').replaceAll('"', '&quot;')}" placeholder="如：丽江喜来登 / 京都四条河原町"/>
                   </label>
                 </div>` : ''}
             </div>
             <div style="margin-top:8px">
-              <div style="font-size:12px;color:#b8ae9a;margin-bottom:6px">本次换宿接受度${/[、与和]/.test(card.title || '') ? '（复合多城目的地建议选可换宿）' : ''}</div>
+              <div style="font-size:12px;color:#b8ae9a;margin-bottom:6px">换宿接受度</div>
               <div class="ws-mode-bar">
                 ${hModes.map(hm => `<button type="button" class="ws-chip-btn ${ws.tripPrefs.hotelMode === hm.id ? 'on' : ''}" data-hotel-mode="${hm.id}">${hm.label}</button>`).join('')}
               </div>
             </div>
             <div style="margin-top:8px">
-              <div style="font-size:12px;color:#b8ae9a;margin-bottom:6px">本次特定活动诉求（选填，点 0–3 项）</div>
+              <div style="font-size:12px;color:#b8ae9a;margin-bottom:6px">本次活动偏好</div>
               <div class="ws-mode-bar">
                 ${focusOpts.map(tg => `<button type="button" class="ws-chip-btn ${curFocus.includes(tg) ? 'on' : ''}" data-focus-tag="${tg}">${tg}</button>`).join('')}
               </div>
             </div>
             <div class="ws-form-row" style="margin-top:10px">
-              <label class="pl-field" style="flex:1"><span>本次特别备注（选填）</span>
-                <input type="text" id="ws-trip-note" maxlength="40" value="${(ws.tripPrefs.note || '').replaceAll('"', '&quot;')}" placeholder="如：想看日照金山 / 尽量少爬坡 / 必吃某老店"/>
+              <label class="pl-field" style="flex:1"><span>特别备注</span>
+                <input type="text" id="ws-trip-note" maxlength="40" value="${(ws.tripPrefs.note || '').replaceAll('"', '&quot;')}" placeholder="选填，如：想看日照金山 / 少爬坡"/>
               </label>
               <label class="pl-field"><span>人均预算 ¥</span>
                 <input type="number" id="ws-budget" value="${perBudget}" min="200" step="100"/>
               </label>
             </div>
             <div class="ws-form-row" style="margin-top:6px">
-              <label class="pl-field" style="flex:1"><span>成员昵称（用于待办分工）</span>
+              <label class="pl-field" style="flex:1"><span>同行成员</span>
                 <input type="text" id="ws-members" value="${members.join('、').replaceAll('"', '')}" placeholder="我、阿远"/>
               </label>
             </div>
@@ -1046,22 +1043,21 @@ const CastWorkspace = (() => {
             <div class="ws-sec-block-hd">
               <span class="ws-step-badge">1</span>
               <div class="ws-sec-block-t">
-                <h3 class="serif">大交通与住宿（${bookDone}/${bookTotal} · 计入图纸进度）</h3>
-                <p>可直接下方手输，或点右侧「智能识别」粘贴短信 / 手打一句话，均自动同步地图枢纽、酒店与图纸进度</p>
+                <h3 class="serif">大交通与住宿（${bookDone}/${bookTotal}）</h3>
               </div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;flex-shrink:0">
-                <button type="button" class="ws-btn-ghost" id="ws-rec-hotel-btn" title="根据已排的每日地点分布反推最顺路的住宿片区">🏨 按行程荐宿</button>
+                <button type="button" class="ws-btn-ghost" id="ws-rec-hotel-btn">🏨 按行程荐宿</button>
                 <button type="button" class="ws-btn-secondary" id="ws-parse-sms">✦ 智能识别</button>
               </div>
             </div>
             <div class="ws-book-grid">
               <label class="pl-field">
                 <span class="ws-bk-lbl">✈ 航班 / 高铁车次 <em class="ws-bk-st ${hasTrans ? 'is-ok' : ''}">${hasTrans ? '✓ 已计入' : '待填写'}</em></span>
-                <input type="text" id="ws-bk-trans" value="${(ws.bookings.transport || '').replaceAll('"', '&quot;')}" placeholder="手动输入，如：MU523 09:20 浦东T1 → 普吉"/>
+                <input type="text" id="ws-bk-trans" value="${(ws.bookings.transport || '').replaceAll('"', '&quot;')}" placeholder="如：MU523 09:20 浦东T1 → 普吉"/>
               </label>
               <label class="pl-field">
                 <span class="ws-bk-lbl">🏨 核心住宿 / 民宿 <em class="ws-bk-st ${hasHotel ? 'is-ok' : ''}">${hasHotel ? '✓ 已计入' : (bookTotal === 2 ? '待填写' : '选填')}</em></span>
-                <input type="text" id="ws-bk-hotel" value="${(ws.bookings.hotel || '').replaceAll('"', '&quot;')}" placeholder="手动输入，如：卡伦海滩度假村（可免费退）"/>
+                <input type="text" id="ws-bk-hotel" value="${(ws.bookings.hotel || '').replaceAll('"', '&quot;')}" placeholder="如：卡伦海滩度假村"/>
               </label>
             </div>
           </div>
@@ -1070,7 +1066,6 @@ const CastWorkspace = (() => {
               <span class="ws-step-badge is-gold">2</span>
               <div class="ws-sec-block-t">
                 <h3 class="serif">行前筹备清单（${doneCnt}/${ms.length}）</h3>
-                <p>逐项勾选推进完成度，与每日日程敲定实时联动</p>
               </div>
               <button type="button" class="ws-btn-ghost" id="ws-ics-btn">📅 导日历</button>
             </div>
@@ -1165,10 +1160,9 @@ const CastWorkspace = (() => {
               <span class="ws-step-badge">1</span>
               <div class="ws-sec-block-t">
                 <h3 class="serif">意向地点篮（${ws.placeDeck.length}）</h3>
-                <p>${deckCollapsed ? '已收起，点击展开继续挑卡或补卡' : '选好池子后可点「地图分配」看位置直分日期，或拖曳/轻点放入'}</p>
               </div>
               <div style="display:flex;gap:6px;align-items:center;flex-shrink:0">
-                ${ws.placeDeck.length ? `<button type="button" class="${showEditMap ? 'ws-btn-secondary' : 'ws-btn-ghost'}" id="ws-open-map-assign" title="在地图上查看全部候选地点并直接点选日期分配">🗺 地图分配</button>` : ''}
+                ${ws.placeDeck.length ? `<button type="button" class="${showEditMap ? 'ws-btn-secondary' : 'ws-btn-ghost'}" id="ws-open-map-assign">🗺 地图分配</button>` : ''}
                 <button type="button" class="ws-collapse-btn" id="ws-toggle-deck">${deckCollapsed ? '展开 ▾' : '收起 ▴'}</button>
               </div>
             </div>
@@ -1206,7 +1200,7 @@ const CastWorkspace = (() => {
                   <div class="ws-deck-list">
                     ${ws.placeDeck.map((p, pi) => renderBasketCard(p, `u:${pi}`)).join('')}
                   </div>`
-                  : `<div class="ws-deck-empty">篮子还是空的——点上方高亮按钮拉取真实地点与非景点体验卡。</div>`}
+                  : `<div class="ws-deck-empty">暂无候选地点</div>`}
               </div>` : ''}
           </div>`;
 
@@ -1218,8 +1212,7 @@ const CastWorkspace = (() => {
               <div class="ws-sec-block-hd">
                 <span class="ws-step-badge is-gold">2</span>
                 <div class="ws-sec-block-t">
-                  <h3 class="serif">逐日行程排布（${lockedDaysCnt}/${ws.days}天已敲定）</h3>
-                  <p>点 ⋮⋮ 拿起或拖曳换天 · 留意每日精力条，排妥后敲定本日</p>
+                  <h3 class="serif">逐日行程排布（${lockedDaysCnt}/${ws.days}天）</h3>
                 </div>
                 ${editMapBtnHtml}
               </div>
@@ -1272,7 +1265,7 @@ const CastWorkspace = (() => {
                             <a class="ws-ms-link" href="${buildPlaceNavUrl(card, `${card.title} ${a}`)}" target="_blank" rel="noopener" title="地图核实">📍</a>
                             <button type="button" class="ws-del-btn" data-del-anc="${di}:${ai}" title="移出本日">×</button>
                           </div>`;
-                        }).join('') || `<div class="ws-drop-hint">${pickedPlace ? `点击下方放入条即可将「${pickedPlace.name}」放入 Day ${dayNum}` : '将左侧大篮子里的地点卡拖到这里，或点篮子卡后再点此处放入'}</div>`}
+                        }).join('') || `<div class="ws-drop-hint">${pickedPlace ? `点击放入 Day ${dayNum}` : '待排入地点'}</div>`}
                         ${pickedPlace ? `<button type="button" class="ws-drop-target-bar" data-drop-btn="${dayNum}">＋ 点击将「${pickedPlace.name}」${pickedPlace._fromDay === dayNum ? '移到本日末尾' : `放入 Day ${dayNum}`}</button>` : ''}
                       </div>
                       ${renderDayHotelInput(card, ws, dayNum)}`}
@@ -1292,8 +1285,7 @@ const CastWorkspace = (() => {
                     <div class="ws-sec-block-hd">
                       <span class="ws-step-badge is-gold">2</span>
                       <div class="ws-sec-block-t">
-                        <h3 class="serif">J人精密时刻表（${lockedDaysCnt}/${ws.days}天已敲定）</h3>
-                        <p>已按行者档案应用 J人视图 · 拖入或拿起卡片后微调时段</p>
+                        <h3 class="serif">J人精密时刻表（${lockedDaysCnt}/${ws.days}天）</h3>
                       </div>
                       ${editMapBtnHtml}
                     </div>
@@ -1343,7 +1335,7 @@ const CastWorkspace = (() => {
                                   <span class="ws-pc-st ${im.stamina === 0 ? 'is-zero' : (im.stamina >= 5 ? 'is-high' : '')}" title="精力耗费">⚡${im.stamina}</span>
                                   <button type="button" class="ws-del-btn" data-j-del="${r.id}">×</button>
                                 </div>`;
-                              }).join('') || `<div class="ws-drop-hint">${pickedPlace ? `点击下方放入条即可将「${pickedPlace.name}」放入 Day ${dayNum}` : '将左侧大篮子里的地点卡拖到这里安排时段'}</div>`}
+                              }).join('') || `<div class="ws-drop-hint">${pickedPlace ? `点击放入 Day ${dayNum}` : '待排入时段'}</div>`}
                               ${pickedPlace ? `<button type="button" class="ws-drop-target-bar" data-drop-btn="${dayNum}">＋ 点击将「${pickedPlace.name}」${pickedPlace._fromDay === dayNum ? '保留在本日' : `移至 Day ${dayNum}`}</button>` : ''}
                             </div>
                             ${renderDayHotelInput(card, ws, dayNum)}`}
@@ -1353,7 +1345,7 @@ const CastWorkspace = (() => {
                   </div>
                   <div class="ws-card">
                     <div class="ws-sec-head">
-                      <div><h3 class="serif">逐笔预算账单（实时对账）</h3><p>逐项记录已付/预计开支，自动对照团队总预算 ¥${totalBudget.toLocaleString()}</p></div>
+                      <div><h3 class="serif">逐笔预算账单</h3></div>
                     </div>
                     <div class="ws-exp-summary">
                       <div class="ws-exp-kpi"><span>已记账总额</span><strong>¥${spentSum.toLocaleString()}</strong></div>
@@ -1490,6 +1482,7 @@ const CastWorkspace = (() => {
           </div>
           <div class="ws-top-right-grp">
             ${readyMode ? `<button type="button" class="ws-tb-edit-pill" id="ws-enter-edit">✎ 改图纸</button>` : (ws.readyToDepart ? `<button type="button" class="ws-tb-edit-pill is-ready" id="ws-back-ready">🗺 纯净路书</button>` : '')}
+            <button type="button" class="ws-tb-icon-btn" id="ws-spirit-btn" title="向器灵「玑衡」询问指引">✦</button>
             <div class="ws-top-more-wrap">
               <button type="button" class="ws-tb-icon-btn" id="ws-more-btn" title="更多操作">···</button>
               ${showMoreMenu ? `
@@ -1655,6 +1648,14 @@ const CastWorkspace = (() => {
         if (showMoreMenu && !e.target.closest('.ws-top-more-wrap')) { showMoreMenu = false; render(); }
       };
       ov.querySelector('#ws-close').onclick = closeAll;
+      const spiritBtn = ov.querySelector('#ws-spirit-btn');
+      if (spiritBtn) spiritBtn.onclick = e => {
+        e.stopPropagation();
+        if (typeof StarCompanion !== 'undefined') {
+          const topic = readyMode ? 'ready' : (editingSetup ? 'setup' : (activeTab === 'timeline' ? 'timeline' : 'route'));
+          StarCompanion.openDialogSheet(topic);
+        }
+      };
       const moreBtn = ov.querySelector('#ws-more-btn');
       if (moreBtn) moreBtn.onclick = e => { e.stopPropagation(); showMoreMenu = !showMoreMenu; render(); };
       const mPoster = ov.querySelector('#ws-menu-poster');

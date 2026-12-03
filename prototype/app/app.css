@@ -150,12 +150,15 @@
 }
 .line-card.done { border-color: rgba(231,196,117,.6); background: rgba(231,196,117,.1); }
 
-/* Toast 提示 */
+/* Toast 提示：移至顶部轻量快闪，彻底不遮挡底部操作按钮 */
 .toast {
-  position: fixed; bottom: 26px; left: 50%; transform: translateX(-50%) translateY(20px);
-  z-index: 300; padding: 10px 18px; border-radius: 999px;
-  background: rgba(20, 22, 34, 0.96); border: 1px solid var(--gold);
-  color: #fff3d1; font-size: 12.5px; box-shadow: 0 12px 32px rgba(0,0,0,.7);
-  opacity: 0; pointer-events: none; transition: all 0.28s ease;
+  position: fixed; top: calc(14px + env(safe-area-inset-top)); bottom: auto; left: 50%;
+  transform: translateX(-50%) translateY(-14px);
+  z-index: 520; max-width: min(88vw, 420px); text-align: center;
+  padding: 8px 16px; border-radius: 999px;
+  background: rgba(14, 18, 30, 0.94); border: 1px solid rgba(231, 196, 117, 0.72);
+  color: #fff3d1; font-size: 12.5px; line-height: 1.4;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.58);
+  opacity: 0; pointer-events: none; transition: opacity 0.18s ease, transform 0.18s ease;
 }
 .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }

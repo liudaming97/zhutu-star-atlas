@@ -487,7 +487,6 @@ function openArchiveModal(card, opts = {}) {
         <div class="pl-head">
           <div>
             <h2 class="serif">旅行档案与炫彩 · ${card.title}</h2>
-            <p>${mode === 'edit' ? '编辑补充已有出行记录、实拍照片或更改日期解锁对应季节炫彩' : '补录一次新行程（填入对应季节月份即可解锁该季炫彩皮肤）'}</p>
           </div>
           <button class="pl-close" id="arc-x" title="返回">×</button>
         </div>

@@ -186,7 +186,7 @@ const OnTripToday = (() => {
           <div class="pl-head">
             <div>
               <h2 class="serif">🔥 熔铸中 · 今日随行 · ${escHtml(card.title)}</h2>
-              <p>Day ${dayNum} / ${ws.days} · ${dayISO}${dayISO === todayISO ? '（今天）' : ''} · 随拍与手记将熔入最终星卡，圆满归来即完成浇筑收入收藏</p>
+              <p>Day ${dayNum} / ${ws.days} · ${dayISO}${dayISO === todayISO ? '（今天）' : ''}</p>
             </div>
             <button type="button" class="pl-close" id="ot-x">×</button>
           </div>

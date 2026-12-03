@@ -26,12 +26,15 @@ const UI = {
 };
 
 let toastTimer = null;
-function showToast(msg) {
+function showToast(msg, duration) {
   const el = document.getElementById('toast');
-  el.textContent = msg;
+  if (!el || !msg) return;
+  const txt = String(msg);
+  el.textContent = txt;
   el.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
+  const ms = Number.isFinite(duration) ? duration : (txt.length > 22 ? 2300 : 1650);
+  toastTimer = setTimeout(() => el.classList.remove('show'), ms);
 }
 
 function goView(v) {
@@ -69,10 +72,7 @@ function renderHomeLobby(root) {
   const curMonth = new Date().getMonth() + 1;
   const curReg = ExpeditionMap.getRegion();
 
-  const isMobile = window.innerWidth <= 768;
-  const headerTitle = (curReg.id === 'global' || !curReg.name)
-    ? `<h1 class="serif">铸途星图</h1><p>${isMobile ? '双指缩放 · 拖曳漫游 · 轻点星标直达目的地' : '滚轮缩放 · 拖拽漫游世界 · 点击星标直达目的地'}</p>`
-    : `<h1 class="serif">铸途星图</h1><p>${isMobile ? '双指缩放 · 拖曳漫游 · 点右上角返回全球' : '滚轮缩放 · 拖拽漫游世界 · 按 Esc 或右上角返回全球'}</p>`;
+  const headerTitle = `<h1 class="serif">铸途星图</h1>`;
 
   root.innerHTML = `
     <section class="home-lobby">
@@ -198,7 +198,6 @@ function renderDrawStage(root) {
       <div class="mobile-swipe-dots" id="swipe-dots">
         ${s.draft.options.map((_, i) => `<button type="button" class="ms-dot ${i===0?'on':''}" data-dot="${i}" aria-label="第${i+1}张"></button>`).join('')}
       </div>
-      <div class="mobile-swipe-hint">← 左右滑动对比 · 点卡直接选定 · 点「详情」看风物 →</div>
       <div style="margin-top:20px">
         <button class="craft-btn craft-bronze" id="btn-recast" style="min-width:250px">
           ${iconSpan('reroll')}<span>重铸星盘（余 ${s.tokens.recast}）</span>
@@ -380,10 +379,10 @@ function renderActiveVault(root) {
   const rawSlots = s.activeSlots.filter(sl => !meltingSlots.includes(sl) && !readySlots.includes(sl) && !forgingSlots.includes(sl));
 
   const sections = [
-    { key: 'melting', cls: 'altar-ready',   badge: '🔥 MELTING · 熔铸中',    title: '熔铸中 · 旅途随行展台', sub: '正在实地探索与随拍记录，圆满归来后即完成浇筑收入收藏', items: meltingSlots },
-    { key: 'ready',   cls: 'altar-ready',   badge: '✦ BLUEPRINT READY',    title: '图纸定稿 · 待出行展台', sub: '图纸设计与清单已完备，启程日到来即进入「熔铸中」', items: readySlots },
-    { key: 'forging', cls: 'altar-forging', badge: '📐 BLUEPRINT DESIGN',  title: '图纸设计中 · 规划展台', sub: '正在完善出发档期、路线图纸与行前清单，点卡继续设计', items: forgingSlots },
-    { key: 'raw',     cls: 'altar-raw',     badge: '◎ RAW BLANK',          title: '待绘图纸 · 素坯展台',   sub: '刚刚落印锁定，点卡开启「图纸设计」定档期与路线', items: rawSlots }
+    { key: 'melting', cls: 'altar-ready',   badge: '🔥 MELTING · 熔铸中',    title: '熔铸中 · 旅途随行', sub: '', items: meltingSlots },
+    { key: 'ready',   cls: 'altar-ready',   badge: '✦ BLUEPRINT READY',    title: '图纸定稿 · 待出行', sub: '', items: readySlots },
+    { key: 'forging', cls: 'altar-forging', badge: '📐 BLUEPRINT DESIGN',  title: '图纸设计中',        sub: '', items: forgingSlots },
+    { key: 'raw',     cls: 'altar-raw',     badge: '◎ RAW BLANK',          title: '待绘图纸 · 素坯',   sub: '', items: rawSlots }
   ].filter(sec => sec.items.length > 0);
 
   const bodyHtml = !s.activeSlots.length
@@ -392,8 +391,7 @@ function renderActiveVault(root) {
          <div class="altar-corner bl"></div><div class="altar-corner br"></div>
          <div class="altar-empty-body">
            <div class="altar-kicker">✦ ASTROLABE FORGE HALL ✦</div>
-           <p class="serif" style="font-size:24px;color:#fff4d4;margin:8px 0 10px">星仪契约台当前空置中</p>
-           <p style="font-size:14.5px;color:#bfb4a0;margin-bottom:26px">共有 5 席并行契约槽（2 岩 · 1 铜 · 1 银 · 1 金），前往星盘锁卡即落座铸造。</p>
+           <p class="serif" style="font-size:24px;color:#fff4d4;margin:8px 0 22px">星仪契约台空置中</p>
            <button class="craft-btn craft-gold" id="go-draw-now">${iconSpan('astrolabe')}<span>前往星盘选卡</span></button>
          </div>
        </div>`
@@ -407,7 +405,7 @@ function renderActiveVault(root) {
                  <span class="altar-kicker">${sec.badge}</span>
                  <h3 class="serif">${sec.title} <em>(${sec.items.length})</em></h3>
                </div>
-               <p>${sec.sub}</p>
+               ${sec.sub ? `<p>${sec.sub}</p>` : ''}
              </header>
              <div class="grand-cards-row">${sec.items.map(renderSlotCard).join('')}</div>
            </section>`).join('')}

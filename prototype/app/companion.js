@@ -217,23 +217,36 @@ const StarCompanion = (() => {
     }
   }
 
+  const TOPIC_GUIDES = {
+    setup: '这一步只需定本趟边界：日期、同行、换宿接受度，以及「先定住宿」还是「先定行程」；你的精力档与规划风格我已按行者档案自动沿用。',
+    route: '先往地点篮装入真实地名，点「地图分配」看着地理分布点金色「＋」图钉即可直接分入对应日期；也可拖曳或轻点卡片换天，排完点「敲定本日」。',
+    timeline: '大交通与核心住宿都会计入图纸完成度——下方可直接手输，或点「智能识别」粘贴短信 / 手打一句话，填妥会自动同步地图枢纽与酒店坐标。',
+    ready: '图纸已定稿。轻点任意日程项可在地图上高亮定位，也可导出含路线图的长图/打印攻略；出发当日首页将出现「今日随行」入口，进入熔铸记录阶段。',
+    forging: '浇筑分两程：行前为「图纸设计」，启程随拍记录为「熔铸中」，圆满归来方完成浇筑收入收藏。契约殿共有 5 席并行槽（2 岩 · 1 铜 · 1 银 · 1 金）。',
+    persona: '行者档案记录你的长期画像（精力上限、P/J 视图、预算与常玩偏好），会自动影响抽卡与行程负荷；单趟换宿或同行差异，在具体行程开头再定即可。'
+  };
+
   function buildLocalSmartReply(q) {
     const d = getDiagnosis();
+    if (/图纸|熔铸|收藏|浇筑|契约/.test(q)) return TOPIC_GUIDES.forging;
+    if (/地图|分配|活动池|精力|远郊/.test(q)) return TOPIC_GUIDES.route;
+    if (/画像|偏好|换宿|先定住宿|先定行程/.test(q)) return TOPIC_GUIDES.persona + ' ' + TOPIC_GUIDES.setup;
+    if (/机票|高铁|住宿|短信|识别|完成度/.test(q)) return TOPIC_GUIDES.timeline;
     if (/当季|炫彩|这个月|几月|季节/.test(q)) {
       const picks = d.seasonalCards.slice(0, 4).map(c => {
         const r = AtlasEngine.getActiveRuneForMonth(c, d.month);
         return `【${c.title}·${r ? r.label : '当季'}】`;
       }).join('、');
-      return `${d.month}月正值星盘当季限定窗，推荐留意：${picks || '各地时令好景'}。在星盘切换到「✦ ${d.month}月当季限定」即可直接抽取炫彩实景卡。`;
+      return `${d.month}月正值当季限定窗：${picks || '各地时令好景'}。切到星盘「当季限定」池即可抽取炫彩实景卡。`;
     }
     if (/请假|周末|短假|请1休|拼假/.test(q)) {
       const shortList = AtlasEngine.getAllCards().filter(c => (c.tier === 'stone' || c.tier === 'bronze') && c.stars >= 4).slice(0, 4).map(c => c.title).join('、');
-      return `周末或请1休3优先从「岩石·周末」与「青铜·短假」池抽取（如 ${shortList}）。选定后打开浇筑工作台「✈ 拼假与同行」，会自动算好未来 6 个月最省年假的 Top 3 窗口与参考票价。`;
+      return `短假建议从「岩石」与「青铜」池落印（如 ${shortList}），建好卡后会自动为你挑出未来 6 个月最省年假的窗口。`;
     }
     if (/怎么玩|流程|规则|新手|教程/.test(q)) {
-      return `三步循环很顺手：①「星盘」按假期长度三选一落印；②「浇筑」用 AI 排每日行程、核对天气与清单并导手机日历；③「收藏」归来点亮渗染全彩，出明信片和远征战报。点上方「60秒新手引导」可亲手演练一遍！`;
+      return `星盘落印 → 图纸设计 → 旅途熔铸 → 归来收藏。点上方「60秒新手引导」可亲手演练一次模拟点亮。`;
     }
-    return `我已记下你的想法（当前已点亮 ${d.st.litCount} 城、在途 ${d.s.activeSlots.length} 席）。在 Cloudflare 配置 GEMINI_API_KEY 后，我还能连上 Gemini Flash 为你自由推演任意目的地的冷门玩法与路线！`;
+    return `我已记下你的问题（已点亮 ${d.st.litCount} 城 · 在途 ${d.s.activeSlots.length} 席）。需要路线推演或玩法指引时随时唤我。`;
   }
 
   async function askCompanion(msg) {
@@ -254,7 +267,7 @@ const StarCompanion = (() => {
     return buildLocalSmartReply(msg);
   }
 
-  function openDialogSheet() {
+  function openDialogSheet(topic = '') {
     const old = document.getElementById('companion-sheet-overlay');
     if (old) old.remove();
     const diag = getDiagnosis();
@@ -264,21 +277,30 @@ const StarCompanion = (() => {
     if (!chatHistory.length) {
       chatHistory.push({
         role: 'bot',
-        text: `行者 ${diag.st.profile.name} 安好。我乃星仪器灵「玑衡」——已为你盘点：收藏 ${diag.st.litCount} 城、在途契约 ${diag.s.activeSlots.length} 席。需要引路、诊断行程，或聊聊下一次去哪？`
+        text: `行者 ${diag.st.profile.name} 安好，我乃器灵「玑衡」。已点亮 ${diag.st.litCount} 城、在途 ${diag.s.activeSlots.length} 席，规则指引或行程灵感均可问我。`
       });
+    }
+    if (topic && TOPIC_GUIDES[topic]) {
+      const tipText = TOPIC_GUIDES[topic];
+      const last = chatHistory[chatHistory.length - 1];
+      if (!last || last.text !== tipText) {
+        chatHistory.push({ role: 'bot', text: tipText });
+        if (chatHistory.length > 16) chatHistory = chatHistory.slice(-16);
+      }
     }
 
     const ov = document.createElement('div');
     ov.id = 'companion-sheet-overlay';
     ov.className = 'planner-overlay';
-    ov.style.zIndex = '350';
+    ov.style.zIndex = '430';
     document.body.appendChild(ov);
 
     function render() {
       const quickQs = [
-        `${diag.month}月哪些地方正值季节炫彩？`,
-        '周末或请1休3适合抽哪些目的地？',
-        '星盘、浇筑、收藏怎么配合最顺手？'
+        '图纸、熔铸与收藏有什么区别？',
+        '怎么在地图上直接分配活动池？',
+        '大交通和住宿怎么填才算完成？',
+        `${diag.month}月哪些地方正值当季炫彩？`
       ];
       ov.innerHTML = `
         <div class="planner-modal pl-clean-modal comp-sheet" style="max-width:560px">
@@ -287,16 +309,15 @@ const StarCompanion = (() => {
               <div class="comp-sheet-avatar">${orbSVG(44)}</div>
               <div>
                 <h2 class="serif">司仪星灵 · 玑衡</h2>
-                <p>星图向导 · 行程诊断 · 轻量灵感问答</p>
               </div>
             </div>
             <button type="button" class="pl-close" id="cs-x">×</button>
           </div>
 
           <div class="comp-quick-bar">
-            <button type="button" class="seg-pill on" id="cs-tut">✦ 60秒新手引导（模拟点亮）</button>
+            <button type="button" class="seg-pill on" id="cs-tut">✦ 60秒新手引导</button>
             <button type="button" class="seg-pill" id="cs-intro">◈ 重温启封动画</button>
-            <button type="button" class="seg-pill ${silent ? 'on' : ''}" id="cs-silent">${silent ? '🔕 气泡已静默' : '🔔 主动气泡：开'}</button>
+            <button type="button" class="seg-pill ${silent ? 'on' : ''}" id="cs-silent">${silent ? '🔕 静默中' : '🔔 主动气泡'}</button>
           </div>
 
           <div class="comp-chat-log" id="cs-log">
@@ -312,7 +333,7 @@ const StarCompanion = (() => {
           </div>
 
           <div class="comp-input-row">
-            <input type="text" id="cs-inp" class="arc-input" maxlength="140" placeholder="问问玑衡：去哪玩 / 怎么拼假 / 帮我挑一张卡..."/>
+            <input type="text" id="cs-inp" class="arc-input" maxlength="140" placeholder="问问玑衡..."/>
             <button type="button" class="craft-btn craft-gold" id="cs-send" style="padding:8px 18px;min-height:40px;font-size:14px" ${sending ? 'disabled' : ''}>发讯</button>
           </div>
         </div>`;
@@ -336,7 +357,7 @@ const StarCompanion = (() => {
         silent = !silent;
         setSilent(silent);
         syncVisibility();
-        if (typeof showToast === 'function') showToast(silent ? '玑衡已进入静默模式（点击右下角星仪仍可随时召唤）' : '已恢复玑衡主动上下文提示');
+        if (typeof showToast === 'function') showToast(silent ? '玑衡气泡已静默' : '已开启玑衡主动气泡');
         render();
       };
 
@@ -362,5 +383,5 @@ const StarCompanion = (() => {
     render();
   }
 
-  return { mount, showBubble, hideBubble, maybeShowContextualTip, openDialogSheet, syncVisibility };
+  return { mount, showBubble, hideBubble, maybeShowContextualTip, openDialogSheet, syncVisibility, TOPIC_GUIDES };
 })();
