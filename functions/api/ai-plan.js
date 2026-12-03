@@ -29,12 +29,80 @@ export async function onRequestGet({ env }) {
   });
 }
 
-function extractJson(rawText) {
-  const cleaned = String(rawText || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '');
-  const first = cleaned.indexOf('{');
-  const last = cleaned.lastIndexOf('}');
-  if (first === -1 || last === -1) throw new Error('模型未返回有效 JSON');
-  return JSON.parse(cleaned.slice(first, last + 1));
+function sanitizeJsonText(str) {
+  return String(str || '')
+    .replace(/,\s*([}\]])/g, '$1')
+    .replace(/[\u0000-\u0019]+/g, ' ')
+    .trim();
+}
+
+function salvageTruncatedArray(raw, key) {
+  const re = new RegExp(`"${key}"\\s*:\\s*\\[`);
+  const m = re.exec(raw);
+  if (!m) return null;
+  let i = m.index + m[0].length;
+  const items = [];
+  let depth = 0, inStr = false, esc = false, start = -1;
+  for (; i < raw.length; i++) {
+    const ch = raw[i];
+    if (inStr) {
+      if (esc) esc = false;
+      else if (ch === '\\') esc = true;
+      else if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') { inStr = true; continue; }
+    if (ch === '{') {
+      if (depth === 0) start = i;
+      depth++;
+    } else if (ch === '}') {
+      depth--;
+      if (depth === 0 && start !== -1) {
+        const chunk = raw.slice(start, i + 1);
+        try { items.push(JSON.parse(chunk)); }
+        catch (_) {
+          try { items.push(JSON.parse(sanitizeJsonText(chunk))); } catch (_2) {}
+        }
+        start = -1;
+      }
+    } else if (ch === ']' && depth === 0) {
+      break;
+    }
+  }
+  return items.length ? { [key]: items } : null;
+}
+
+function extractJson(rawText, arrayKey = '') {
+  const raw = String(rawText || '').trim();
+  const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const cleaned = (fenced ? fenced[1] : raw).trim();
+  const candidates = [];
+
+  const firstObj = cleaned.indexOf('{');
+  const lastObj = cleaned.lastIndexOf('}');
+  if (firstObj !== -1 && lastObj > firstObj) {
+    candidates.push(cleaned.slice(firstObj, lastObj + 1));
+  }
+  if (arrayKey) {
+    const firstArr = cleaned.indexOf('[');
+    const lastArr = cleaned.lastIndexOf(']');
+    if (firstArr !== -1 && lastArr > firstArr && (firstObj === -1 || firstArr < firstObj)) {
+      candidates.push(`{"${arrayKey}":${cleaned.slice(firstArr, lastArr + 1)}}`);
+    }
+  }
+
+  let lastErr = null;
+  for (const cand of candidates) {
+    try { return JSON.parse(cand); } catch (e) { lastErr = e; }
+    try { return JSON.parse(sanitizeJsonText(cand)); } catch (e) { lastErr = e; }
+  }
+
+  if (arrayKey) {
+    const salvaged = salvageTruncatedArray(cleaned, arrayKey);
+    if (salvaged) return salvaged;
+  }
+
+  throw new Error(lastErr ? lastErr.message : '模型未返回有效 JSON');
 }
 
 function extractInteractionText(payload) {
@@ -49,42 +117,36 @@ function extractInteractionText(payload) {
 }
 
 async function callGeminiWithFallback(apiKey, models, prompt, opts = {}) {
-  const { expectJson = true, temperature = 0.45, maxTokens = 2048, imageBase64 = '', imageMime = 'image/jpeg' } = opts;
+  const {
+    expectJson = true,
+    arrayKey = '',
+    validate = null,
+    temperature = 0.45,
+    maxTokens = 2048,
+    imageBase64 = '',
+    imageMime = 'image/jpeg'
+  } = opts;
   const errs = [];
   const hasImg = Boolean(imageBase64);
 
-  for (const model of models) {
-    // 通道 1：优先调用最新 Interactions API (/v1beta/interactions)
+  const tryParseResult = (model, chTag, rawText) => {
+    const text = String(rawText || '').trim();
+    if (!text) return null;
+    if (!expectJson) return { ok: true, model, text };
     try {
-      const interactionInput = hasImg
-        ? [
-            { type: 'text', text: prompt },
-            { type: 'image', data: imageBase64, mime_type: imageMime }
-          ]
-        : prompt;
-      const iResp = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-        body: JSON.stringify({ model, input: interactionInput })
-      });
-      const iPayload = await iResp.json().catch(() => ({}));
-      if (iResp.ok) {
-        const text = extractInteractionText(iPayload);
-        if (text && text.trim()) {
-          return { ok: true, model, text: text.trim() };
-        }
-      } else {
-        const msg = iPayload?.error?.message || `HTTP ${iResp.status}`;
-        if (iResp.status === 401 || iResp.status === 403) {
-          return { ok: false, authError: true, err: `Gemini API Key 无效或无权限：${msg}` };
-        }
-        errs.push(`${model}(int): ${msg.slice(0, 72)}`);
+      const parsed = extractJson(text, arrayKey);
+      if (validate && !validate(parsed)) {
+        errs.push(`${model}(${chTag}): JSON缺少关键字段`);
+        return null;
       }
+      return { ok: true, model, text, parsed };
     } catch (e) {
-      errs.push(`${model}(int): ${e.message}`);
+      errs.push(`${model}(${chTag}): JSON解析异常(${e.message.slice(0, 40)})`);
+      return null;
     }
+  };
 
-    // 通道 2：回退经典 generateContent REST 接口
+  const callGenerateContent = async model => {
     try {
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
       const genCfg = { temperature, maxOutputTokens: maxTokens };
@@ -102,23 +164,57 @@ async function callGeminiWithFallback(apiKey, models, prompt, opts = {}) {
       });
       const gPayload = await gResp.json().catch(() => ({}));
       if (gResp.ok) {
-        const text = extractInteractionText(gPayload);
-        if (text && text.trim()) {
-          return { ok: true, model, text: text.trim() };
-        }
-      } else {
-        const msg = gPayload?.error?.message || `HTTP ${gResp.status}`;
-        if (gResp.status === 401 || gResp.status === 403) {
-          return { ok: false, authError: true, err: `Gemini API Key 无效或无权限：${msg}` };
-        }
-        errs.push(`${model}(gen): ${msg.slice(0, 72)}`);
+        return tryParseResult(model, 'gen', extractInteractionText(gPayload));
       }
+      const msg = gPayload?.error?.message || `HTTP ${gResp.status}`;
+      if (gResp.status === 401 || gResp.status === 403) {
+        return { ok: false, authError: true, err: `Gemini API Key 无效或无权限：${msg}` };
+      }
+      errs.push(`${model}(gen): ${msg.slice(0, 72)}`);
     } catch (e) {
       errs.push(`${model}(gen): ${e.message}`);
     }
+    return null;
+  };
+
+  const callInteractions = async model => {
+    try {
+      const interactionInput = hasImg
+        ? [
+            { type: 'text', text: prompt },
+            { type: 'image', data: imageBase64, mime_type: imageMime }
+          ]
+        : prompt;
+      const iResp = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+        body: JSON.stringify({ model, input: interactionInput })
+      });
+      const iPayload = await iResp.json().catch(() => ({}));
+      if (iResp.ok) {
+        return tryParseResult(model, 'int', extractInteractionText(iPayload));
+      }
+      const msg = iPayload?.error?.message || `HTTP ${iResp.status}`;
+      if (iResp.status === 401 || iResp.status === 403) {
+        return { ok: false, authError: true, err: `Gemini API Key 无效或无权限：${msg}` };
+      }
+      errs.push(`${model}(int): ${msg.slice(0, 72)}`);
+    } catch (e) {
+      errs.push(`${model}(int): ${e.message}`);
+    }
+    return null;
+  };
+
+  for (const model of models) {
+    // JSON 结构化任务优先走 generateContent（支持 responseMimeType=application/json + maxOutputTokens），失败再回退 Interactions
+    const order = expectJson ? [callGenerateContent, callInteractions] : [callInteractions, callGenerateContent];
+    for (const fn of order) {
+      const hit = await fn(model);
+      if (hit) return hit;
+    }
   }
 
-  return { ok: false, err: errs.slice(0, 3).join(' | ') || '所有候选模型均未响应' };
+  return { ok: false, err: errs.slice(0, 4).join(' | ') || '所有候选模型均未响应' };
 }
 
 function buildPlanPrompt(body) {
@@ -197,13 +293,9 @@ export async function onRequestPost({ request, env }) {
     const parsePrompt = `从以下旅行确认短信提取结构化信息，仅返回合法 JSON（未提及字段置空字符串或 null）：
 {"startDate":"YYYY-MM-DD","departTime":"HH:MM","days":null,"transport":"航班/车次与起降机场","hotel":"酒店名称"}
 短信内容：${raw}`;
-    const res = await callGeminiWithFallback(apiKey, models, parsePrompt, { expectJson: true, temperature: 0.1, maxTokens: 512 });
+    const res = await callGeminiWithFallback(apiKey, models, parsePrompt, { expectJson: true, temperature: 0.1, maxTokens: 1024 });
     if (!res.ok) return jsonResp({ ok: false, msg: `AI 解析失败：${res.err}` }, res.authError ? 401 : 502);
-    try {
-      return jsonResp({ ok: true, model: res.model, parsed: extractJson(res.text) });
-    } catch (e) {
-      return jsonResp({ ok: false, msg: `解析结果格式异常：${e.message}` }, 502);
-    }
+    return jsonResp({ ok: true, model: res.model, parsed: res.parsed });
   }
 
   // 3. 必去真实地点卡片篮子模式（真实 > 完善 > 丰富）
@@ -223,21 +315,19 @@ export async function onRequestPost({ request, env }) {
 5. 宁缺毋滥：确定几个输出几个（常规 7–10 个，小众地 3–4 个也绝不凑数）。排除已存在：${existing.length ? existing.join('、') : '无'}
 6. 酒店=${body.hotel || '未定'}（${body.stayOrder === 'hotel_first' && body.hotel ? `用户已确定住【${body.hotel}】，请优先围绕该酒店周边与顺路通勤半径出卡` : '先定行程后定住宿，无需受单一酒店限制'}）；同行=${body.companions || '未定'}；偏好=${userNote || '经典地标与非景点体验兼顾'}。
 
-严格只输出合法 JSON（无 Markdown 代码块）：
+严格只输出合法 JSON（无 Markdown 代码块，字段值内禁用未转义双引号）：
 {"places":[{"name":"具体真实地名(中文≤15字)","localName":"若为海外目的地必填当地外语/英文官方原名(如Kiyomizu-dera/Улица Баумана)，国内留空","area":"具体片区/街道","mapQuery":"地图精确搜索词(海外优先用外语原名)","lat":35.01,"lng":135.76,"duration":"建议耗时","cat":"地标|Citywalk|夜市美食|运动休闲|展馆|远郊跳岛","stamina":2,"isRemote":false,"remoteTip":"若isRemote为true简述往返交通耗时否则留空","bookTip":"免预约|建议提前预约|需抢票"}]}`;
 
-    const res = await callGeminiWithFallback(apiKey, models, deckPrompt, { expectJson: true, temperature: 0.35, maxTokens: 2048 });
+    const res = await callGeminiWithFallback(apiKey, models, deckPrompt, {
+      expectJson: true,
+      arrayKey: 'places',
+      validate: d => Boolean(d && Array.isArray(d.places) && d.places.length > 0),
+      temperature: 0.35,
+      maxTokens: 4096
+    });
     if (!res.ok) return jsonResp({ ok: false, msg: `地点卡片获取失败：${res.err}` }, res.authError ? 401 : 502);
-    try {
-      const data = extractJson(res.text);
-      if (data && Array.isArray(data.places)) {
-        console.log(JSON.stringify({ event: 'place_deck_ok', model: res.model, dest, cnt: data.places.length, ms: Date.now() - t0 }));
-        return jsonResp({ ok: true, model: res.model, places: data.places });
-      }
-      return jsonResp({ ok: false, msg: '模型返回缺少 places 数组，请重试' }, 502);
-    } catch (e) {
-      return jsonResp({ ok: false, msg: `地点数据解析失败：${e.message}` }, 502);
-    }
+    console.log(JSON.stringify({ event: 'place_deck_ok', model: res.model, dest, cnt: res.parsed.places.length, ms: Date.now() - t0 }));
+    return jsonResp({ ok: true, model: res.model, places: res.parsed.places });
   }
 
   // 3.5 旅途随拍 AI 识图 + 命名模式（Interactions / generateContent 多模态）
@@ -262,26 +352,22 @@ export async function onRequestPost({ request, env }) {
     const res = await callGeminiWithFallback(apiKey, models, photoPrompt, {
       expectJson: true,
       temperature: 0.35,
-      maxTokens: 512,
+      maxTokens: 1024,
       imageBase64,
       imageMime
     });
     if (!res.ok) return jsonResp({ ok: false, msg: `AI 识图失败：${res.err}` }, res.authError ? 401 : 502);
-    try {
-      const meta = extractJson(res.text);
-      return jsonResp({
-        ok: true,
-        model: res.model,
-        photoMeta: {
-          title: String(meta.title || '').trim().slice(0, 24),
-          spot: String(meta.spot || '').trim().slice(0, 18),
-          caption: String(meta.caption || '').trim().slice(0, 48),
-          tags: Array.isArray(meta.tags) ? meta.tags.map(x => String(x || '').trim()).filter(Boolean).slice(0, 3) : []
-        }
-      });
-    } catch (e) {
-      return jsonResp({ ok: false, msg: `识图结果解析失败：${e.message}` }, 502);
-    }
+    const meta = res.parsed || {};
+    return jsonResp({
+      ok: true,
+      model: res.model,
+      photoMeta: {
+        title: String(meta.title || '').trim().slice(0, 24),
+        spot: String(meta.spot || '').trim().slice(0, 18),
+        caption: String(meta.caption || '').trim().slice(0, 48),
+        tags: Array.isArray(meta.tags) ? meta.tags.map(x => String(x || '').trim()).filter(Boolean).slice(0, 3) : []
+      }
+    });
   }
 
   // 3.6 批量地点经纬度解析模式（解决海外地名中文译名无法被 OSM 命中的痛点）
@@ -301,15 +387,15 @@ export async function onRequestPost({ request, env }) {
 严格只输出合法 JSON（无 Markdown 代码块）：
 {"coords":[{"name":"原地点名","localName":"外语原名(国内留空)","lat":55.7905,"lng":49.1135}]}`;
 
-    const res = await callGeminiWithFallback(apiKey, models, geoPrompt, { expectJson: true, temperature: 0.1, maxTokens: 1024 });
+    const res = await callGeminiWithFallback(apiKey, models, geoPrompt, {
+      expectJson: true,
+      arrayKey: 'coords',
+      validate: d => Boolean(d && Array.isArray(d.coords)),
+      temperature: 0.1,
+      maxTokens: 2048
+    });
     if (!res.ok) return jsonResp({ ok: false, msg: `AI 坐标解析失败：${res.err}` }, res.authError ? 401 : 502);
-    try {
-      const data = extractJson(res.text);
-      const list = Array.isArray(data && data.coords) ? data.coords : [];
-      return jsonResp({ ok: true, model: res.model, coords: list });
-    } catch (e) {
-      return jsonResp({ ok: false, msg: `坐标 JSON 解析失败：${e.message}` }, 502);
-    }
+    return jsonResp({ ok: true, model: res.model, coords: res.parsed.coords || [] });
   }
 
   // 3.7 根据已排逐日行程反推最佳住宿位置模式
@@ -327,26 +413,27 @@ ${dayPlan || '尚未填入具体地点，请按该目的地常规核心动线推
 严格只输出合法 JSON（无 Markdown 代码块）：
 {"summary":"一句整体选址结论（含是否需要换宿）","options":[{"area":"具体片区名","days":"适用天数如全程或D1-D2","why":"结合用户已排景点的通勤优势(≤35字)","budgetTip":"对应档位每晚参考价"}]}`;
 
-    const res = await callGeminiWithFallback(apiKey, models, stayPrompt, { expectJson: true, temperature: 0.3, maxTokens: 1024 });
+    const res = await callGeminiWithFallback(apiKey, models, stayPrompt, {
+      expectJson: true,
+      arrayKey: 'options',
+      validate: d => Boolean(d && Array.isArray(d.options)),
+      temperature: 0.3,
+      maxTokens: 2048
+    });
     if (!res.ok) return jsonResp({ ok: false, msg: `住宿推荐失败：${res.err}` }, res.authError ? 401 : 502);
-    try {
-      const data = extractJson(res.text);
-      return jsonResp({ ok: true, model: res.model, stayRec: data });
-    } catch (e) {
-      return jsonResp({ ok: false, msg: `住宿建议解析失败：${e.message}` }, 502);
-    }
+    return jsonResp({ ok: true, model: res.model, stayRec: res.parsed });
   }
 
   // 4. 整套按日排程模式
   if (!body.destination) return jsonResp({ ok: false, code: 'MISSING_DEST', msg: '缺少目的地名称' }, 400);
-  const res = await callGeminiWithFallback(apiKey, models, buildPlanPrompt(body), { expectJson: true, temperature: 0.65, maxTokens: 3500 });
+  const res = await callGeminiWithFallback(apiKey, models, buildPlanPrompt(body), {
+    expectJson: true,
+    arrayKey: 'days',
+    validate: d => Boolean(d && Array.isArray(d.days) && d.days.length > 0),
+    temperature: 0.65,
+    maxTokens: 6144
+  });
   if (!res.ok) return jsonResp({ ok: false, code: 'UPSTREAM_ERROR', msg: `AI 行程生成失败：${res.err}` }, res.authError ? 401 : 502);
-  try {
-    const plan = extractJson(res.text);
-    if (!plan || !Array.isArray(plan.days) || !plan.days.length) throw new Error('返回结构缺少 days 数组');
-    console.log(JSON.stringify({ event: 'ai_plan_ok', model: res.model, dest: body.destination, days: body.days, ms: Date.now() - t0 }));
-    return jsonResp({ ok: true, model: res.model, plan });
-  } catch (e) {
-    return jsonResp({ ok: false, code: 'PARSE_ERROR', msg: `行程 JSON 解析失败：${e.message}` }, 502);
-  }
+  console.log(JSON.stringify({ event: 'ai_plan_ok', model: res.model, dest: body.destination, days: body.days, ms: Date.now() - t0 }));
+  return jsonResp({ ok: true, model: res.model, plan: res.parsed });
 }
