@@ -31,7 +31,11 @@ const AtlasEngine = (() => {
   function defaultSave() {
     const now = new Date();
     return {
-      profile: { initialized: false, name: '星图行者', originCity: '上海', planStyle: 'P', createdAt: null },
+      profile: {
+        initialized: false, name: '星图行者', originCity: '上海',
+        planStyle: 'P', staminaLevel: 'mid', budgetTier: 'B3',
+        destPrefs: [], canDrive: false, createdAt: null
+      },
       enabledPacks: [],       // ['pack_oceania', ...]
       customCards: [],        // 玩家自建的非库内足迹卡片
       binders: [],            // 自定义主题策展展柜 [{ id, title, desc, cardIds:[], createdAt }]
@@ -61,6 +65,9 @@ const AtlasEngine = (() => {
       s.profile = Object.assign(defaultSave().profile, parsed.profile || {});
       if (!s.profile.planStyle) s.profile.planStyle = 'P';
       if (!s.profile.staminaLevel) s.profile.staminaLevel = 'mid';
+      if (!s.profile.budgetTier) s.profile.budgetTier = 'B3';
+      if (!Array.isArray(s.profile.destPrefs)) s.profile.destPrefs = [];
+      if (typeof s.profile.canDrive !== 'boolean') s.profile.canDrive = false;
       if (!Array.isArray(s.enabledPacks)) s.enabledPacks = [];
       if (s.enabledPacks.includes('pack_americas')) {
         s.enabledPacks = [...new Set(s.enabledPacks.filter(x => x !== 'pack_americas').concat(['pack_northamerica', 'pack_southamerica']))];
@@ -144,10 +151,16 @@ const AtlasEngine = (() => {
   function weightedPick(pool, month, excludeSet, prefer5Star = false) {
     const avail = pool.filter(c => !excludeSet.has(c.id));
     if (!avail.length) return null;
-    // 开启“五星优先”时：若池中仍有 5★ 候选，大幅提权（8×）优先呈现；5★耗尽自然回落 4★
+    const pf = (state && state.profile) || {};
+    const prefs = Array.isArray(pf.destPrefs) ? pf.destPrefs : [];
+    const maxB = BUDGET_ORDER[pf.budgetTier] || 3;
+    // 综合当季物候、五星优先与「通用旅行人画像」温和加权（不硬锁死卡池，自然贴合口味）
     const weights = avail.map(c => {
       let w = getActiveRuneForMonth(c, month) ? 1.35 : 1.0;
       if (prefer5Star && c.stars === 5) w *= 8.0;
+      if (prefs.length && prefs.includes(c.category)) w *= 1.65;
+      if (c.budgetBand && BUDGET_ORDER[c.budgetBand] > maxB) w *= 0.55;
+      if (!pf.canDrive && /自驾/.test(`${c.transportNote || ''} ${(c.softTags || []).join(' ')}`)) w *= 0.72;
       return w;
     });
     const sum = weights.reduce((a, b) => a + b, 0);
@@ -329,6 +342,7 @@ const AtlasEngine = (() => {
       dayHotels: (base.dayHotels && typeof base.dayHotels === 'object') ? Object.assign({}, base.dayHotels) : {},
       dayStayTips: (base.dayStayTips && typeof base.dayStayTips === 'object') ? Object.assign({}, base.dayStayTips) : {},
       multiStayAlert: base.multiStayAlert || '',
+      tripPrefs: Object.assign({ hotelMode: '', focusTags: [], note: '' }, base.tripPrefs || {}),
       tripDraft: (base.tripDraft && typeof base.tripDraft === 'object') ? base.tripDraft : { checked: {}, photos: [], notes: [] },
       bookings: Object.assign({ transport: '', hotel: '', notes: '' }, base.bookings || {}),
       jSchedule: Array.isArray(base.jSchedule) ? base.jSchedule : [],
@@ -617,13 +631,16 @@ const AtlasEngine = (() => {
   }
 
   /* 行者角色建档与动态档案统计 */
-  function initProfile({ name = '星图行者', originCity = '上海', planStyle = 'P', staminaLevel = 'mid', visitedIds = [] }) {
+  function initProfile({ name = '星图行者', originCity = '上海', planStyle = 'P', staminaLevel = 'mid', budgetTier = 'B3', destPrefs = [], canDrive = false, visitedIds = [] }) {
     state.profile = {
       initialized: true,
       name: (name || '星图行者').trim().slice(0, 14) || '星图行者',
       originCity: originCity || '上海',
       planStyle: planStyle === 'J' ? 'J' : 'P',
       staminaLevel: ['low', 'mid', 'high'].includes(staminaLevel) ? staminaLevel : 'mid',
+      budgetTier: ['B2', 'B3', 'B4'].includes(budgetTier) ? budgetTier : 'B3',
+      destPrefs: Array.isArray(destPrefs) ? destPrefs.slice(0, 6) : [],
+      canDrive: !!canDrive,
       createdAt: state.profile.createdAt || new Date().toISOString().slice(0, 10)
     };
     const today = new Date().toISOString().slice(0, 10);

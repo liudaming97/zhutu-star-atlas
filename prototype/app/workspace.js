@@ -63,8 +63,10 @@ const CastWorkspace = (() => {
     const dayStayTips = (ws.dayStayTips && typeof ws.dayStayTips === 'object') ? ws.dayStayTips : {};
     const val = String(dayHotels[dayNum] || dayHotels[String(dayNum)] || '').trim();
     const tip = String(dayStayTips[dayNum] || dayStayTips[String(dayNum)] || '').trim();
-    const isCompound = /[、与和]/.test(card.title || '') || ws.days >= 4;
-    if (!val && !tip && !isCompound) return '';
+    const hMode = (ws.tripPrefs && ws.tripPrefs.hotelMode) || '';
+    const isCompound = /[、与和]/.test(card.title || '');
+    if (hMode === 'single' && !val && !tip) return '';
+    if (!val && !tip && !isCompound && hMode !== 'flex' && hMode !== 'loop') return '';
     return `
       <div class="ws-day-hotel-row">
         <span>🏨 当晚住宿</span>
@@ -606,11 +608,19 @@ const CastWorkspace = (() => {
     { id: 'base_night', name: '本地夜市 / 深夜食堂', area: '城区食街',     cat: '夜市美食', stamina: 2, isRemote: false, duration: '2小时', isBuiltin: true }
   ];
 
-  function getStaminaProfile() {
+  function getStaminaProfile(ws = null) {
     const lv = (AtlasEngine.getProfileStats().profile.staminaLevel) || 'mid';
-    if (lv === 'low')  return { level: 'low',  max: 6,  recMin: 2, recMax: 6,  label: '悠闲党' };
-    if (lv === 'high') return { level: 'high', max: 10, recMin: 4, recMax: 10, label: '高能探索' };
-    return { level: 'mid', max: 8, recMin: 3, recMax: 8, label: '常规适中' };
+    const isFamily = Boolean(ws && ws.companions && /家庭|亲子|长辈|家人/.test(ws.companions.mode || ''));
+    const base = lv === 'low'
+      ? { level: 'low', max: 6, recMin: 2, recMax: 6, label: '悠闲党' }
+      : (lv === 'high'
+        ? { level: 'high', max: 10, recMin: 4, recMax: 10, label: '高能探索' }
+        : { level: 'mid', max: 8, recMin: 3, recMax: 8, label: '常规适中' });
+    if (isFamily) {
+      const m = Math.max(5, base.max - 1);
+      return { ...base, max: m, recMax: m, label: `${base.label}·家庭缓和` };
+    }
+    return base;
   }
 
   function inferQuickStamina(text) {
@@ -903,15 +913,26 @@ const CastWorkspace = (() => {
       let tabBodyHtml = '';
       if (editingSetup) {
         const bestWins = findBestLeaveWindows(card, ws.days);
-        const modes = ['独行', '双人', '好友', '家人'];
+        const modes = ['独行', '双人', '好友', '家庭亲子', '家庭长辈'];
         const isFirstSetup = !ws.setupConfirmed;
+        if (!ws.tripPrefs || typeof ws.tripPrefs !== 'object') ws.tripPrefs = { hotelMode: '', focusTags: [], note: '' };
+        if (!ws.tripPrefs.hotelMode) {
+          ws.tripPrefs.hotelMode = /[、与和]/.test(card.title || '') ? 'flex' : 'single';
+        }
+        const hModes = [
+          { id: 'single', label: '🏠 全程住一家（少折腾）' },
+          { id: 'flex',   label: '⚖ 可换 1–2 次酒店' },
+          { id: 'loop',   label: '🧭 接受跨城多地换宿' }
+        ];
+        const focusOpts = ['📸 摄影出片', '🍜 地道寻味', '🎾 运动户外', '♨ 温泉放空', '🏛 展馆人文', '🛍 逛街买买买'];
+        const curFocus = Array.isArray(ws.tripPrefs.focusTags) ? ws.tripPrefs.focusTags : [];
         tabBodyHtml = `
           <div class="ws-setup-hero">
             <div class="ws-step-hd">
               <span class="ws-step-badge is-gold">${isFirstSetup ? 'STEP 1' : '修改'}</span>
               <div>
-                <h3 class="serif">${isFirstSetup ? '先定出发档期与同行人' : '调整出发日期与同行人'}</h3>
-                <p>${isFirstSetup ? '定好日期和人数后会自动收起到顶部，接下来专心排行程与清待办' : '调整后点击确认即可收起，继续行程排布'}</p>
+                <h3 class="serif">${isFirstSetup ? '设定本次行程边界（定完即收起）' : '调整本次档期与单次偏好'}</h3>
+                <p>${isFirstSetup ? '通用精力与规划风格已沿用你的旅行人画像，此处仅定本趟专属的日期、同行、换宿与活动偏好' : '修改后保存收起，AI 推卡与路线地图将实时按新边界生效'}</p>
               </div>
             </div>
           </div>
@@ -919,7 +940,7 @@ const CastWorkspace = (() => {
             <div class="ws-sec-block-hd">
               <span class="ws-step-badge">1</span>
               <div class="ws-sec-block-t">
-                <h3 class="serif">选择出发窗口与天数</h3>
+                <h3 class="serif">出发窗口与天数</h3>
                 <p>推荐未来 6 个月最优拼假窗口，点击一键套用</p>
               </div>
             </div>
@@ -950,20 +971,37 @@ const CastWorkspace = (() => {
             <div class="ws-sec-block-hd">
               <span class="ws-step-badge is-gold">2</span>
               <div class="ws-sec-block-t">
-                <h3 class="serif">同行人与预算</h3>
-                <p>设定出行人数，可顺手生成微信邀约海报拉人</p>
+                <h3 class="serif">本次同行、换宿与活动边界</h3>
+                <p>精准界定这一趟的节奏与换宿底线，后续 AI 推荐将直接遵循</p>
               </div>
             </div>
             <div class="ws-mode-bar">
               ${modes.map(md => `<button type="button" class="ws-chip-btn ${ws.companions.mode === md ? 'on' : ''}" data-comp-mode="${md}">${md}</button>`).join('')}
               <div class="pl-stepper" style="margin-left:auto"><button type="button" id="ws-cm">−</button><strong>${ws.companions.count} 人</strong><button type="button" id="ws-cp">＋</button></div>
             </div>
+            <div style="margin-top:8px">
+              <div style="font-size:12px;color:#b8ae9a;margin-bottom:6px">本次换宿接受度${/[、与和]/.test(card.title || '') ? '（复合多城目的地建议选可换宿）' : ''}</div>
+              <div class="ws-mode-bar">
+                ${hModes.map(hm => `<button type="button" class="ws-chip-btn ${ws.tripPrefs.hotelMode === hm.id ? 'on' : ''}" data-hotel-mode="${hm.id}">${hm.label}</button>`).join('')}
+              </div>
+            </div>
+            <div style="margin-top:8px">
+              <div style="font-size:12px;color:#b8ae9a;margin-bottom:6px">本次特定活动诉求（选填，点 0–3 项）</div>
+              <div class="ws-mode-bar">
+                ${focusOpts.map(tg => `<button type="button" class="ws-chip-btn ${curFocus.includes(tg) ? 'on' : ''}" data-focus-tag="${tg}">${tg}</button>`).join('')}
+              </div>
+            </div>
             <div class="ws-form-row" style="margin-top:10px">
-              <label class="pl-field" style="flex:1"><span>成员昵称（用于分工）</span>
-                <input type="text" id="ws-members" value="${members.join('、').replaceAll('"', '')}" placeholder="我、阿远"/>
+              <label class="pl-field" style="flex:1"><span>本次特别备注（选填）</span>
+                <input type="text" id="ws-trip-note" maxlength="40" value="${(ws.tripPrefs.note || '').replaceAll('"', '&quot;')}" placeholder="如：想看日照金山 / 尽量少爬坡 / 必吃某老店"/>
               </label>
               <label class="pl-field"><span>人均预算 ¥</span>
                 <input type="number" id="ws-budget" value="${perBudget}" min="200" step="100"/>
+              </label>
+            </div>
+            <div class="ws-form-row" style="margin-top:6px">
+              <label class="pl-field" style="flex:1"><span>成员昵称（用于待办分工）</span>
+                <input type="text" id="ws-members" value="${members.join('、').replaceAll('"', '')}" placeholder="我、阿远"/>
               </label>
             </div>
             <div class="ws-budget-strip">
@@ -973,7 +1011,7 @@ const CastWorkspace = (() => {
           </div>
           <div class="ws-setup-footer">
             <button type="button" class="ws-btn-ghost" id="ws-poster-btn">✦ 生成邀约海报</button>
-            <button type="button" class="ws-btn-primary" id="ws-confirm-setup">${isFirstSetup ? '确认档期，开始规划行程 →' : '✓ 保存档期并收起'}</button>
+            <button type="button" class="ws-btn-primary" id="ws-confirm-setup">${isFirstSetup ? '确认边界，开始图纸设计 →' : '✓ 保存边界并收起'}</button>
           </div>`;
       } else if (activeTab === 'timeline') {
         const shownUrls = new Set(ms.map(m => getMilestoneQuickLink(card, m.title)).filter(Boolean).map(q => q.url));
@@ -1061,7 +1099,7 @@ const CastWorkspace = (() => {
       } else {
         const curProf = AtlasEngine.getProfileStats().profile;
         const isJMode = (curProf.planStyle || 'P') === 'J';
-        const stProf = getStaminaProfile();
+        const stProf = getStaminaProfile(ws);
         if (isJMode) ensureJSchedule(ws);
         const endDateISO = addDaysISO(ws.startDate, Math.max(0, ws.days - 1));
         const placedText = [
@@ -1442,7 +1480,7 @@ const CastWorkspace = (() => {
                 <div class="ws-trip-strip">
                   <div class="ws-trip-strip-info">
                     <strong>${formatCNDate(ws.startDate)}–${endDateShort}</strong>
-                    <span>${ws.days}天${Math.max(1, ws.days - 1)}晚 · ${ws.companions.mode}${ws.companions.count}人 · ${countdownTxt}</span>
+                    <span>${ws.days}天${Math.max(1, ws.days - 1)}晚 · ${ws.companions.mode}${ws.companions.count}人${ws.tripPrefs && ws.tripPrefs.hotelMode ? ` · ${ws.tripPrefs.hotelMode === 'single' ? '住一家' : (ws.tripPrefs.hotelMode === 'loop' ? '跨城换宿' : '可换宿')}` : ''} · ${countdownTxt}</span>
                   </div>
                   <button type="button" class="ws-strip-edit" id="ws-edit-setup">修改 ▾</button>
                 </div>
@@ -1628,9 +1666,36 @@ const CastWorkspace = (() => {
           ws.companions.mode = btn.dataset.compMode;
           if (ws.companions.mode === '独行') ws.companions.count = 1;
           else if (ws.companions.mode === '双人' && ws.companions.count < 2) ws.companions.count = 2;
+          else if (/家庭/.test(ws.companions.mode) && ws.companions.count < 3) ws.companions.count = 3;
           persist(); render();
         };
       });
+      ov.querySelectorAll('[data-hotel-mode]').forEach(btn => {
+        btn.onclick = () => {
+          ws.tripPrefs = ws.tripPrefs || { hotelMode: 'single', focusTags: [], note: '' };
+          ws.tripPrefs.hotelMode = btn.dataset.hotelMode;
+          persist(); render();
+        };
+      });
+      ov.querySelectorAll('[data-focus-tag]').forEach(btn => {
+        btn.onclick = () => {
+          ws.tripPrefs = ws.tripPrefs || { hotelMode: 'single', focusTags: [], note: '' };
+          const arr = Array.isArray(ws.tripPrefs.focusTags) ? [...ws.tripPrefs.focusTags] : [];
+          const tg = btn.dataset.focusTag;
+          const idx = arr.indexOf(tg);
+          if (idx >= 0) arr.splice(idx, 1);
+          else if (arr.length < 3) arr.push(tg);
+          else { arr.shift(); arr.push(tg); }
+          ws.tripPrefs.focusTags = arr;
+          persist(); render();
+        };
+      });
+      const tnIn = ov.querySelector('#ws-trip-note');
+      if (tnIn) tnIn.onchange = () => {
+        ws.tripPrefs = ws.tripPrefs || { hotelMode: 'single', focusTags: [], note: '' };
+        ws.tripPrefs.note = tnIn.value.trim();
+        persist();
+      };
       const cm = ov.querySelector('#ws-cm'), cp = ov.querySelector('#ws-cp');
       if (cm) cm.onclick = () => { ws.companions.count = Math.max(1, (ws.companions.count || 1) - 1); persist(); render(); };
       if (cp) cp.onclick = () => { ws.companions.count = Math.min(12, (ws.companions.count || 1) + 1); persist(); render(); };

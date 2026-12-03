@@ -483,9 +483,11 @@ const RouteMap = (() => {
         });
 
         let dayIsFarFromMain = false;
+        const hMode = (ws.tripPrefs && ws.tripPrefs.hotelMode) || '';
+        const farThreshKm = hMode === 'single' ? 35 : 45;
         if (!customH && mainHotelNode && resolvedStops.length) {
           const minKm = Math.min(...resolvedStops.map(x => haversineKm(mainHotelNode.rawLat, mainHotelNode.rawLng, x.c.lat, x.c.lng)));
-          if (minKm > 45) {
+          if (minKm > farThreshKm) {
             dayIsFarFromMain = true;
             farStayDays.push({ day: d, km: Math.round(minKm), areaHint: resolvedStops[0].s.clean.slice(0, 8) });
           }

@@ -27,9 +27,31 @@ const AIPlanner = (() => {
     try { if (k) localStorage.setItem(KEY_STORE, k); else localStorage.removeItem(KEY_STORE); } catch (_) {}
   }
 
+  function buildPersonaSummary(ws) {
+    const pf = AtlasEngine.getProfileStats().profile || {};
+    const stMap = { low: '悠闲低精力(≤6点/天)', mid: '常规适中(≤8点/天)', high: '高能充沛(≤10点/天)' };
+    const bdMap = { B2: '经济实用', B3: '舒适品质', B4: '奢华不设限' };
+    const prefMap = { nature: '自然风光', resort: '海岛度假', culture: '人文遗迹', metropolis: '都市漫游', food: '美食夜市', citywalk: '慢节奏Citywalk' };
+    const hmMap = { single: '全程住同一家酒店(拒绝频繁换宿与超长折返)', flex: '可接受1-2次换宿', loop: '接受跨城多地环线换宿' };
+    const tp = (ws && ws.tripPrefs) || {};
+    const parts = [
+      `精力=${stMap[pf.staminaLevel || 'mid']}`,
+      `预算档=${bdMap[pf.budgetTier || 'B3']}`,
+      pf.canDrive ? '可自驾' : '公共交通/打车/包车为主'
+    ];
+    if (Array.isArray(pf.destPrefs) && pf.destPrefs.length) {
+      parts.push(`常玩偏好=${pf.destPrefs.map(k => prefMap[k] || k).join('、')}`);
+    }
+    if (tp.hotelMode && hmMap[tp.hotelMode]) parts.push(`本次换宿边界=${hmMap[tp.hotelMode]}`);
+    if (Array.isArray(tp.focusTags) && tp.focusTags.length) parts.push(`本次活动诉求=${tp.focusTags.join('、')}`);
+    if (tp.note) parts.push(`本次特别备注=${tp.note}`);
+    return parts.join('；');
+  }
+
   function buildPayload(card, ws, weather, userNote) {
     const pf = AtlasEngine.getProfileStats().profile;
     const pace = pf.planStyle || 'P';
+    const personaLine = buildPersonaSummary(ws);
     return {
       destination: card.title,
       subtitle: card.subtitle || '',
@@ -41,7 +63,7 @@ const AIPlanner = (() => {
       hotel: (ws.bookings && ws.bookings.hotel) || '',
       weatherDays: weather && Array.isArray(weather.days) ? weather.days : [],
       weatherSummary: (weather && weather.badge) || card.bestSeason || '',
-      userNote: userNote || ''
+      userNote: [personaLine, userNote].filter(Boolean).join(' | ')
     };
   }
 
@@ -584,7 +606,7 @@ const AIPlanner = (() => {
         mode: 'place_deck',
         destination: card.title,
         focusArea: areaInput.trim(),
-        userNote: noteInput.trim(),
+        userNote: [buildPersonaSummary(ws), noteInput.trim()].filter(Boolean).join(' | '),
         hotel: (ws.bookings && ws.bookings.hotel) || '',
         companions: `${(ws.companions && ws.companions.mode) || '双人'} ${(ws.companions && ws.companions.count) || 2}人`,
         existingNames,
@@ -646,6 +668,7 @@ const AIPlanner = (() => {
           </div>
 
           <div class="ai-pref-box">
+            <div style="font-size:11.5px;color:#9cf5df;margin-bottom:7px;line-height:1.45">✦ 已自动注入画像与本次边界：${escHtml(buildPersonaSummary(ws))}</div>
             <div class="ai-chip-row" style="margin-bottom:8px">
               ${DECK_CHIPS.map(ch => `<button type="button" class="mini-btn ${noteInput.includes(ch) ? 'on' : ''}" data-pd-chip="${ch}">＋ ${ch}</button>`).join('')}
             </div>

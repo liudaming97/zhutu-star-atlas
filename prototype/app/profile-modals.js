@@ -35,7 +35,16 @@ function confirmUnlightCard(card, onDone) {
   };
 }
 
-/* 2. 首次打开：两步行者建档（第1步：昵称+出发地；第2步：快选过往足迹） */
+const DEST_PREF_OPTIONS = [
+  { id: 'nature',     label: '▲ 自然风光' },
+  { id: 'resort',     label: '≈ 海岛度假' },
+  { id: 'culture',    label: '◈ 人文遗迹' },
+  { id: 'metropolis', label: '✦ 都市漫游' },
+  { id: 'food',       label: '🍜 美食夜市' },
+  { id: 'citywalk',   label: '☕ 慢节奏Citywalk' }
+];
+
+/* 2. 首次打开：两步行者建档（第1步：称呼 + 通用旅行人画像；第2步：快选过往足迹） */
 function openOnboardingModal(onDone) {
   const old = document.getElementById('app-modal-overlay'); if (old) old.remove();
   const st = AtlasEngine.getProfileStats();
@@ -43,6 +52,9 @@ function openOnboardingModal(onDone) {
   let nick = st.profile.name === '示范行者' ? '' : (st.profile.name || '');
   let obPlanStyle = st.profile.planStyle || 'P';
   let obStamina = st.profile.staminaLevel || 'mid';
+  let obBudget = st.profile.budgetTier || 'B3';
+  let obCanDrive = !!st.profile.canDrive;
+  const obPrefs = new Set(Array.isArray(st.profile.destPrefs) ? st.profile.destPrefs : []);
   const selectedIds = new Set();
   const all = AtlasEngine.getAllCards().filter(c => c.isDefaultActive && !c.packId);
   const regionOrder = ['china', 'jpkr', 'sea', 'europe', 'meafrica', 'oceania', 'americas'];
@@ -86,11 +98,28 @@ function openOnboardingModal(onDone) {
           </div>
 
           <div class="drawer-row" style="margin-top:12px">
-            <span>每日旅行精力上限（影响日程精力条推荐区间）</span>
+            <span>每日精力基准（决定行程规划中的精力上限）</span>
             <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:4px">
-              <button type="button" class="seg-pill ${obStamina === 'low' ? 'on' : ''}" data-ob-st="low">🍃 悠闲党（日均 ≤6 精力）</button>
-              <button type="button" class="seg-pill ${obStamina === 'mid' ? 'on' : ''}" data-ob-st="mid">✦ 适中均衡（日均 ≤8 精力）</button>
-              <button type="button" class="seg-pill ${obStamina === 'high' ? 'on' : ''}" data-ob-st="high">⚡ 高能探索（日均 ≤10 精力）</button>
+              <button type="button" class="seg-pill ${obStamina === 'low' ? 'on' : ''}" data-ob-st="low">🍃 悠闲党（≤6）</button>
+              <button type="button" class="seg-pill ${obStamina === 'mid' ? 'on' : ''}" data-ob-st="mid">✦ 常规适中（≤8）</button>
+              <button type="button" class="seg-pill ${obStamina === 'high' ? 'on' : ''}" data-ob-st="high">⚡ 高能探索（≤10）</button>
+            </div>
+          </div>
+
+          <div class="drawer-row" style="margin-top:12px">
+            <span>默认预算档位 & 出行方式（单次行程可临时微调）</span>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:4px">
+              <button type="button" class="seg-pill ${obBudget === 'B2' ? 'on' : ''}" data-ob-bd="B2">经济实用</button>
+              <button type="button" class="seg-pill ${obBudget === 'B3' ? 'on' : ''}" data-ob-bd="B3">✦ 舒适品质</button>
+              <button type="button" class="seg-pill ${obBudget === 'B4' ? 'on' : ''}" data-ob-bd="B4">奢华/不设限</button>
+              <button type="button" class="seg-pill ${obCanDrive ? 'on' : ''}" id="ob-drive">${obCanDrive ? '🚗 可自驾' : '🚇 公交/包车为主'}</button>
+            </div>
+          </div>
+
+          <div class="drawer-row" style="margin-top:12px">
+            <span>常玩目的地偏好（多选，将温和影响选卡与 AI 推荐）</span>
+            <div style="display:flex;flex-wrap:wrap;gap:7px;margin-top:4px">
+              ${DEST_PREF_OPTIONS.map(o => `<button type="button" class="mini-btn ${obPrefs.has(o.id) ? 'on' : ''}" data-ob-pref="${o.id}" style="padding:5px 10px;font-size:12px">${o.label}</button>`).join('')}
             </div>
           </div>
 
@@ -103,13 +132,23 @@ function openOnboardingModal(onDone) {
           </div>
 
           <div class="modal-footer-bar">
-            <span style="font-size:12px;color:#a79e8d">档案将随每次点亮实时更新</span>
+            <span style="font-size:12px;color:#a79e8d">通用画像可在首页「行者档案」随时修改</span>
             <button class="craft-btn craft-gold" id="ob-next" style="padding:11px 28px;min-height:46px;font-size:16px">下一步 · 勾选过往足迹 →</button>
           </div>
         </div>`;
 
       ov.querySelectorAll('[data-ob-ps]').forEach(b => { b.onclick = () => { nick = ov.querySelector('#ob-nick').value; obPlanStyle = b.dataset.obPs; render(); }; });
       ov.querySelectorAll('[data-ob-st]').forEach(b => { b.onclick = () => { nick = ov.querySelector('#ob-nick').value; obStamina = b.dataset.obSt; render(); }; });
+      ov.querySelectorAll('[data-ob-bd]').forEach(b => { b.onclick = () => { nick = ov.querySelector('#ob-nick').value; obBudget = b.dataset.obBd; render(); }; });
+      const drvBtn = ov.querySelector('#ob-drive');
+      if (drvBtn) drvBtn.onclick = () => { nick = ov.querySelector('#ob-nick').value; obCanDrive = !obCanDrive; render(); };
+      ov.querySelectorAll('[data-ob-pref]').forEach(b => {
+        b.onclick = () => {
+          const id = b.dataset.obPref;
+          if (obPrefs.has(id)) obPrefs.delete(id); else obPrefs.add(id);
+          b.classList.toggle('on', obPrefs.has(id));
+        };
+      });
       const obTut = ov.querySelector('#ob-tut');
       if (obTut) obTut.onclick = () => {
         ov.remove();
@@ -188,9 +227,12 @@ function openOnboardingModal(onDone) {
         };
       });
       ov.querySelector('#ob-finish').onclick = () => {
-        AtlasEngine.initProfile({ name: nick, originCity: '上海', planStyle: obPlanStyle, staminaLevel: obStamina, visitedIds: [...selectedIds] });
+        AtlasEngine.initProfile({
+          name: nick, originCity: '上海', planStyle: obPlanStyle, staminaLevel: obStamina,
+          budgetTier: obBudget, destPrefs: [...obPrefs], canDrive: obCanDrive, visitedIds: [...selectedIds]
+        });
         ov.remove();
-        if (typeof showToast === 'function') showToast(`欢迎启程，${nick}！行者档案已建立`);
+        if (typeof showToast === 'function') showToast(`欢迎启程，${nick}！通用旅行人画像已建立`);
         if (onDone) onDone();
       };
     }
@@ -255,11 +297,31 @@ function openProfileModal(onUpdate) {
       </div>
 
       <div class="drawer-row" style="margin-top:12px">
-        <span>每日精力条上限（决定行程规划中的精力推荐与超负荷预警）</span>
+        <span>每日精力基准（决定行程规划中的精力推荐与超负荷预警）</span>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">
           <button type="button" class="seg-pill ${st.profile.staminaLevel === 'low' ? 'on' : ''}" data-stamina-lv="low" style="padding:7px 12px;font-size:12.5px">🍃 悠闲低精力（≤6点）</button>
           <button type="button" class="seg-pill ${(st.profile.staminaLevel || 'mid') === 'mid' ? 'on' : ''}" data-stamina-lv="mid" style="padding:7px 12px;font-size:12.5px">✦ 常规适中（≤8点）</button>
           <button type="button" class="seg-pill ${st.profile.staminaLevel === 'high' ? 'on' : ''}" data-stamina-lv="high" style="padding:7px 12px;font-size:12.5px">⚡ 高能充沛（≤10点）</button>
+        </div>
+      </div>
+
+      <div class="drawer-row" style="margin-top:12px">
+        <span>默认预算档位 & 自驾能力（长期通用画像，单次行程可另行设定边界）</span>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">
+          <button type="button" class="seg-pill ${st.profile.budgetTier === 'B2' ? 'on' : ''}" data-pf-budget="B2" style="padding:6px 12px;font-size:12.5px">经济实用</button>
+          <button type="button" class="seg-pill ${(st.profile.budgetTier || 'B3') === 'B3' ? 'on' : ''}" data-pf-budget="B3" style="padding:6px 12px;font-size:12.5px">✦ 舒适品质</button>
+          <button type="button" class="seg-pill ${st.profile.budgetTier === 'B4' ? 'on' : ''}" data-pf-budget="B4" style="padding:6px 12px;font-size:12.5px">奢华/不设限</button>
+          <button type="button" class="seg-pill ${st.profile.canDrive ? 'on' : ''}" id="pf-drive" style="padding:6px 12px;font-size:12.5px">${st.profile.canDrive ? '🚗 可自驾' : '🚇 公交/包车为主'}</button>
+        </div>
+      </div>
+
+      <div class="drawer-row" style="margin-top:12px">
+        <span>常玩赛道与体验偏好（影响选卡倾斜与 AI 默认推荐）</span>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">
+          ${DEST_PREF_OPTIONS.map(o => {
+            const on = (st.profile.destPrefs || []).includes(o.id);
+            return `<button type="button" class="mini-btn ${on ? 'on' : ''}" data-pf-pref="${o.id}" style="padding:5px 10px;font-size:12px">${o.label}</button>`;
+          }).join('')}
         </div>
       </div>
 
@@ -301,6 +363,26 @@ function openProfileModal(onUpdate) {
       const names = { low: '悠闲低精力（每日推荐 ≤6点）', mid: '常规适中（每日推荐 ≤8点）', high: '高能充沛（每日推荐 ≤10点）' };
       if (typeof showToast === 'function') showToast(`已设定精力条档位：${names[lv]}`);
       openProfileModal(onUpdate);
+    };
+  });
+  ov.querySelectorAll('[data-pf-budget]').forEach(b => {
+    b.onclick = () => {
+      AtlasEngine.updateProfile({ budgetTier: b.dataset.pfBudget });
+      openProfileModal(onUpdate);
+    };
+  });
+  const pfDrive = ov.querySelector('#pf-drive');
+  if (pfDrive) pfDrive.onclick = () => {
+    AtlasEngine.updateProfile({ canDrive: !st.profile.canDrive });
+    openProfileModal(onUpdate);
+  };
+  ov.querySelectorAll('[data-pf-pref]').forEach(b => {
+    b.onclick = () => {
+      const cur = new Set(st.profile.destPrefs || []);
+      const id = b.dataset.pfPref;
+      if (cur.has(id)) cur.delete(id); else cur.add(id);
+      AtlasEngine.updateProfile({ destPrefs: [...cur] });
+      b.classList.toggle('on', cur.has(id));
     };
   });
   const repBtn = ov.querySelector('#pf-report');
