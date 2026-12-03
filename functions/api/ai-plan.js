@@ -55,6 +55,7 @@ export async function onRequestGet({ env }) {
   return jsonResp({
     ok: true,
     configured: Boolean(cfg.qwenKey || cfg.geminiKey),
+    hasAmap: Boolean(env && env.AMAP_KEY),
     provider: useQwen ? 'qwen' : (cfg.geminiKey ? 'gemini' : 'none'),
     model: useQwen ? cfg.qwenTextModels[0] : cfg.geminiModels[0]
   });
@@ -579,32 +580,154 @@ export async function onRequestPost({ request, env }) {
     });
   }
 
-  // 3.6 批量地点经纬度解析模式（解决海外地名中文译名无法被 OSM 命中的痛点）
+  // 3.6 批量地点经纬度解析模式（国内优先高德真实POI，海外先AI转外语原名再走服务端OSM/Photon真实GIS精校，LLM坐标仅作末级兜底）
   if (body.mode === 'geocode_batch') {
     const dest = String(body.destination || '').trim();
     const places = Array.isArray(body.places) ? body.places.map(x => String(x || '').trim()).filter(Boolean).slice(0, 24) : [];
     if (!places.length) return jsonResp({ ok: false, msg: '缺少地点列表' }, 400);
     const cLat = Number(body.centerLat), cLng = Number(body.centerLng);
-    const centerHint = (Number.isFinite(cLat) && Number.isFinite(cLng)) ? `（目的地中心参考坐标：${cLat.toFixed(3)}, ${cLng.toFixed(3)}）` : '';
+    const hasCenter = Number.isFinite(cLat) && Number.isFinite(cLng);
+    const centerHint = hasCenter ? `（目的地中心参考坐标：${cLat.toFixed(3)}, ${cLng.toFixed(3)}）` : '';
     const isOverseas = Boolean(body.isOverseas);
-    const geoPrompt = `你是严谨的地理坐标检索助手。请为【${dest}】${centerHint}的以下具体地点/车站/街道/酒店返回其真实 WGS-84 经纬度坐标${isOverseas ? '以及当地官方外语/英文原名（便于海外地图搜索与问路）' : ''}。
-地点列表：${JSON.stringify(places)}
+    const amapKey = String((env && env.AMAP_KEY) || '').trim();
+    const cityHint = dest.split(/[、与和·\-/ ]/)[0].replace(/(黄海湿地|古城|古镇|景区|环线|海岛|雪山|草原)$/g, '').trim() || dest;
+
+    const withinBounds = (lat, lng, maxDeg = 3.8) => {
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
+      if (Math.abs(lat) < 0.001 && Math.abs(lng) < 0.001) return false;
+      if (Math.abs(lat) > 85 || Math.abs(lng) > 180) return false;
+      if (hasCenter && Math.hypot(lat - cLat, lng - cLng) > maxDeg) return false;
+      return true;
+    };
+
+    const lookupAmap = async name => {
+      if (!amapKey) return null;
+      const tryQ = async (kw, useCity) => {
+        try {
+          const ctrl = new AbortController();
+          const t = setTimeout(() => ctrl.abort(), 5000);
+          const u = `https://restapi.amap.com/v3/place/text?key=${encodeURIComponent(amapKey)}&keywords=${encodeURIComponent(kw)}&offset=3&extensions=base${useCity ? `&city=${encodeURIComponent(cityHint)}` : ''}`;
+          const r = await fetch(u, { signal: ctrl.signal }).finally(() => clearTimeout(t));
+          if (!r.ok) return null;
+          const j = await r.json().catch(() => null);
+          const pois = (j && j.status === '1' && Array.isArray(j.pois)) ? j.pois : [];
+          for (const p of pois) {
+            if (!p || !p.location) continue;
+            const [lngStr, latStr] = String(p.location).split(',');
+            const lat = Number(latStr), lng = Number(lngStr);
+            if (withinBounds(lat, lng, 4.2)) return { lat, lng, coordSys: 'gcj02', src: 'amap' };
+          }
+        } catch (_) {}
+        return null;
+      };
+      return (await tryQ(name, true)) || (await tryQ(`${cityHint} ${name}`, false));
+    };
+
+    const lookupOsm = async query => {
+      const q = String(query || '').trim();
+      if (!q) return null;
+      // 1. Photon（快速、带中心偏置）
+      try {
+        const ctrl = new AbortController();
+        const t = setTimeout(() => ctrl.abort(), 4500);
+        const bias = hasCenter ? `&lat=${cLat.toFixed(3)}&lon=${cLng.toFixed(3)}` : '';
+        const r = await fetch(`https://photon.komoot.io/api/?limit=2${bias}&q=${encodeURIComponent(q)}`, { signal: ctrl.signal }).finally(() => clearTimeout(t));
+        if (r.ok) {
+          const j = await r.json().catch(() => null);
+          for (const f of (Array.isArray(j && j.features) ? j.features : [])) {
+            const c = f && f.geometry && f.geometry.coordinates;
+            if (c && c.length >= 2 && withinBounds(Number(c[1]), Number(c[0]), 3.5)) {
+              return { lat: Number(c[1]), lng: Number(c[0]), coordSys: 'wgs84', src: 'osm' };
+            }
+          }
+        }
+      } catch (_) {}
+      // 2. Nominatim（限定视口防跨省/跨国跑偏）
+      try {
+        const ctrl = new AbortController();
+        const t = setTimeout(() => ctrl.abort(), 5000);
+        const vb = hasCenter ? `&bounded=1&viewbox=${(cLng - 2.2).toFixed(3)},${(cLat + 2.2).toFixed(3)},${(cLng + 2.2).toFixed(3)},${(cLat - 2.2).toFixed(3)}` : '';
+        const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=2${vb}&q=${encodeURIComponent(q)}`, {
+          headers: { 'User-Agent': 'ZhutuStarAtlas/1.0', 'Accept-Language': 'zh-CN,zh,en' },
+          signal: ctrl.signal
+        }).finally(() => clearTimeout(t));
+        if (r.ok) {
+          const arr = await r.json().catch(() => []);
+          for (const it of (Array.isArray(arr) ? arr : [])) {
+            if (withinBounds(Number(it.lat), Number(it.lon), 3.5)) {
+              return { lat: Number(it.lat), lng: Number(it.lon), coordSys: 'wgs84', src: 'osm' };
+            }
+          }
+        }
+      } catch (_) {}
+      return null;
+    };
+
+    const resultMap = new Map(); // name -> { name, localName, lat, lng, coordSys, src }
+
+    // 路径 A：国内且已配高德 AMAP_KEY → 全部并发走高德真实 POI（米级精确，零掉海！）
+    if (!isOverseas && amapKey) {
+      await Promise.all(places.map(async nm => {
+        const hit = await lookupAmap(nm);
+        if (hit) resultMap.set(nm, { name: nm, localName: '', ...hit });
+      }));
+    }
+
+    // 路径 B：海外（需 AI 翻外语原名）或国内高德未命中的余项
+    const needAi = places.filter(nm => !resultMap.has(nm));
+    if (needAi.length) {
+      // 国内未配高德时，先用限定视口的 OSM 尝试命中大型地标/车站
+      if (!isOverseas) {
+        await Promise.all(needAi.slice(0, 12).map(async nm => {
+          const hit = await lookupOsm(`${cityHint} ${nm}`);
+          if (hit) resultMap.set(nm, { name: nm, localName: '', ...hit });
+        }));
+      }
+      const stillNeedAi = places.filter(nm => !resultMap.has(nm));
+      if (stillNeedAi.length) {
+        const geoPrompt = `你是严谨的地理坐标检索助手。请为【${dest}】${centerHint}的以下具体地点/车站/街道/酒店返回其真实 WGS-84 经纬度坐标${isOverseas ? '以及当地官方外语/英文原名（便于海外地图搜索与问路）' : ''}。
+地点列表：${JSON.stringify(stillNeedAi)}
 要求：
-1. 尽量给出精确到小数点后 4 位的真实 WGS-84 坐标；
+1. 尽量给出精确到小数点后 4 位的真实陆地 WGS-84 坐标（沿海景区务必落在陆地/景区大门上，切勿偏移至海中）；
 2. 若某项是“躺平休息/自由活动”等非具体地点，或你无法确认其大致位置，则 lat 和 lng 填 null，绝不瞎编远离该城市的坐标。
 3. name 字段必须与输入地点列表中的原字符串一字不差。${isOverseas ? '\n4. localName 填写当地官方外语或通行英文原名（如 Улица Баумана / Bauman Street、Kiyomizu-dera），非具体地点留空字符串。' : ''}
 严格只输出合法 JSON（无 Markdown 代码块）：
 {"coords":[{"name":"原地点名","localName":"外语原名(国内留空)","lat":55.7905,"lng":49.1135}]}`;
 
-    const res = await callGeminiWithFallback(apiKey, models, geoPrompt, {
-      expectJson: true,
-      arrayKey: 'coords',
-      validate: d => Boolean(d && Array.isArray(d.coords)),
-      temperature: 0.1,
-      maxTokens: 2048
-    });
-    if (!res.ok) return jsonResp({ ok: false, msg: `AI 坐标解析失败：${res.err}` }, res.authError ? 401 : 502);
-    return jsonResp({ ok: true, model: res.model, coords: res.parsed.coords || [] });
+        const res = await callGeminiWithFallback(apiKey, models, geoPrompt, {
+          expectJson: true,
+          arrayKey: 'coords',
+          validate: d => Boolean(d && Array.isArray(d.coords)),
+          temperature: 0.1,
+          maxTokens: 2048
+        });
+        if (res.ok && res.parsed && Array.isArray(res.parsed.coords)) {
+          const aiRows = res.parsed.coords;
+          // 海外拿到 localName 后，立刻并发走真实 OSM/Photon 精校覆盖 AI 估算坐标！
+          await Promise.all(aiRows.map(async it => {
+            if (!it || !it.name) return;
+            const nm = String(it.name).trim();
+            const locNm = String(it.localName || '').trim();
+            if (isOverseas && locNm) {
+              const realHit = await lookupOsm(locNm);
+              if (realHit) {
+                resultMap.set(nm, { name: nm, localName: locNm, ...realHit });
+                return;
+              }
+            }
+            const lat = Number(it.lat), lng = Number(it.lng);
+            if (withinBounds(lat, lng, 4.5)) {
+              resultMap.set(nm, { name: nm, localName: locNm, lat, lng, coordSys: 'wgs84', src: 'ai_geo' });
+            }
+          }));
+        } else if (!resultMap.size) {
+          return jsonResp({ ok: false, msg: `AI 坐标解析失败：${res.err}` }, res.authError ? 401 : 502);
+        }
+      }
+    }
+
+    const list = places.map(nm => resultMap.get(nm)).filter(Boolean);
+    return jsonResp({ ok: true, hasAmap: Boolean(amapKey), coords: list });
   }
 
   // 3.7 根据已排逐日行程反推最佳住宿位置模式

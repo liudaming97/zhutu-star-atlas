@@ -35,8 +35,8 @@ const RouteMap = (() => {
     r += (150 * Math.sin(x / 12 * Math.PI) + 300 * Math.sin(x / 30 * Math.PI)) * 2 / 3;
     return r;
   }
-  function toDisplayCoord(lat, lng, useGcj02) {
-    if (!useGcj02 || outOfChina(lat, lng)) return [lat, lng];
+  function toDisplayCoord(lat, lng, useGcj02, coordSys = 'wgs84') {
+    if (!useGcj02 || coordSys === 'gcj02' || outOfChina(lat, lng)) return [lat, lng];
     const a = 6378245.0, ee = 0.00669342162296594323;
     let dLat = _tLat(lng - 105.0, lat - 35.0);
     let dLng = _tLng(lng - 105.0, lat - 35.0);
@@ -157,14 +157,16 @@ const RouteMap = (() => {
           if (!it || !it.name) return;
           const lat = Number(it.lat), lng = Number(it.lng);
           const localName = String(it.localName || '').trim();
+          const coordSys = it.coordSys === 'gcj02' ? 'gcj02' : 'wgs84';
+          const src = String(it.src || 'ai_geo');
           if (isReasonableCoord(lat, lng, card)) {
-            out[String(it.name).trim()] = { lat, lng, localName, localChecked: true, src: 'ai_geo' };
+            out[String(it.name).trim()] = { lat, lng, localName, coordSys, localChecked: true, gisChecked: true, src };
           }
         });
       }
-      return out;
+      return { map: out, hasAmap: Boolean(data && data.hasAmap) };
     } catch (_) {
-      return {};
+      return { map: {}, hasAmap: false };
     } finally {
       if (timer) clearTimeout(timer);
     }
@@ -317,6 +319,7 @@ const RouteMap = (() => {
           </div>
           <div class="rm-tb-acts">
             ${showDeck ? `<button type="button" class="rm-expand-btn is-multi" id="rm-multi">☑ 多选</button>` : ''}
+            <button type="button" class="rm-expand-btn" id="rm-regeo" title="重新精确定位全部地点">↻</button>
             <button type="button" class="rm-expand-btn" id="rm-expand">⤢ 放大</button>
           </div>
         </div>
@@ -332,6 +335,7 @@ const RouteMap = (() => {
     const mapDiv = hostEl.querySelector('.rm-canvas');
     const statusEl = hostEl.querySelector('.rm-status');
     const multiBtn = hostEl.querySelector('#rm-multi');
+    const regeoBtn = hostEl.querySelector('#rm-regeo');
     const expBtn = hostEl.querySelector('#rm-expand');
 
     const centerDisp = toDisplayCoord(card.lat, card.lng, useGcj02);
@@ -357,9 +361,9 @@ const RouteMap = (() => {
     const layerGroup = L.layerGroup().addTo(map);
 
     function getCachedCoord(name, seedLat, seedLng) {
-      if (seedLat != null && seedLng != null) return { lat: seedLat, lng: seedLng };
       const hit = ws.geoCache[name];
       if (hit && hit !== 'miss' && isReasonableCoord(hit.lat, hit.lng, card)) return hit;
+      if (seedLat != null && seedLng != null) return { lat: seedLat, lng: seedLng, coordSys: 'wgs84', src: 'ai' };
       return null;
     }
 
@@ -428,7 +432,7 @@ const RouteMap = (() => {
       const boundsPts = [];
       const dayHotels = (ws.dayHotels && typeof ws.dayHotels === 'object') ? ws.dayHotels : {};
       const farStayDays = [];
-      let locatedCnt = 0, unlocatedCnt = 0, relaxCnt = 0;
+      let locatedCnt = 0, unlocatedCnt = 0, relaxCnt = 0, approxCnt = 0;
 
       // 1. 主住宿坐标 + 分日独立住宿坐标 + 抵离交通枢纽坐标
       const hClean = cleanPlaceName(hotelName);
@@ -437,7 +441,7 @@ const RouteMap = (() => {
       const drawnHotels = new Set();
       const addHotelMarker = (rawNm, c, tagLabel, zOff = 300) => {
         const cl = cleanPlaceName(rawNm);
-        const pt = toDisplayCoord(c.lat, c.lng, useGcj02);
+        const pt = toDisplayCoord(c.lat, c.lng, useGcj02, c.coordSys);
         const key = `${cl}_${Math.round(c.lat * 100)}_${Math.round(c.lng * 100)}`;
         if (!drawnHotels.has(key)) {
           drawnHotels.add(key);
@@ -463,7 +467,7 @@ const RouteMap = (() => {
       const showHub = activeDay === 0 || activeDay === 1 || activeDay === days;
       let hubNode = null;
       if (hubCoord && showHub) {
-        const hubPt = toDisplayCoord(hubCoord.lat, hubCoord.lng, useGcj02);
+        const hubPt = toDisplayCoord(hubCoord.lat, hubCoord.lng, useGcj02, hubCoord.coordSys);
         const shortHub = hubClean.slice(0, 8);
         const hubIcon = L.divIcon({
           className: 'rm-pin-host',
@@ -519,7 +523,8 @@ const RouteMap = (() => {
           const c = getCachedCoord(s.clean, s.seedLat, s.seedLng);
           if (!c) { unlocatedCnt++; return; }
           locatedCnt++;
-          const pt = toDisplayCoord(c.lat, c.lng, useGcj02);
+          if (c.src === 'ai' || c.src === 'ai_geo') approxCnt++;
+          const pt = toDisplayCoord(c.lat, c.lng, useGcj02, c.coordSys);
           const shortNm = s.clean.slice(0, 8);
           lineNodes.push({ pt, rawLat: c.lat, rawLng: c.lng, name: s.clean });
           boundsPts.push(pt);
@@ -613,7 +618,8 @@ const RouteMap = (() => {
           const c = getCachedCoord(cl, isReasonableCoord(sLat, sLng, card) ? sLat : null, isReasonableCoord(sLat, sLng, card) ? sLng : null);
           if (!c) { unlocatedCnt++; return; }
           locatedCnt++;
-          const pt = toDisplayCoord(c.lat, c.lng, useGcj02);
+          if (c.src === 'ai' || c.src === 'ai_geo') approxCnt++;
+          const pt = toDisplayCoord(c.lat, c.lng, useGcj02, c.coordSys);
           poolPtByIdx.set(pi, pt);
           const shortNm = cl.slice(0, 8);
           boundsPts.push(pt);
@@ -680,6 +686,7 @@ const RouteMap = (() => {
       if (showDeck && poolUnassignedCnt > 0) parts.push(`待分配 ${poolUnassignedCnt} 处`);
       if (hubNode) parts.push(`含${hubInfo.icon}枢纽`);
       if (mainHotelNode || Object.values(dayHotels).some(Boolean)) parts.push('含🏨住宿');
+      if (approxCnt > 0) parts.push(`⚠ ${approxCnt} 处为估算坐标${useGcj02 ? '（配 AMAP_KEY 可精确到门口）' : ''}`);
       if (unlocatedCnt > 0) parts.push(`未定位 ${unlocatedCnt} 处`);
       if (relaxCnt > 0) parts.push(`休整 ${relaxCnt} 项`);
       statusEl.textContent = parts.join(' · ');
@@ -811,6 +818,17 @@ const RouteMap = (() => {
         hostEl.appendChild(wrapEl);
       }
     };
+    if (regeoBtn) {
+      regeoBtn.onclick = () => {
+        if (geocoding) return;
+        // 清除当前行程的估算/旧缓存，强制重新向服务端高德/OSM 精确定位
+        Object.keys(ws.geoCache || {}).forEach(k => {
+          const v = ws.geoCache[k];
+          if (v && typeof v === 'object') v.gisChecked = false;
+        });
+        geocodeMissing(true, true);
+      };
+    }
     expBtn.onclick = () => {
       isFullscreen = !isFullscreen;
       if (isFullscreen) {
@@ -824,17 +842,20 @@ const RouteMap = (() => {
       setTimeout(() => { map.invalidateSize(); fitActiveView(); }, 80);
     };
 
-    // 先立刻用已有 AI 坐标 / 缓存渲染一遍，再后台温和补齐缺失坐标（限速防封）
+    // 先立刻用已有坐标 / 缓存渲染一遍，再后台用高德 POI / OSM 真实地理库精校升级
     setTimeout(() => { if (!destroyed) { map.invalidateSize(); redrawLayers(true); } }, 80);
 
     let geocoding = false;
-    async function geocodeMissing(fitAfter) {
+    async function geocodeMissing(fitAfter, forceRegeo = false) {
       if (destroyed || geocoding) return;
       const queue = [];
       const isOverseas = card.regionId !== 'china';
       const needsLookup = name => {
         const hit = ws.geoCache[name];
         if (!(hit && typeof hit === 'object' && isReasonableCoord(hit.lat, hit.lng, card))) return true;
+        if (forceRegeo && hit.src !== 'amap') return true;
+        // 尚未经真实地理库（高德/OSM）校验过的 AI 估算坐标，自动送服务端升级精校
+        if ((hit.src === 'ai' || hit.src === 'ai_geo' || !hit.src) && !hit.gisChecked) return true;
         return isOverseas && !hit.localName && !hit.localChecked;
       };
       if (hotelName && needsLookup(cleanPlaceName(hotelName))) {
@@ -851,9 +872,8 @@ const RouteMap = (() => {
       }
       stops.forEach(s => {
         if (s.skipGeo) return;
-        if (s.seedLat != null && s.seedLng != null) {
-          ws.geoCache[s.clean] = { lat: s.seedLat, lng: s.seedLng, src: 'ai' };
-          return;
+        if (s.seedLat != null && s.seedLng != null && !ws.geoCache[s.clean]) {
+          ws.geoCache[s.clean] = { lat: s.seedLat, lng: s.seedLng, coordSys: 'wgs84', src: 'ai' };
         }
         if (needsLookup(s.clean) && !queue.some(q => q.clean === s.clean)) {
           queue.push({ clean: s.clean, query: s.mapQuery || s.clean });
@@ -864,9 +884,8 @@ const RouteMap = (() => {
           if (!p || !p.name || p.isBuiltin) return;
           const cl = cleanPlaceName(p.name);
           if (!cl || SKIP_RE.test(cl)) return;
-          if (p.lat != null && p.lng != null && isReasonableCoord(Number(p.lat), Number(p.lng), card)) {
-            if (!ws.geoCache[cl]) ws.geoCache[cl] = { lat: Number(p.lat), lng: Number(p.lng), src: 'ai', localName: p.localName || '' };
-            return;
+          if (p.lat != null && p.lng != null && isReasonableCoord(Number(p.lat), Number(p.lng), card) && !ws.geoCache[cl]) {
+            ws.geoCache[cl] = { lat: Number(p.lat), lng: Number(p.lng), coordSys: 'wgs84', src: 'ai', localName: p.localName || '' };
           }
           if (needsLookup(cl) && !queue.some(q => q.clean === cl)) {
             queue.push({ clean: cl, query: p.mapQuery || cl });
@@ -875,12 +894,13 @@ const RouteMap = (() => {
       }
       if (!queue.length) return;
       geocoding = true;
-      statusEl.textContent = `正在为 ${queue.length} 处地点智能解析真实坐标…`;
+      statusEl.textContent = `正在为 ${queue.length} 处地点校验精确坐标…`;
 
-      // 第一步：一次批量走 Gemini 坐标解析（精准识别俄/日/欧/中译地名，如“喀山站”“鲍曼步行街”）
+      // 第一步：批量走服务端精准定位（国内优先高德真实 POI，海外先翻外语再走 OSM/Photon 精校）
       let changed = false;
       try {
-        const aiMap = await geocodeBatchViaAI(queue.map(q => q.clean), card);
+        const resBatch = await geocodeBatchViaAI(queue.map(q => q.clean), card);
+        const aiMap = (resBatch && resBatch.map) || {};
         if (destroyed) return;
         const remain = [];
         queue.forEach(item => {
@@ -888,6 +908,10 @@ const RouteMap = (() => {
             ws.geoCache[item.clean] = aiMap[item.clean];
             changed = true;
           } else {
+            // 标记已尝试过真实地理库校验，避免重复死循环请求
+            if (ws.geoCache[item.clean] && typeof ws.geoCache[item.clean] === 'object') {
+              ws.geoCache[item.clean].gisChecked = true;
+            }
             remain.push(item);
           }
         });
@@ -896,12 +920,12 @@ const RouteMap = (() => {
           redrawLayers(fitAfter);
         }
 
-        // 第二步：仅对 AI 未命中的极少数项走 Photon/OSM 免费兜底
-        for (const item of remain.slice(0, 8)) {
+        // 第二步：仅对未命中项走浏览器端 Photon/OSM 兜底
+        for (const item of remain.slice(0, 6)) {
           if (destroyed) return;
           const hit = await geocodePlace(item.query, card);
           if (hit) {
-            ws.geoCache[item.clean] = hit;
+            ws.geoCache[item.clean] = { ...hit, coordSys: 'wgs84', gisChecked: true };
             changed = true;
             if (!destroyed) redrawLayers(fitAfter);
           }
