@@ -1337,6 +1337,7 @@ const CastWorkspace = (() => {
             <span>📅 ${formatCNDate(ws.startDate)}–${endDateShort} · ${ws.days}天${Math.max(1, ws.days - 1)}晚 · ${ws.companions.mode}${ws.companions.count}人</span>
             <span>✈ ${inferOriginRoute(card, ws)}</span>
             ${hotelTxt ? `<span>🏨 ${hotelTxt} <a class="ws-ms-link" href="${buildPlaceNavUrl(card, `${card.title} ${hotelTxt}`)}" target="_blank" rel="noopener">导航</a></span>` : ''}
+            <button type="button" class="ws-btn-secondary ws-export-inline" id="ws-ready-export">📄 导出攻略</button>
           </div>
           <div class="ws-ready-split">
             <div class="ws-map-card"><div id="ws-route-map-host"></div></div>
@@ -1349,9 +1350,10 @@ const CastWorkspace = (() => {
                 ${ms.map(m => `<span class="${m.done ? 'is-ok' : ''}">${m.done ? '✓' : '○'} ${m.title}</span>`).join('')}
               </div>
               <div class="ws-ready-more-actions">
+                <button type="button" class="ws-btn-secondary" id="ws-ready-export2">📄 导出含地图攻略</button>
                 <button type="button" class="ws-btn-ghost" id="ws-ready-ics">📅 导出手机日历</button>
                 <button type="button" class="ws-btn-ghost" id="ws-ready-poster">✦ 邀约海报</button>
-                <button type="button" class="ws-btn-secondary" id="ws-ready-to-edit">✎ 切回编辑态修改行程</button>
+                <button type="button" class="ws-btn-ghost" id="ws-ready-to-edit">✎ 切回编辑态</button>
               </div>
             </div>
           </details>`;
@@ -1373,6 +1375,7 @@ const CastWorkspace = (() => {
               <button type="button" class="ws-tb-icon-btn" id="ws-more-btn" title="更多操作">···</button>
               ${showMoreMenu ? `
                 <div class="ws-more-popover" id="ws-more-pop">
+                  <button type="button" id="ws-menu-guide">📄 导出完整攻略（含地图）</button>
                   <button type="button" id="ws-menu-poster">✦ 生成微信邀约海报</button>
                   <button type="button" id="ws-menu-setup">📅 修改档期与同行人</button>
                   <button type="button" id="ws-menu-ics">📆 导出手机日历提醒</button>
@@ -1443,6 +1446,16 @@ const CastWorkspace = (() => {
       if (readyToEditBtn) readyToEditBtn.onclick = () => { readyMode = false; editingSetup = false; render(true); };
       const backReadyBtn = ov.querySelector('#ws-back-ready');
       if (backReadyBtn) backReadyBtn.onclick = () => { readyMode = true; editingSetup = false; showMoreMenu = false; render(true); };
+      const openExportGuide = () => {
+        persist();
+        if (typeof TripGuideExport !== 'undefined') TripGuideExport.openModal(card, ws, wxCached);
+      };
+      const rExp1 = ov.querySelector('#ws-ready-export');
+      if (rExp1) rExp1.onclick = openExportGuide;
+      const rExp2 = ov.querySelector('#ws-ready-export2');
+      if (rExp2) rExp2.onclick = openExportGuide;
+      const mGuide = ov.querySelector('#ws-menu-guide');
+      if (mGuide) mGuide.onclick = () => { showMoreMenu = false; render(); openExportGuide(); };
       const rIcsBtn = ov.querySelector('#ws-ready-ics');
       if (rIcsBtn) rIcsBtn.onclick = () => { persist(); exportTripICS(card, ws); };
       const rPosterBtn = ov.querySelector('#ws-ready-poster');

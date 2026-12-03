@@ -1656,3 +1656,46 @@ body.ws-open #map-bg-wrap { visibility: hidden !important; }
   .ws-map-card { position: static; }
   .rm-canvas { height: 280px; }
 }
+
+/* 地图分区域视角栏 + 地名防重叠标签 + 虚线距离交通标牌 + 攻略导出弹窗 */
+.rm-zone-bar {
+  display: flex; align-items: center; gap: 6px; padding: 6px 10px;
+  overflow-x: auto; scrollbar-width: none;
+  background: #0a0f1d; border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+.rm-zone-bar::-webkit-scrollbar { display: none; }
+.rm-zone-lbl { font-size: 11px; color: #94a3b8; white-space: nowrap; flex-shrink: 0; }
+.rm-zpill {
+  flex-shrink: 0; display: inline-flex; align-items: center; gap: 4px;
+  padding: 3px 9px; border-radius: 7px; cursor: pointer; font-size: 11.5px; font-weight: 600;
+  background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.12); color: #cbd5e1;
+}
+.rm-zpill em { font-style: normal; font-size: 10.5px; color: #7ef2d6; }
+.rm-zpill.on { background: rgba(45, 212, 191, 0.18); border-color: #7ef2d6; color: #ffffff; }
+
+.rm-pin-wrap { position: relative; display: inline-flex; align-items: center; overflow: visible; }
+.rm-pin-lbl {
+  position: absolute; left: calc(100% + 4px); top: 50%; transform: translateY(-50%);
+  white-space: nowrap; pointer-events: none;
+  padding: 2px 6px; border-radius: 5px; font-size: 11px; font-weight: 700; line-height: 1.25;
+  background: rgba(9, 13, 24, 0.88); color: #f8f2e4; border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+.rm-pin-lbl.is-hotel { border-color: rgba(253, 230, 138, 0.65); color: #fef08a; }
+.rm-pin-lbl.is-hub { border-color: rgba(125, 211, 252, 0.65); color: #bae6fd; }
+
+.rm-seg-host { background: transparent !important; border: none !important; }
+.rm-seg-badge {
+  display: inline-flex; align-items: center; justify-content: center; white-space: nowrap;
+  padding: 2px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 700;
+  background: rgba(9, 13, 24, 0.90); color: #f1f5f9; border: 1.3px solid #2dd4bf;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.50); cursor: pointer;
+}
+.ws-export-inline { margin-left: auto; padding: 5px 11px !important; font-size: 12px !important; }
+.ge-preview-box {
+  margin: 12px 0; max-height: 52vh; overflow-y: auto; border-radius: 12px;
+  border: 1px solid rgba(242, 212, 138, 0.28); background: #070a14;
+}
+.ge-preview-box img { width: 100%; display: block; }
+.ge-actions-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+@media (max-width: 520px) { .ge-actions-grid { grid-template-columns: 1fr; } }
