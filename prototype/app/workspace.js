@@ -1193,30 +1193,9 @@ const CastWorkspace = (() => {
             </div>
             ${!deckCollapsed ? `
               <div class="ws-deck-actions">
-                <button type="button" class="${deckEmpty ? 'ws-btn-primary' : 'ws-btn-secondary'}" id="ws-deck-ai-btn" style="flex:1">
-                  ${deckEmpty ? '✦ AI 推荐真实地点卡' : '✦ 继续 AI 补卡'}
-                </button>
-                <button type="button" class="ws-btn-secondary" id="ws-import-guide-btn">📥 攻略导入</button>
-                <button type="button" class="ws-btn-ghost ${showManualAdd ? 'on' : ''}" id="ws-toggle-manual">＋ 手动加卡</button>
-                <button type="button" class="ws-btn-ghost" id="ws-ai-plan-btn">整套排程</button>
+                <button type="button" class="${deckEmpty ? 'ws-btn-primary' : 'ws-btn-secondary'}" id="ws-deck-ai-btn" style="flex:1">✦ 星图推荐</button>
+                <button type="button" class="ws-btn-secondary" id="ws-import-guide-btn" style="flex:1">📥 手动导入</button>
               </div>
-              ${showManualAdd ? `
-                <div class="ws-deck-add">
-                  <input type="text" id="ws-pl-name" maxlength="24" placeholder="地名/店名（如：清水寺 / 海景网球场）"/>
-                  <input type="text" id="ws-pl-area" maxlength="18" placeholder="片区/街道（选填）"/>
-                  <div class="ws-deck-add-row">
-                    <select id="ws-pl-st" title="预估精力耗费">
-                      <option value="0">⚡0 躺平休整</option>
-                      <option value="1">⚡1 轻松短逛</option>
-                      <option value="2" selected>⚡2 常规/夜市</option>
-                      <option value="3">⚡3 核心景点</option>
-                      <option value="4">⚡4 半日深度</option>
-                      <option value="5">⚡5 远郊跳岛</option>
-                    </select>
-                    <label class="ws-rem-chk"><input type="checkbox" id="ws-pl-rem"/>远郊</label>
-                    <button type="button" class="ws-btn-secondary" id="ws-pl-add">加入</button>
-                  </div>
-                </div>` : ''}
               ${deckViewMode === 'map' ? `
                 <div class="ws-edit-map-box is-inline"><div id="ws-route-map-host"></div></div>` : `
                 <div class="ws-relax-strip">
@@ -1880,7 +1859,10 @@ const CastWorkspace = (() => {
           }
           if (p.lat != null && p.lng != null && typeof RouteMap !== 'undefined' && RouteMap.isReasonableCoord(Number(p.lat), Number(p.lng), card)) {
             const cl = RouteMap.cleanPlaceName(p.name);
-            if (cl) ws.geoCache[cl] = { lat: Number(p.lat), lng: Number(p.lng), localName: p.localName || '', localChecked: Boolean(p.localName), src: 'ai' };
+            const oldGeo = cl && ws.geoCache[cl];
+            if (cl && !(oldGeo && (oldGeo.src === 'amap' || oldGeo.src === 'osm'))) {
+              ws.geoCache[cl] = { lat: Number(p.lat), lng: Number(p.lng), localName: p.localName || '', localChecked: Boolean(p.localName), coordSys: 'wgs84', src: 'ai' };
+            }
           }
           if (targetDay) addPlaceToDay(ws, p, targetDay);
         });
@@ -1893,7 +1875,11 @@ const CastWorkspace = (() => {
       const deckAiBtn = ov.querySelector('#ws-deck-ai-btn');
       if (deckAiBtn) deckAiBtn.onclick = () => {
         if (typeof AIPlanner !== 'undefined' && AIPlanner.openPlaceDeckModal) {
-          AIPlanner.openPlaceDeckModal({ card, ws, onAddPlaces: mergePlaces });
+          AIPlanner.openPlaceDeckModal({
+            card, ws, weather: wxCached,
+            onAddPlaces: mergePlaces,
+            onApplyPlan: () => { deckViewMode = 'map'; deckCollapsed = false; persist(); render(true); }
+          });
         }
       };
       const importGuideBtn = ov.querySelector('#ws-import-guide-btn');
@@ -1902,37 +1888,12 @@ const CastWorkspace = (() => {
           AIPlanner.openGuideImportModal({ card, ws, onAddPlaces: mergePlaces });
         }
       };
-      const aiPlanBtn = ov.querySelector('#ws-ai-plan-btn');
-      if (aiPlanBtn) aiPlanBtn.onclick = () => {
-        if (typeof AIPlanner !== 'undefined') {
-          AIPlanner.openModal({ card, ws, weather: wxCached, onApply: () => { persist(); render(); } });
-        }
-      };
       const resolveBasketByKey = key => {
         if (!key) return null;
         const [kind, rawIdx] = String(key).split(':');
         const idx = Number(rawIdx);
         const src = kind === 'b' ? BUILTIN_RELAX_CARDS[idx] : ws.placeDeck[idx];
         return src ? Object.assign({}, src, { _srcKey: key }) : null;
-      };
-      const plAddBtn = ov.querySelector('#ws-pl-add');
-      if (plAddBtn) plAddBtn.onclick = () => {
-        const nm = (ov.querySelector('#ws-pl-name').value || '').trim();
-        const ar = (ov.querySelector('#ws-pl-area').value || '').trim();
-        const stVal = Number(ov.querySelector('#ws-pl-st').value);
-        const isRem = !!(ov.querySelector('#ws-pl-rem') && ov.querySelector('#ws-pl-rem').checked);
-        if (!nm) return showToast('请输入具体地点名称');
-        ws.placeDeck.push({
-          id: 'pl_' + Date.now().toString(36), name: nm, area: ar, mapQuery: `${card.title} ${nm}`,
-          cat: isRem ? '远郊跳岛' : (stVal === 0 ? '休整' : '自选'),
-          stamina: isRem ? Math.max(5, stVal) : stVal,
-          isRemote: isRem,
-          remoteTip: isRem ? '涉及远郊/跨市，建议单日仅排 1 个' : '',
-          duration: '', bookTip: ''
-        });
-        showManualAdd = false;
-        persist(); render();
-        showToast(`已加入大篮子：${nm}`);
       };
       ov.querySelectorAll('[data-del-place]').forEach(b => {
         b.onclick = e => { e.stopPropagation(); ws.placeDeck.splice(Number(b.dataset.delPlace), 1); pickedPlace = null; persist(); render(); };

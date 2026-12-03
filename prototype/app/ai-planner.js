@@ -585,10 +585,11 @@ const AIPlanner = (() => {
     return 2;
   }
 
-  function openPlaceDeckModal({ card, ws, focusArea = '', targetDay = null, onAddPlaces = null }) {
+  function openPlaceDeckModal({ card, ws, weather = null, focusArea = '', targetDay = null, onAddPlaces = null, onApplyPlan = null }) {
     const old = document.getElementById('ai-planner-overlay');
     if (old) old.remove();
 
+    let withSchedule = false; // false=仅推荐地点池 | true=一并安排逐日排期
     let areaInput = focusArea || '';
     let noteInput = '';
     let userKey = getSavedKey();
@@ -597,6 +598,7 @@ const AIPlanner = (() => {
     let errMsg = '';
     let modelUsed = '';
     let places = [];
+    let planState = null;
     const DECK_CHIPS = ['Citywalk街区', '夜市与地道美食', '运动/温泉/休闲场馆', '必去经典地标', '远郊/跳岛一日游'];
 
     const ov = document.createElement('div');
@@ -608,6 +610,43 @@ const AIPlanner = (() => {
     async function fetchDeck() {
       loading = true; errMsg = '';
       render();
+      if (withSchedule) {
+        const extra = [areaInput.trim() ? `聚焦片区：${areaInput.trim()}` : '', noteInput.trim()].filter(Boolean).join('；');
+        const payload = buildPayload(card, ws, weather, extra);
+        const res = await requestAIPlan(payload, userKey.trim());
+        loading = false;
+        if (!res.ok) {
+          errMsg = res.msg || '排期生成失败，请重试';
+          if (res.needKey) showKeyBox = true;
+        } else {
+          modelUsed = res.model || 'qwen-plus';
+          const rawPlan = res.plan;
+          planState = {
+            model: modelUsed,
+            summary: rawPlan.summary || '',
+            multiStayAlert: rawPlan.multiStayAlert || '',
+            days: (rawPlan.days || []).map((d, idx) => ({
+              day: Number(d.day) || (idx + 1),
+              theme: d.theme || '',
+              stayArea: d.stayArea || '',
+              items: (d.items || []).map(it => ({
+                time: it.time || '',
+                title: it.title || '精选点位',
+                localName: it.localName || '',
+                area: it.area || '',
+                lat: Number.isFinite(Number(it.lat)) ? Number(it.lat) : null,
+                lng: Number.isFinite(Number(it.lng)) ? Number(it.lng) : null,
+                why: it.why || '',
+                rainAlt: it.rainAlt || '',
+                _picked: true,
+                _useRain: false
+              }))
+            }))
+          };
+        }
+        if (document.body.contains(ov)) render();
+        return;
+      }
       const existingNames = [
         ...(ws.placeDeck || []).map(p => p.name),
         ...(ws.dayItems || []).flatMap(d => d.anchors || [])
@@ -667,14 +706,20 @@ const AIPlanner = (() => {
       const prevModalScroll = ov.querySelector('.planner-modal') ? ov.querySelector('.planner-modal').scrollTop : 0;
       const prevListScroll = ov.querySelector('.ai-result-wrap') ? ov.querySelector('.ai-result-wrap').scrollTop : 0;
       const pickedCnt = places.filter(p => p._picked).length;
+      const planPickedCnt = planState ? planState.days.reduce((sum, d) => sum + d.items.filter(it => it._picked).length, 0) : 0;
 
       ov.innerHTML = `
-        <div class="planner-modal pl-clean-modal ai-plan-modal" style="max-width:740px">
+        <div class="planner-modal pl-clean-modal ai-plan-modal" style="max-width:760px">
           <div class="pl-head">
             <div>
-              <h2 class="serif">✦ 必去真实地点卡 · ${escHtml(card.title)}${targetDay ? `（Day ${targetDay}）` : ''}</h2>
+              <h2 class="serif">✦ 星图推荐 · ${escHtml(card.title)}</h2>
             </div>
             <button type="button" class="pl-close" id="pd-x">×</button>
+          </div>
+
+          <div class="ws-seg-tabs" style="margin:10px 0 8px">
+            <button type="button" class="ws-seg-tab ${!withSchedule ? 'on' : ''}" data-sr-sched="0">🗺 仅推荐地点池</button>
+            <button type="button" class="ws-seg-tab ${withSchedule ? 'on' : ''}" data-sr-sched="1">📅 一并安排逐日排期</button>
           </div>
 
           <div class="ai-pref-box">
@@ -682,25 +727,25 @@ const AIPlanner = (() => {
               ${DECK_CHIPS.map(ch => `<button type="button" class="mini-btn ${noteInput.includes(ch) ? 'on' : ''}" data-pd-chip="${ch}">＋ ${ch}</button>`).join('')}
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap">
-              <input type="text" id="pd-area" class="arc-input" style="flex:1;min-width:170px" value="${escHtml(areaInput)}" placeholder="限定片区/关键词（选填，如：东山区 / 岚山 / 海滨）"/>
-              <input type="text" id="pd-note" class="arc-input" style="flex:1;min-width:160px" value="${escHtml(noteInput)}" placeholder="偏好（如：海景网球场 / 夜市 / 少爬坡）"/>
+              <input type="text" id="pd-area" class="arc-input" style="flex:1;min-width:160px" value="${escHtml(areaInput)}" placeholder="限定片区/关键词（选填）"/>
+              <input type="text" id="pd-note" class="arc-input" style="flex:1;min-width:160px" value="${escHtml(noteInput)}" placeholder="偏好（如：夜市 / 少爬坡 / 温泉）"/>
               <button type="button" class="craft-btn craft-gold" id="pd-run" style="padding:8px 16px;min-height:40px;font-size:13.5px;white-space:nowrap" ${loading ? 'disabled' : ''}>
-                ${loading ? '✦ 检索实体地点...' : (places.length ? '↻ 再补一批' : '✦ 获取真实地点卡')}
+                ${loading ? '✦ 推演中...' : (withSchedule ? (planState ? '↻ 重新排期' : '✦ 生成逐日排期') : (places.length ? '↻ 再补一批' : '✦ 获取推荐地点'))}
               </button>
             </div>
             ${showKeyBox ? `
               <div class="ai-key-box">
                 <div style="display:flex;gap:8px;flex-wrap:wrap">
-                  <input type="password" id="pd-key" class="arc-input" style="flex:1" value="${escHtml(userKey)}" placeholder="填入个人 Gemini Key（若 Cloudflare 尚未配好）"/>
+                  <input type="password" id="pd-key" class="arc-input" style="flex:1" value="${escHtml(userKey)}" placeholder="sk-... 或 AIzaSy..."/>
                   <button type="button" class="mini-btn on" id="pd-save-key">保存本机 Key</button>
                 </div>
               </div>` : ''}
           </div>
 
           ${errMsg ? `<div class="ai-err-box">⚠ ${escHtml(errMsg)}</div>` : ''}
-          ${loading ? `<div class="ai-loading-box"><div class="ai-spinner"></div><p class="serif">正在筛选【${escHtml(card.title)}】真实可导航的具体地点...</p></div>` : ''}
+          ${loading ? `<div class="ai-loading-box"><div class="ai-spinner"></div><p class="serif">${withSchedule ? `正在为【${escHtml(card.title)}】编排 ${ws.days || 3} 天顺路日程...` : `正在筛选【${escHtml(card.title)}】真实地点...`}</p></div>` : ''}
 
-          ${places.length && !loading ? `
+          ${!withSchedule && places.length && !loading ? `
             <div class="ai-result-wrap">
               <div style="font-size:12px;color:#9cf5df;margin-bottom:8px">✦ ${places.length} 处真实地点 · ${escHtml(modelUsed)}</div>
               <div class="ai-cand-grid">
@@ -721,11 +766,44 @@ const AIPlanner = (() => {
               </div>
             </div>` : ''}
 
+          ${withSchedule && planState && !loading ? `
+            <div class="ai-result-wrap">
+              ${planState.summary ? `<div class="ai-summary-bar"><strong class="serif">✦ 策展策略（${escHtml(planState.model)}）</strong><p>${escHtml(planState.summary)}</p></div>` : ''}
+              ${planState.multiStayAlert ? `<div class="ws-remote-alert" style="margin:0 0 10px;line-height:1.5">🏨 <strong>换宿建议：</strong>${escHtml(planState.multiStayAlert)}</div>` : ''}
+              <div class="ai-days-list">
+                ${planState.days.map((d, di) => `
+                  <div class="ai-day-group">
+                    <div class="ai-day-hd">
+                      <strong>${fmtDayHead(ws.startDate, di)}</strong>
+                      <span>${escHtml(d.theme)}</span>
+                      ${d.stayArea ? `<span style="margin-left:auto;font-size:11.5px;color:#fde68a">🏨 宿：${escHtml(d.stayArea)}</span>` : ''}
+                    </div>
+                    <div class="ai-cand-grid">
+                      ${d.items.map((it, ii) => `
+                        <div class="ai-cand-card ${it._picked ? 'is-picked' : ''}" data-sr-plan-toggle="${di}:${ii}">
+                          <div class="ai-cand-top">
+                            <span class="ai-cand-time">${escHtml(it.time || '建议时段')}</span>
+                            <span class="ai-cand-chk">${it._picked ? '✓ 已选' : '＋ 选入'}</span>
+                          </div>
+                          <div class="ai-cand-title">${escHtml(it._useRain && it.rainAlt ? it.rainAlt : it.title)}</div>
+                          ${it.area ? `<div class="ai-cand-area">📍 ${escHtml(it.area)}</div>` : ''}
+                          ${it.why ? `<div class="ai-cand-why">${escHtml(it.why)}</div>` : ''}
+                          ${it.rainAlt ? `<button type="button" class="ai-rain-btn ${it._useRain ? 'on' : ''}" data-sr-rain="${di}:${ii}">🌧 雨天换：${escHtml(it.rainAlt)}</button>` : ''}
+                        </div>`).join('')}
+                    </div>
+                  </div>`).join('')}
+              </div>
+            </div>` : ''}
+
           <div class="modal-footer-bar">
-            <button type="button" class="craft-btn back-btn" id="pd-close">← 返回工作台</button>
-            ${places.length && !loading ? `
+            <button type="button" class="craft-btn back-btn" id="pd-close">← 返回</button>
+            ${!withSchedule && places.length && !loading ? `
               <button type="button" class="craft-btn craft-gold" id="pd-apply" style="padding:10px 20px;min-height:44px;font-size:14.5px">
-                ✦ ${targetDay ? `加入篮子并直接放入 Day ${targetDay}（${pickedCnt}项）` : `装入必去地点篮子（${pickedCnt}张）`}
+                ✦ 装入地点池并在地图查看（${pickedCnt}处）
+              </button>` : ''}
+            ${withSchedule && planState && !loading ? `
+              <button type="button" class="craft-btn craft-gold" id="pd-apply-plan" style="padding:10px 20px;min-height:44px;font-size:14.5px">
+                ✦ 写入逐日行程（共 ${planPickedCnt} 项）
               </button>` : ''}
           </div>
         </div>`;
@@ -735,6 +813,15 @@ const AIPlanner = (() => {
       ov.onclick = e => { if (e.target === ov) close(); };
       ov.querySelector('#pd-x').onclick = close;
       ov.querySelector('#pd-close').onclick = close;
+      ov.querySelectorAll('[data-sr-sched]').forEach(btn => {
+        btn.onclick = () => {
+          const next = btn.dataset.srSched === '1';
+          if (withSchedule === next) return;
+          withSchedule = next;
+          errMsg = '';
+          render();
+        };
+      });
       ov.querySelector('#pd-area').oninput = e => { areaInput = e.target.value; };
       ov.querySelector('#pd-note').oninput = e => { noteInput = e.target.value; };
       ov.querySelectorAll('[data-pd-chip]').forEach(btn => {
@@ -760,16 +847,44 @@ const AIPlanner = (() => {
           if (chk) chk.textContent = places[idx]._picked ? '✓ 已选' : '＋ 选入';
           const cnt = places.filter(p => p._picked).length;
           const ap = ov.querySelector('#pd-apply');
-          if (ap) ap.textContent = `✦ ${targetDay ? `加入篮子并直接放入 Day ${targetDay}（${cnt}项）` : `装入必去地点篮子（${cnt}张）`}`;
+          if (ap) ap.textContent = `✦ 装入地点池并在地图查看（${cnt}处）`;
+        };
+      });
+      ov.querySelectorAll('[data-sr-plan-toggle]').forEach(el => {
+        el.onclick = e => {
+          if (e.target.closest('[data-sr-rain]')) return;
+          const [di, ii] = el.dataset.srPlanToggle.split(':').map(Number);
+          const it = planState && planState.days[di] && planState.days[di].items[ii];
+          if (!it) return;
+          it._picked = !it._picked;
+          render();
+        };
+      });
+      ov.querySelectorAll('[data-sr-rain]').forEach(btn => {
+        btn.onclick = e => {
+          e.stopPropagation();
+          const [di, ii] = btn.dataset.srRain.split(':').map(Number);
+          const it = planState && planState.days[di] && planState.days[di].items[ii];
+          if (!it) return;
+          it._useRain = !it._useRain;
+          render();
         };
       });
 
       const apBtn = ov.querySelector('#pd-apply');
       if (apBtn) apBtn.onclick = () => {
         const chosen = places.filter(p => p._picked).map(({ _picked, ...rest }) => rest);
-        if (!chosen.length) return showToast('请至少选择 1 张地点卡');
+        if (!chosen.length) return showToast('请至少选择 1 处地点');
         close();
         if (onAddPlaces) onAddPlaces(chosen, targetDay);
+      };
+      const apPlanBtn = ov.querySelector('#pd-apply-plan');
+      if (apPlanBtn) apPlanBtn.onclick = () => {
+        if (!planPickedCnt) return showToast('请至少保留 1 项日程');
+        applyPlanToWorkspace(ws, planState);
+        close();
+        showToast(`已写入 ${planPickedCnt} 项逐日排期`);
+        if (onApplyPlan) onApplyPlan(planState);
       };
 
       const nm = ov.querySelector('.planner-modal');
@@ -779,8 +894,6 @@ const AIPlanner = (() => {
     }
 
     render();
-    // 若用户直接点开（且之前没有拉过），自动发起一次静默拉取，一步到位！
-    fetchDeck();
   }
 
   function openStayRecommendModal({ card, ws, onApplied = null }) {
@@ -1004,6 +1117,7 @@ const AIPlanner = (() => {
     const old = document.getElementById('ai-planner-overlay');
     if (old) old.remove();
 
+    let importTab = 'guide'; // 'guide' | 'manual'
     let rawText = '';
     let images = []; // [{ base64, name }]
     let loading = false;
@@ -1011,6 +1125,8 @@ const AIPlanner = (() => {
     let warnNote = '';
     let modelUsed = '';
     let places = [];
+    let manualList = [];
+    let mName = '', mArea = '', mSt = 2, mRem = false;
 
     const ov = document.createElement('div');
     ov.id = 'ai-planner-overlay';
@@ -1091,11 +1207,17 @@ const AIPlanner = (() => {
         <div class="planner-modal pl-clean-modal ai-plan-modal" style="max-width:740px">
           <div class="pl-head">
             <div>
-              <h2 class="serif">📥 导入三方攻略 · ${escHtml(card.title)}</h2>
+              <h2 class="serif">📥 手动导入 · ${escHtml(card.title)}</h2>
             </div>
             <button type="button" class="pl-close" id="gi-x">×</button>
           </div>
 
+          <div class="ws-seg-tabs" style="margin:10px 0 8px">
+            <button type="button" class="ws-seg-tab ${importTab === 'guide' ? 'on' : ''}" data-gi-tab="guide">📄 攻略导入（链接/正文/截图）</button>
+            <button type="button" class="ws-seg-tab ${importTab === 'manual' ? 'on' : ''}" data-gi-tab="manual">✎ 手动加卡${manualList.length ? ` (${manualList.length})` : ''}</button>
+          </div>
+
+          ${importTab === 'guide' ? `
           <div class="ai-pref-box">
             <textarea id="gi-text" rows="4" class="arc-input" placeholder="粘贴小红书分享口令 / 公众号或游记链接，或直接粘贴攻略正文...">${escHtml(rawText)}</textarea>
             <div class="gi-bar">
@@ -1143,12 +1265,46 @@ const AIPlanner = (() => {
                   </div>`).join('')}
               </div>
             </div>` : ''}
+          ` : `
+          <div class="ai-pref-box" style="display:flex;flex-direction:column;gap:9px">
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <input type="text" id="gm-name" class="arc-input" style="flex:1.4;min-width:170px" maxlength="28" value="${escHtml(mName)}" placeholder="地名 / 店名（如：清水寺 / 丹顶鹤湿地）"/>
+              <input type="text" id="gm-area" class="arc-input" style="flex:1;min-width:130px" maxlength="18" value="${escHtml(mArea)}" placeholder="片区/街道（选填）"/>
+            </div>
+            <div class="ws-deck-add-row" style="flex-wrap:wrap">
+              <select id="gm-st" class="arc-input" style="flex:1;min-width:140px">
+                <option value="0" ${mSt === 0 ? 'selected' : ''}>⚡0 躺平休整</option>
+                <option value="1" ${mSt === 1 ? 'selected' : ''}>⚡1 轻松短逛</option>
+                <option value="2" ${mSt === 2 ? 'selected' : ''}>⚡2 常规/夜市</option>
+                <option value="3" ${mSt === 3 ? 'selected' : ''}>⚡3 核心景点</option>
+                <option value="4" ${mSt === 4 ? 'selected' : ''}>⚡4 半日深度</option>
+                <option value="5" ${mSt === 5 ? 'selected' : ''}>⚡5 远郊跳岛</option>
+              </select>
+              <label class="ws-rem-chk"><input type="checkbox" id="gm-rem" ${mRem ? 'checked' : ''}/>远郊</label>
+              <button type="button" class="ws-btn-secondary" id="gm-add-more">＋ 暂存并继续加下一条</button>
+            </div>
+            ${manualList.length ? `
+              <div class="ws-chip-cloud" style="margin-top:4px">
+                ${manualList.map((p, i) => `
+                  <div class="ws-place-chip">
+                    <span class="ws-pch-nm">${escHtml(p.name)}</span>
+                    <em class="ws-pch-st">⚡${p.stamina}</em>
+                    ${p.isRemote ? `<em class="ws-pch-rem">远</em>` : ''}
+                    <button type="button" class="ws-pch-del" data-gm-del="${i}">×</button>
+                  </div>`).join('')}
+              </div>` : ''}
+          </div>
+          `}
 
           <div class="modal-footer-bar">
             <button type="button" class="craft-btn back-btn" id="gi-close">← 返回</button>
-            ${places.length && !loading ? `
+            ${importTab === 'guide' && places.length && !loading ? `
               <button type="button" class="craft-btn craft-gold" id="gi-apply" style="padding:10px 20px;min-height:44px;font-size:14.5px">
-                ✦ 装入活动池并在地图查看（${pickedCnt}处）
+                ✦ 装入地点池并在地图查看（${pickedCnt}处）
+              </button>` : ''}
+            ${importTab === 'manual' ? `
+              <button type="button" class="craft-btn craft-gold" id="gm-apply" style="padding:10px 20px;min-height:44px;font-size:14.5px">
+                ✦ 加入地点池并在地图查看${manualList.length ? `（${manualList.length}${mName.trim() ? '+1' : ''}处）` : ''}
               </button>` : ''}
           </div>
         </div>`;
@@ -1158,52 +1314,103 @@ const AIPlanner = (() => {
       ov.onclick = e => { if (e.target === ov) close(); };
       ov.querySelector('#gi-x').onclick = close;
       ov.querySelector('#gi-close').onclick = close;
-      const ta = ov.querySelector('#gi-text');
-      if (ta) ta.oninput = e => { rawText = e.target.value; };
-      const fileInp = ov.querySelector('#gi-file');
-      const addImgBtn = ov.querySelector('#gi-add-img');
-      if (addImgBtn && fileInp) {
-        addImgBtn.onclick = () => fileInp.click();
-        fileInp.onchange = async () => {
-          const pickedFiles = Array.from(fileInp.files || []).slice(0, Math.max(0, 3 - images.length));
-          for (const f of pickedFiles) {
-            try {
-              const b64 = await compressGuideImage(f, 1280);
-              images.push({ base64: b64, name: f.name || 'img' });
-            } catch (_) {}
-          }
+      ov.querySelectorAll('[data-gi-tab]').forEach(btn => {
+        btn.onclick = () => { importTab = btn.dataset.giTab; errMsg = ''; render(); };
+      });
+
+      const buildManualItem = () => {
+        const nm = mName.trim();
+        if (!nm) return null;
+        return {
+          id: 'pl_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+          name: nm,
+          area: mArea.trim(),
+          mapQuery: `${card.title} ${nm}`,
+          cat: mRem ? '远郊跳岛' : (mSt === 0 ? '休整' : '自选'),
+          stamina: mRem ? Math.max(5, mSt) : mSt,
+          isRemote: mRem,
+          remoteTip: mRem ? '涉及远郊/跨市，单日建议仅排 1 个' : '',
+          duration: '',
+          bookTip: ''
+        };
+      };
+
+      if (importTab === 'guide') {
+        const ta = ov.querySelector('#gi-text');
+        if (ta) ta.oninput = e => { rawText = e.target.value; };
+        const fileInp = ov.querySelector('#gi-file');
+        const addImgBtn = ov.querySelector('#gi-add-img');
+        if (addImgBtn && fileInp) {
+          addImgBtn.onclick = () => fileInp.click();
+          fileInp.onchange = async () => {
+            const pickedFiles = Array.from(fileInp.files || []).slice(0, Math.max(0, 3 - images.length));
+            for (const f of pickedFiles) {
+              try {
+                const b64 = await compressGuideImage(f, 1280);
+                images.push({ base64: b64, name: f.name || 'img' });
+              } catch (_) {}
+            }
+            render();
+          };
+        }
+        ov.querySelectorAll('[data-gi-del]').forEach(btn => {
+          btn.onclick = () => { images.splice(Number(btn.dataset.giDel), 1); render(); };
+        });
+        const runBtn = ov.querySelector('#gi-run');
+        if (runBtn) runBtn.onclick = runExtract;
+        const tgAll = ov.querySelector('#gi-toggle-all');
+        if (tgAll) tgAll.onclick = () => {
+          const allOn = places.every(p => p._picked);
+          places.forEach(p => { p._picked = !allOn; });
           render();
         };
-      }
-      ov.querySelectorAll('[data-gi-del]').forEach(btn => {
-        btn.onclick = () => { images.splice(Number(btn.dataset.giDel), 1); render(); };
-      });
-      ov.querySelector('#gi-run').onclick = runExtract;
-      const tgAll = ov.querySelector('#gi-toggle-all');
-      if (tgAll) tgAll.onclick = () => {
-        const allOn = places.every(p => p._picked);
-        places.forEach(p => { p._picked = !allOn; });
-        render();
-      };
-      ov.querySelectorAll('[data-gi-toggle]').forEach(el => {
-        el.onclick = () => {
-          const idx = Number(el.dataset.giToggle);
-          places[idx]._picked = !places[idx]._picked;
-          el.classList.toggle('is-picked', places[idx]._picked);
-          const chk = el.querySelector('.ai-cand-chk');
-          if (chk) chk.textContent = places[idx]._picked ? '✓ 已选' : '＋ 选入';
-          const cnt = places.filter(p => p._picked).length;
-          const ap = ov.querySelector('#gi-apply');
-          if (ap) ap.textContent = `✦ 装入活动池并在地图查看（${cnt}处）`;
+        ov.querySelectorAll('[data-gi-toggle]').forEach(el => {
+          el.onclick = () => {
+            const idx = Number(el.dataset.giToggle);
+            places[idx]._picked = !places[idx]._picked;
+            el.classList.toggle('is-picked', places[idx]._picked);
+            const chk = el.querySelector('.ai-cand-chk');
+            if (chk) chk.textContent = places[idx]._picked ? '✓ 已选' : '＋ 选入';
+            const cnt = places.filter(p => p._picked).length;
+            const ap = ov.querySelector('#gi-apply');
+            if (ap) ap.textContent = `✦ 装入地点池并在地图查看（${cnt}处）`;
+          };
+        });
+        const apBtn = ov.querySelector('#gi-apply');
+        if (apBtn) apBtn.onclick = () => {
+          const chosen = places.filter(p => p._picked).map(({ _picked, ...rest }) => rest);
+          if (!chosen.length) return showToast('请至少保留 1 处地点');
+          close();
+          if (onAddPlaces) onAddPlaces(chosen, null);
         };
-      });
-      const apBtn = ov.querySelector('#gi-apply');
-      if (apBtn) apBtn.onclick = () => {
-        const chosen = places.filter(p => p._picked).map(({ _picked, ...rest }) => rest);
-        if (!chosen.length) return showToast('请至少保留 1 处地点');
-        close();
-        if (onAddPlaces) onAddPlaces(chosen, null);
-      };
+      } else {
+        const mn = ov.querySelector('#gm-name'), ma = ov.querySelector('#gm-area'), ms = ov.querySelector('#gm-st'), mr = ov.querySelector('#gm-rem');
+        if (mn) mn.oninput = e => { mName = e.target.value; };
+        if (ma) ma.oninput = e => { mArea = e.target.value; };
+        if (ms) ms.onchange = e => { mSt = Number(e.target.value); };
+        if (mr) mr.onchange = e => { mRem = !!e.target.checked; };
+        const addMoreBtn = ov.querySelector('#gm-add-more');
+        if (addMoreBtn) addMoreBtn.onclick = () => {
+          const item = buildManualItem();
+          if (!item) return showToast('请先输入地点名称');
+          manualList.push(item);
+          mName = ''; mArea = ''; mSt = 2; mRem = false;
+          render();
+          const nextIn = ov.querySelector('#gm-name');
+          if (nextIn) nextIn.focus();
+        };
+        ov.querySelectorAll('[data-gm-del]').forEach(btn => {
+          btn.onclick = () => { manualList.splice(Number(btn.dataset.gmDel), 1); render(); };
+        });
+        const gmApply = ov.querySelector('#gm-apply');
+        if (gmApply) gmApply.onclick = () => {
+          const curItem = buildManualItem();
+          const finalList = curItem ? [...manualList, curItem] : [...manualList];
+          if (!finalList.length) return showToast('请输入至少 1 个地点名称');
+          close();
+          if (onAddPlaces) onAddPlaces(finalList, null);
+        };
+      }
     }
 
     render();
