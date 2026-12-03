@@ -1280,14 +1280,219 @@
 }
 .ws-ord-btns button:hover { background: rgba(126,242,214,0.22); color: #fff; }
 
-/* 横屏手机保持左右两列，仅竖屏窄屏折为上下布局 */
+/* 横屏手机保持左右两列，仅竖屏窄屏折为上下布局（彻底取消 360px 裁切限高） */
 @media (max-width: 720px) and (orientation: portrait) {
   .planner-overlay { align-items: flex-start !important; padding-top: calc(14px + env(safe-area-inset-top)) !important; }
-  .ws-planner-split { grid-template-columns: 1fr; }
-  .ws-deck-col { position: static; max-height: 360px; }
-  .ws-deck-list { grid-template-columns: 1fr 1fr; }
+  .ws-planner-split { grid-template-columns: 1fr; gap: 14px; }
+  .ws-deck-col { position: static; max-height: none; }
+  .ws-deck-scroll { overflow: visible; max-height: none; }
+  .ws-deck-list { grid-template-columns: 1fr; }
 }
 @media (max-width: 960px) and (orientation: landscape) {
-  .ws-planner-split { grid-template-columns: 290px 1fr; gap: 12px; }
-  .ws-deck-col { top: 68px; max-height: calc(100dvh - 84px); }
+  .ws-planner-split { grid-template-columns: 290px minmax(0, 1fr); gap: 12px; }
+  .ws-deck-col { top: 64px; max-height: calc(100dvh - 80px); }
+}
+
+/* ==================== 浇筑工作台减法重构：四级分层 + 线性收束 + 零横向溢出 ==================== */
+.ws-fullscreen { overflow-x: hidden !important; }
+.ws-fullscreen *, .ws-fullscreen *::before, .ws-fullscreen *::after { box-sizing: border-box; }
+
+/* L0 静默单行顶栏 */
+.ws-topbar.is-clean {
+  display: grid !important; grid-template-columns: 38px minmax(0, 1fr) 38px;
+  align-items: center; gap: 10px;
+  padding: calc(10px + env(safe-area-inset-top)) 14px 10px !important;
+  background: rgba(9, 12, 22, 0.94); border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.ws-tb-icon-btn {
+  width: 38px; height: 38px; border-radius: 10px; padding: 0; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.10);
+  color: #f0e6d2; font-size: 17px; font-weight: 700; transition: background 0.15s;
+}
+.ws-tb-icon-btn:hover { background: rgba(255, 255, 255, 0.14); color: #fff; }
+.ws-top-center { min-width: 0; }
+.ws-top-line1 { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.ws-top-line1 h2 {
+  font-size: 17px; color: #fff7e2; letter-spacing: 0.06em;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 0;
+}
+.ws-top-pct { font-size: 12px; font-weight: 700; color: #7ef2d6; flex-shrink: 0; font-variant-numeric: tabular-nums; }
+.ws-top-prog {
+  height: 4px; border-radius: 99px; background: rgba(255, 255, 255, 0.10); overflow: hidden; margin-top: 5px;
+}
+.ws-top-prog i { display: block; height: 100%; background: linear-gradient(90deg, #4ad9b8, #f3cd78); transition: width 0.3s; }
+.ws-top-more-wrap { position: relative; }
+.ws-more-popover {
+  position: absolute; right: 0; top: 44px; z-index: 60; width: 186px;
+  padding: 6px; border-radius: 12px; display: flex; flex-direction: column; gap: 3px;
+  background: #14192a; border: 1px solid rgba(242, 212, 138, 0.28);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.72);
+}
+.ws-more-popover button {
+  width: 100%; text-align: left; padding: 9px 11px; border-radius: 8px; cursor: pointer;
+  background: transparent; border: none; color: #ece2ce; font-size: 13px;
+}
+.ws-more-popover button:hover { background: rgba(255, 255, 255, 0.08); }
+.ws-more-popover button.is-gold { color: #ffe49c; font-weight: 700; border-top: 1px solid rgba(255, 255, 255, 0.08); margin-top: 3px; padding-top: 10px; }
+
+/* 主内容线性容器 */
+.ws-body.is-clean-flow {
+  display: flex !important; flex-direction: column; gap: 12px;
+  max-width: 1180px; width: 100%; margin: 0 auto; min-width: 0;
+  padding: 12px 14px calc(92px + env(safe-area-inset-bottom)) !important;
+}
+.ws-tab-panel, .ws-planner-split, .ws-sec-block, .ws-days-col, .ws-day-card, .ws-anc-item, .ws-j-row, .ws-deck-add {
+  min-width: 0 !important; max-width: 100% !important;
+}
+
+/* 顶部收起态档期摘要条 */
+.ws-trip-strip {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 9px 13px; border-radius: 11px;
+  background: rgba(255, 255, 255, 0.045); border: 1px solid rgba(255, 255, 255, 0.10);
+}
+.ws-trip-strip-info { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; min-width: 0; font-size: 12.5px; color: #bfb5a2; }
+.ws-trip-strip-info strong { color: #fff4d6; font-size: 13.5px; white-space: nowrap; }
+.ws-strip-edit {
+  background: none; border: none; color: #7ef2d6; font-size: 12.5px; font-weight: 700;
+  cursor: pointer; white-space: nowrap; padding: 3px 6px; border-radius: 6px;
+}
+.ws-strip-edit:hover { background: rgba(126, 242, 214, 0.12); }
+
+/* L1 分段视图切换器（彻底脱离按钮造型） */
+.ws-seg-tabs {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 12px;
+  background: #070a13; border: 1px solid rgba(255, 255, 255, 0.10);
+}
+.ws-seg-tab {
+  padding: 9px 10px; border-radius: 9px; border: none; cursor: pointer;
+  background: transparent; color: #958e7e; font-size: 13.5px; font-weight: 700;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; transition: all 0.16s;
+}
+.ws-seg-tab em {
+  font-style: normal; font-size: 11.5px; padding: 1px 6px; border-radius: 99px;
+  background: rgba(255, 255, 255, 0.07); color: #a79f8f; font-variant-numeric: tabular-nums;
+}
+.ws-seg-tab.on {
+  background: #1e2842; color: #ffffff; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+}
+.ws-seg-tab.on em { background: rgba(126, 242, 214, 0.20); color: #8ef5dc; }
+
+/* L2 强边界步骤大板块 */
+.ws-sec-block {
+  border-radius: 15px; padding: 14px; display: flex; flex-direction: column; gap: 11px;
+  background: #111626; border: 1.4px solid rgba(148, 163, 184, 0.22);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.36);
+}
+.ws-sec-block.is-step1 {
+  border-left: 4px solid #3cd8b6;
+  background: linear-gradient(180deg, #111c2c 0%, #0e1523 100%);
+}
+.ws-sec-block.is-step2 {
+  border-left: 4px solid #efc262; border-color: rgba(239, 194, 98, 0.28);
+  background: linear-gradient(180deg, #181a2c 0%, #111422 100%);
+}
+.ws-sec-block-hd {
+  display: flex; align-items: flex-start; gap: 10px;
+}
+.ws-sec-block-t { flex: 1; min-width: 0; }
+.ws-sec-block-t h3 { font-size: 16px; color: #fff6dc; margin: 0; line-height: 1.3; }
+.ws-sec-block-t p { font-size: 12px; color: #9fa6b8; margin: 3px 0 0; line-height: 1.4; }
+.ws-step-badge {
+  flex-shrink: 0; min-width: 24px; height: 24px; padding: 0 7px; border-radius: 7px;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 12px; font-weight: 800; background: #2eb89a; color: #041c17;
+}
+.ws-step-badge.is-gold { background: #efc262; color: #201302; }
+.ws-collapse-btn {
+  flex-shrink: 0; padding: 4px 10px; border-radius: 8px; cursor: pointer;
+  background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #cbd5e1; font-size: 12px; font-weight: 600;
+}
+
+/* L3 清晰主次按钮体系（实心主钮 / 翡翠次钮 / 轻量幽灵钮） */
+.ws-btn-primary {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  padding: 11px 18px; border-radius: 11px; border: none; cursor: pointer;
+  font-size: 14px; font-weight: 800; letter-spacing: 0.03em; white-space: nowrap;
+  background: linear-gradient(135deg, #f6d482 0%, #d4962e 100%); color: #1f1302;
+  box-shadow: 0 6px 18px rgba(218, 158, 52, 0.34); transition: transform 0.15s, filter 0.15s;
+}
+.ws-btn-primary:hover { filter: brightness(1.06); transform: translateY(-1px); }
+.ws-btn-secondary {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  padding: 8px 13px; border-radius: 10px; cursor: pointer; white-space: nowrap;
+  font-size: 13px; font-weight: 700;
+  background: rgba(60, 216, 182, 0.15); border: 1.2px solid rgba(60, 216, 182, 0.50); color: #a7ffec;
+}
+.ws-btn-secondary:hover { background: rgba(60, 216, 182, 0.26); color: #fff; }
+.ws-btn-ghost {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  padding: 8px 11px; border-radius: 10px; cursor: pointer; white-space: nowrap;
+  font-size: 12.5px; font-weight: 600;
+  background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.14); color: #d4cab4;
+}
+.ws-btn-ghost.on { border-color: #7ef2d6; color: #9cf5df; background: rgba(126, 242, 214, 0.12); }
+.ws-chip-btn {
+  padding: 6px 13px; border-radius: 9px; cursor: pointer; font-size: 13px; font-weight: 600;
+  background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.14); color: #cfc6b4;
+}
+.ws-chip-btn.on { background: rgba(239, 194, 98, 0.20); border-color: #efc262; color: #fff3cf; }
+
+/* 篮子操作行、折叠加卡表单、单行紧凑留白胶囊 */
+.ws-deck-actions { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
+.ws-deck-add {
+  display: flex; flex-direction: column; gap: 7px; padding: 10px; border-radius: 10px;
+  background: rgba(6, 9, 18, 0.65); border: 1px solid rgba(255, 255, 255, 0.10);
+}
+.ws-deck-add input[type="text"] { width: 100%; min-width: 0; }
+.ws-deck-add-row { display: flex; gap: 7px; align-items: center; flex-wrap: nowrap; min-width: 0; }
+.ws-deck-add-row select { flex: 1; min-width: 0; }
+.ws-rem-chk { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: #fda4af; white-space: nowrap; cursor: pointer; flex-shrink: 0; }
+.ws-relax-strip {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  padding: 7px 9px; border-radius: 10px; background: rgba(8, 22, 26, 0.56);
+  border: 1px dashed rgba(60, 216, 182, 0.28);
+}
+.ws-relax-lbl { font-size: 11.5px; color: #8ef5dc; font-weight: 600; }
+.ws-relax-chip {
+  padding: 4px 9px; border-radius: 999px; cursor: pointer; font-size: 12px; font-weight: 600;
+  background: rgba(20, 56, 52, 0.72); border: 1px solid rgba(126, 242, 214, 0.36); color: #dcfef6;
+  transition: all 0.15s;
+}
+.ws-relax-chip em { font-style: normal; color: #ffe59e; font-size: 11px; margin-left: 2px; }
+.ws-relax-chip.is-picked { background: #1e8f77; border-color: #fff; color: #fff; box-shadow: 0 0 12px rgba(126, 242, 214, 0.5); }
+
+/* 首次定档期向导头 & 底部行动栏 & 终局归来点亮条 */
+.ws-setup-hero {
+  padding: 12px 14px; border-radius: 14px;
+  background: linear-gradient(135deg, rgba(239, 194, 98, 0.14), rgba(60, 216, 182, 0.10));
+  border: 1px solid rgba(239, 194, 98, 0.32);
+}
+.ws-step-hd { display: flex; align-items: flex-start; gap: 10px; }
+.ws-step-hd h3 { font-size: 17px; color: #fff5d8; margin: 0; }
+.ws-step-hd p { font-size: 12px; color: #cbd5e1; margin: 3px 0 0; }
+.ws-setup-footer {
+  display: flex; gap: 10px; align-items: center; justify-content: flex-end; flex-wrap: wrap;
+  padding-top: 4px;
+}
+.ws-setup-footer .ws-btn-primary { flex: 1; min-width: 200px; }
+.ws-finish-dock {
+  position: fixed; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom));
+  transform: translateX(-50%); z-index: 250; width: min(440px, calc(100vw - 28px));
+}
+.ws-finish-dock .ws-btn-primary { width: 100%; padding: 13px 18px; font-size: 15px; }
+
+/* 彻底根治手机端输入框/弹性行撑爆视口宽度 */
+.ws-anc-inp, .ws-inp-flex, .ws-form-row input, .ws-deck-add input, .ws-deck-add select { min-width: 0 !important; max-width: 100%; }
+.ws-anc-inp { width: 0; }
+.ws-day-hd { flex-wrap: wrap; gap: 6px 8px; }
+@media (max-width: 720px) {
+  .ws-win-grid, .ws-book-grid, .ws-tip-grid { grid-template-columns: 1fr !important; }
+  .ws-ms-row { flex-wrap: wrap; gap: 8px; }
+  .ws-ms-right { width: 100%; justify-content: flex-end; }
+  .ws-leave-summary { margin-left: 0; text-align: left; width: 100%; }
+  .ws-anc-item { gap: 5px; }
+  .ws-anc-item .ws-ord-btns { display: none; }
 }

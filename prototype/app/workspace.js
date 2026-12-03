@@ -23,12 +23,9 @@ const CastWorkspace = (() => {
 
   function inferOriginRoute(card, ws) {
     if (ws.bookings && ws.bookings.transport) return ws.bookings.transport;
-    const isDom = card.regionId === 'china';
-    const isHSR = isDom && card.travelHours <= 4.5 && card.tier === 'stone';
-    const hub = isHSR ? '上海虹桥站' : (isDom ? '上海浦东/虹桥机场' : '上海浦东国际机场');
-    const dst = isHSR ? `${card.title}高铁站` : `${card.title}机场`;
+    const origin = (AtlasEngine.getProfileStats().profile.originCity) || '上海';
     const dep = ws.departTime ? `（${ws.departTime} 出发）` : '';
-    return `${hub} → ${dst}${dep}`;
+    return `${origin}出发 → ${card.title}${dep}`;
   }
 
   function renderDayLogisticsBar(card, ws, di) {
@@ -724,9 +721,23 @@ const CastWorkspace = (() => {
     }
     ws.dayItems = ensureDayItems(card, ws);
 
-    let activeTab = 'route'; // 'route'（默认首屏：行程规划）| 'timeline' | 'leave'
+    if (!ws.setupConfirmed) {
+      const hasProgress = Boolean(
+        ws.readyToDepart
+        || (ws.placeDeck && ws.placeDeck.length > 0)
+        || Object.values(ws.dayLocked || {}).some(Boolean)
+        || (ws.milestones || []).some(m => m.done)
+      );
+      if (hasProgress) ws.setupConfirmed = true;
+    }
+
+    let activeTab = 'route'; // 常态仅两页：'route'（行程规划）| 'timeline'（筹备清单）
+    let editingSetup = !ws.setupConfirmed; // 首次必经「定档期与同行」，确认后收起
+    let showMoreMenu = false;
+    let showManualAdd = false;
+    let deckCollapsed = false;
     let showReadyBanner = false;
-    let pickedPlace = null; // 触屏/点选放入态：先点篮子卡拿起，再点任意一天放入
+    let pickedPlace = null; // 触屏/点选放入态：先点篮子卡或日程卡拿起，再点目标日期放入
 
     const ov = document.createElement('div');
     ov.id = 'cast-workspace-overlay';
@@ -847,72 +858,26 @@ const CastWorkspace = (() => {
         </button>` : '';
 
       let tabBodyHtml = '';
-      if (activeTab === 'timeline') {
-        const shownUrls = new Set(ms.map(m => getMilestoneQuickLink(card, m.title)).filter(Boolean).map(q => q.url));
-        const extraLinks = prepLinks.filter(lk => !shownUrls.has(lk.url));
-        tabBodyHtml = `
-          ${readyBannerHtml}
-          <div class="ws-card">
-            <div class="ws-sec-head">
-              <div>
-                <h3 class="serif">筹备清单</h3>
-                <p>逐项勾选推进铸造进度 · 与每日行程敲定共同构成总完成度（${pct}%）</p>
-              </div>
-              <button type="button" class="seg-pill on" id="ws-ics-btn">📅 导出手机日历提醒</button>
-            </div>
-            <div class="ws-ms-list">
-              ${ms.map((m, idx) => {
-                const targetDate = m.offsetDays > 0 ? formatCNDate(addDaysISO(ws.startDate, -m.offsetDays)) : formatCNDate(ws.startDate);
-                const qLink = getMilestoneQuickLink(card, m.title);
-                return `
-                  <div class="ws-ms-row ${m.done ? 'is-done' : ''}">
-                    <label class="ws-ms-check">
-                      <input type="checkbox" data-ms-toggle="${idx}" ${m.done ? 'checked' : ''}/>
-                      <span class="ws-ms-tag">${m.offsetDays > 0 ? `T-${m.offsetDays}天` : '出发日'} · ${targetDate}</span>
-                      <span class="ws-ms-title">${m.title}</span>
-                    </label>
-                    <div class="ws-ms-right">
-                      ${qLink ? `<a class="ws-ms-link" href="${qLink.url}" target="_blank" rel="noopener">${qLink.label}</a>` : ''}
-                      <select class="ws-owner-sel" data-ms-owner="${idx}" title="指派负责人">
-                        ${members.map(mb => `<option value="${mb.replaceAll('"', '')}" ${m.owner === mb ? 'selected' : ''}>${mb}</option>`).join('')}
-                      </select>
-                      <button type="button" class="ws-del-btn" data-ms-del="${idx}" title="移除">×</button>
-                    </div>
-                  </div>`;
-              }).join('')}
-            </div>
-            <div class="ws-add-row">
-              <input type="number" id="ws-new-off" min="0" max="180" value="7" class="ws-inp-sm" title="提前几天提醒"/>
-              <input type="text" id="ws-new-txt" maxlength="40" placeholder="新增筹备项（如：换日元 / 约米其林 / 租相机）..." class="ws-inp-flex"/>
-              <button type="button" class="seg-pill" id="ws-add-ms">＋ 添加</button>
-            </div>
-            ${extraLinks.length ? `
-              <details class="ws-more-links">
-                <summary>↗ 更多行前补充入口（${extraLinks.length} 项未在上方清单列出的官网）</summary>
-                <div class="ws-prep-links">
-                  ${extraLinks.map(lk => `<a class="ws-prep-chip" href="${lk.url}" target="_blank" rel="noopener"><span>${lk.cat}</span><strong>${lk.label} ↗</strong></a>`).join('')}
-                </div>
-              </details>` : ''}
-          </div>
-          <div class="ws-card" id="ws-live-weather-box">
-            <div class="ws-sec-head" style="margin-bottom:10px">
-              <div>
-                <h3 class="serif">行程逐日天气 · ${card.title}</h3>
-                <p id="ws-wx-badge">${wxCached ? wxCached.badge : `正在按坐标 (${card.lat.toFixed(1)}, ${card.lng.toFixed(1)}) 查询 ${ws.startDate} 实况气象...`}</p>
-              </div>
-              <a class="ws-ms-link" href="https://www.qweather.com/" target="_blank" rel="noopener">和风天气↗</a>
-            </div>
-            <div id="ws-wx-body">${renderWeatherStripHTML(wxCached, cli, info.month, card)}</div>
-          </div>`;
-      } else if (activeTab === 'leave') {
+      if (editingSetup) {
         const bestWins = findBestLeaveWindows(card, ws.days);
         const modes = ['独行', '双人', '好友', '家人'];
+        const isFirstSetup = !ws.setupConfirmed;
         tabBodyHtml = `
-          <div class="ws-card">
-            <div class="ws-sec-head">
+          <div class="ws-setup-hero">
+            <div class="ws-step-hd">
+              <span class="ws-step-badge is-gold">${isFirstSetup ? 'STEP 1' : '修改'}</span>
               <div>
-                <h3 class="serif">未来 6 个月 · 智能拼假窗口 Top 3</h3>
-                <p>综合法定假、季节炫彩与当前购票周期估算往返票价区间，点击一键套用</p>
+                <h3 class="serif">${isFirstSetup ? '先定出发档期与同行人' : '调整出发日期与同行人'}</h3>
+                <p>${isFirstSetup ? '定好日期和人数后会自动收起到顶部，接下来专心排行程与清待办' : '调整后点击确认即可收起，继续行程排布'}</p>
+              </div>
+            </div>
+          </div>
+          <div class="ws-sec-block is-step1">
+            <div class="ws-sec-block-hd">
+              <span class="ws-step-badge">1</span>
+              <div class="ws-sec-block-t">
+                <h3 class="serif">选择出发窗口与天数</h3>
+                <p>推荐未来 6 个月最优拼假窗口，点击一键套用</p>
               </div>
             </div>
             <div class="ws-win-grid">
@@ -938,28 +903,106 @@ const CastWorkspace = (() => {
               </div>
             </div>
           </div>
-          <div class="ws-card">
-            <div class="ws-sec-head">
-              <div><h3 class="serif">同行人与预算分摊</h3><p>设定几人一起去，自动折算总预算并支持生成微信邀约海报</p></div>
-              <button type="button" class="seg-pill on" id="ws-poster-btn">✦ 生成微信邀约海报</button>
+          <div class="ws-sec-block is-step2">
+            <div class="ws-sec-block-hd">
+              <span class="ws-step-badge is-gold">2</span>
+              <div class="ws-sec-block-t">
+                <h3 class="serif">同行人与预算</h3>
+                <p>设定出行人数，可顺手生成微信邀约海报拉人</p>
+              </div>
             </div>
             <div class="ws-mode-bar">
-              ${modes.map(md => `<button type="button" class="mini-btn ${ws.companions.mode === md ? 'on' : ''}" data-comp-mode="${md}">${md}</button>`).join('')}
+              ${modes.map(md => `<button type="button" class="ws-chip-btn ${ws.companions.mode === md ? 'on' : ''}" data-comp-mode="${md}">${md}</button>`).join('')}
               <div class="pl-stepper" style="margin-left:auto"><button type="button" id="ws-cm">−</button><strong>${ws.companions.count} 人</strong><button type="button" id="ws-cp">＋</button></div>
             </div>
-            <div class="ws-form-row" style="margin-top:12px">
-              <label class="pl-field" style="flex:1"><span>同行成员昵称（逗号分隔，可指派给时间轴待办）</span>
+            <div class="ws-form-row" style="margin-top:10px">
+              <label class="pl-field" style="flex:1"><span>成员昵称（用于分工）</span>
                 <input type="text" id="ws-members" value="${members.join('、').replaceAll('"', '')}" placeholder="我、阿远"/>
               </label>
-              <label class="pl-field"><span>人均预算参考 ¥</span>
+              <label class="pl-field"><span>人均预算 ¥</span>
                 <input type="number" id="ws-budget" value="${perBudget}" min="200" step="100"/>
               </label>
             </div>
             <div class="ws-budget-strip">
-              <span>人均约 <strong>¥${perBudget.toLocaleString()}</strong></span>
-              <span>团队总预算（${ws.companions.count}人）<strong>¥${totalBudget.toLocaleString()}</strong></span>
-              <span>往返大交通参考 <strong>${trans.price.split('（')[0]}</strong></span>
+              <span>人均 <strong>¥${perBudget.toLocaleString()}</strong></span>
+              <span>团队总计（${ws.companions.count}人）<strong>¥${totalBudget.toLocaleString()}</strong></span>
             </div>
+          </div>
+          <div class="ws-setup-footer">
+            <button type="button" class="ws-btn-ghost" id="ws-poster-btn">✦ 生成邀约海报</button>
+            <button type="button" class="ws-btn-primary" id="ws-confirm-setup">${isFirstSetup ? '确认档期，开始规划行程 →' : '✓ 保存档期并收起'}</button>
+          </div>`;
+      } else if (activeTab === 'timeline') {
+        const shownUrls = new Set(ms.map(m => getMilestoneQuickLink(card, m.title)).filter(Boolean).map(q => q.url));
+        const extraLinks = prepLinks.filter(lk => !shownUrls.has(lk.url));
+        tabBodyHtml = `
+          ${readyBannerHtml}
+          <div class="ws-sec-block is-step1">
+            <div class="ws-sec-block-hd">
+              <span class="ws-step-badge">1</span>
+              <div class="ws-sec-block-t">
+                <h3 class="serif">已订票务与住宿</h3>
+                <p>填入或粘贴订单短信，自动同步至首尾日程与日历</p>
+              </div>
+              <button type="button" class="ws-btn-secondary" id="ws-parse-sms">✦ 短信识别</button>
+            </div>
+            <div class="ws-book-grid">
+              <label class="pl-field"><span>航班 / 高铁车次</span><input type="text" id="ws-bk-trans" value="${(ws.bookings.transport || '').replaceAll('"', '&quot;')}" placeholder="如：MU523 09:20 浦东T1 → 普吉"/></label>
+              <label class="pl-field"><span>核心住宿 / 民宿</span><input type="text" id="ws-bk-hotel" value="${(ws.bookings.hotel || '').replaceAll('"', '&quot;')}" placeholder="如：卡伦海滩度假村（可免费退）"/></label>
+            </div>
+          </div>
+          <div class="ws-sec-block is-step2">
+            <div class="ws-sec-block-hd">
+              <span class="ws-step-badge is-gold">2</span>
+              <div class="ws-sec-block-t">
+                <h3 class="serif">行前筹备清单（${doneCnt}/${ms.length}）</h3>
+                <p>逐项勾选推进完成度，与每日日程敲定实时联动</p>
+              </div>
+              <button type="button" class="ws-btn-ghost" id="ws-ics-btn">📅 导日历</button>
+            </div>
+            <div class="ws-ms-list">
+              ${ms.map((m, idx) => {
+                const targetDate = m.offsetDays > 0 ? formatCNDate(addDaysISO(ws.startDate, -m.offsetDays)) : formatCNDate(ws.startDate);
+                const qLink = getMilestoneQuickLink(card, m.title);
+                return `
+                  <div class="ws-ms-row ${m.done ? 'is-done' : ''}">
+                    <label class="ws-ms-check">
+                      <input type="checkbox" data-ms-toggle="${idx}" ${m.done ? 'checked' : ''}/>
+                      <span class="ws-ms-tag">${m.offsetDays > 0 ? `T-${m.offsetDays}天` : '出发日'} · ${targetDate}</span>
+                      <span class="ws-ms-title">${m.title}</span>
+                    </label>
+                    <div class="ws-ms-right">
+                      ${qLink ? `<a class="ws-ms-link" href="${qLink.url}" target="_blank" rel="noopener">${qLink.label}</a>` : ''}
+                      <select class="ws-owner-sel" data-ms-owner="${idx}" title="指派负责人">
+                        ${members.map(mb => `<option value="${mb.replaceAll('"', '')}" ${m.owner === mb ? 'selected' : ''}>${mb}</option>`).join('')}
+                      </select>
+                      <button type="button" class="ws-del-btn" data-ms-del="${idx}" title="移除">×</button>
+                    </div>
+                  </div>`;
+              }).join('')}
+            </div>
+            <div class="ws-add-row">
+              <input type="number" id="ws-new-off" min="0" max="180" value="7" class="ws-inp-sm" title="提前几天提醒"/>
+              <input type="text" id="ws-new-txt" maxlength="40" placeholder="新增待办（如：换外币 / 买保险 / 租设备）..." class="ws-inp-flex"/>
+              <button type="button" class="ws-btn-secondary" id="ws-add-ms">＋ 添加</button>
+            </div>
+            ${extraLinks.length ? `
+              <details class="ws-more-links">
+                <summary>↗ 更多行前实用入口（${extraLinks.length} 项）</summary>
+                <div class="ws-prep-links">
+                  ${extraLinks.map(lk => `<a class="ws-prep-chip" href="${lk.url}" target="_blank" rel="noopener"><span>${lk.cat}</span><strong>${lk.label} ↗</strong></a>`).join('')}
+                </div>
+              </details>` : ''}
+          </div>
+          <div class="ws-sec-block" id="ws-live-weather-box">
+            <div class="ws-sec-block-hd">
+              <div class="ws-sec-block-t">
+                <h3 class="serif">行程逐日天气 · ${card.title}</h3>
+                <p id="ws-wx-badge">${wxCached ? wxCached.badge : `正在查询 ${ws.startDate} 气象参考...`}</p>
+              </div>
+              <a class="ws-ms-link" href="https://www.qweather.com/" target="_blank" rel="noopener">和风天气↗</a>
+            </div>
+            <div id="ws-wx-body">${renderWeatherStripHTML(wxCached, cli, info.month, card)}</div>
           </div>`;
       } else {
         const curProf = AtlasEngine.getProfileStats().profile;
@@ -990,70 +1033,69 @@ const CastWorkspace = (() => {
               <div class="ws-pc-meta">${p.area || card.title}${p.duration ? ` · ${p.duration}` : ''}${p.bookTip ? ` · ${p.bookTip}` : ''}</div>
             </div>`;
         };
+        const renderRelaxChip = (p, srcKey) => {
+          const isPicked = pickedPlace && pickedPlace._srcKey === srcKey;
+          const shortName = p.name.replace(/（[^）]*）/g, '').slice(0, 6);
+          return `<button type="button" class="ws-relax-chip ${isPicked ? 'is-picked' : ''}" draggable="true" data-drag-key="${srcKey}" title="${p.name} · 拖入或轻点拿起">${shortName} <em>⚡${p.stamina}</em></button>`;
+        };
+        const deckEmpty = ws.placeDeck.length === 0;
         const deckHtml = `
-          <div class="ws-card ws-deck-col">
-            <div class="ws-sec-head" style="margin-bottom:8px">
-              <div>
-                <h3 class="serif">意向地点大篮子（${ws.placeDeck.length}）</h3>
-                <p>先装好想去的卡片，再<strong>直接拖入</strong>右侧日程（手机端也可点卡拿起→点某天放入）</p>
+          <div class="ws-sec-block is-step1 ws-deck-col ${deckCollapsed ? 'is-collapsed' : ''}">
+            <div class="ws-sec-block-hd">
+              <span class="ws-step-badge">1</span>
+              <div class="ws-sec-block-t">
+                <h3 class="serif">意向地点篮（${ws.placeDeck.length}）</h3>
+                <p>${deckCollapsed ? '已收起，点击展开继续挑卡或补卡' : '选好卡片后拖入下方日程，或轻点卡片拿起放入'}</p>
               </div>
+              <button type="button" class="ws-collapse-btn" id="ws-toggle-deck">${deckCollapsed ? '展开 ▾' : '收起 ▴'}</button>
             </div>
-            <div style="display:flex;gap:7px;flex-wrap:wrap;margin-bottom:10px">
-              <button type="button" class="seg-pill on" id="ws-deck-ai-btn" style="flex:1">✦ AI 推荐真实地点卡</button>
-              <button type="button" class="mini-btn" id="ws-ai-plan-btn" title="可选：直接按日整套排程">整套排程</button>
-            </div>
-            ${pickedPlace ? `
-              <div class="ws-picked-banner">
-                <span>✦ 已拿起「${pickedPlace.name}」→ 点右侧任意一天即可放入</span>
-                <button type="button" id="ws-cancel-pick">取消</button>
+            ${!deckCollapsed ? `
+              <div class="ws-deck-actions">
+                <button type="button" class="${deckEmpty ? 'ws-btn-primary' : 'ws-btn-secondary'}" id="ws-deck-ai-btn" style="flex:1">
+                  ${deckEmpty ? '✦ AI 推荐真实地点卡' : '✦ 继续 AI 补卡'}
+                </button>
+                <button type="button" class="ws-btn-ghost ${showManualAdd ? 'on' : ''}" id="ws-toggle-manual">＋ 手动加卡</button>
+                <button type="button" class="ws-btn-ghost" id="ws-ai-plan-btn" title="可选：按日整套生成">整套排程</button>
+              </div>
+              ${showManualAdd ? `
+                <div class="ws-deck-add">
+                  <input type="text" id="ws-pl-name" maxlength="24" placeholder="地名/店名（如：清水寺 / 海景网球场）"/>
+                  <input type="text" id="ws-pl-area" maxlength="18" placeholder="片区/街道（选填）"/>
+                  <div class="ws-deck-add-row">
+                    <select id="ws-pl-st" title="预估精力耗费">
+                      <option value="0">⚡0 躺平休整</option>
+                      <option value="1">⚡1 轻松短逛</option>
+                      <option value="2" selected>⚡2 常规/夜市</option>
+                      <option value="3">⚡3 核心景点</option>
+                      <option value="4">⚡4 半日深度</option>
+                      <option value="5">⚡5 远郊跳岛</option>
+                    </select>
+                    <label class="ws-rem-chk"><input type="checkbox" id="ws-pl-rem"/>远郊</label>
+                    <button type="button" class="ws-btn-secondary" id="ws-pl-add">加入</button>
+                  </div>
+                </div>` : ''}
+              <div class="ws-relax-strip">
+                <span class="ws-relax-lbl">☕ 留白：</span>
+                ${BUILTIN_RELAX_CARDS.map((p, bi) => renderRelaxChip(p, `b:${bi}`)).join('')}
+              </div>
+              <div class="ws-deck-scroll">
+                ${ws.placeDeck.length ? `
+                  <div class="ws-deck-list">
+                    ${ws.placeDeck.map((p, pi) => renderBasketCard(p, `u:${pi}`)).join('')}
+                  </div>`
+                  : `<div class="ws-deck-empty">篮子还是空的——点上方高亮按钮拉取真实地点与非景点体验卡。</div>`}
               </div>` : ''}
-            <div class="ws-deck-scroll">
-              ${ws.placeDeck.length ? `
-                <div class="ws-deck-list">
-                  ${ws.placeDeck.map((p, pi) => renderBasketCard(p, `u:${pi}`)).join('')}
-                </div>`
-                : `<div class="ws-deck-empty">篮子还是空的——点上方 <strong>「✦ AI 推荐真实地点卡」</strong> 拉取一批真实地标与非景点体验，或在下方手写添加。</div>`}
-              <div class="ws-relax-label">☕ 通用松弛与非景点留白卡（随时拖入调节精力条）</div>
-              <div class="ws-deck-list is-relax-grid">
-                ${BUILTIN_RELAX_CARDS.map((p, bi) => renderBasketCard(p, `b:${bi}`)).join('')}
-              </div>
-            </div>
-            <div class="ws-deck-add">
-              <input type="text" id="ws-pl-name" maxlength="24" placeholder="手动加卡片（如：清水寺 / 海景网球场）"/>
-              <input type="text" id="ws-pl-area" maxlength="18" placeholder="片区/街道（选填）"/>
-              <div style="display:flex;gap:6px;width:100%;align-items:center">
-                <select id="ws-pl-st" style="flex:1" title="预估精力耗费">
-                  <option value="0">⚡0 精力（躺平休整）</option>
-                  <option value="1">⚡1 精力（轻松咖啡/短逛）</option>
-                  <option value="2" selected>⚡2 精力（街区/夜市/常规）</option>
-                  <option value="3">⚡3 精力（核心景点/运动）</option>
-                  <option value="4">⚡4 精力（半日深度游）</option>
-                  <option value="5">⚡5 精力（远郊/跳岛/跨市）</option>
-                </select>
-                <label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;color:#fda4af;white-space:nowrap;cursor:pointer">
-                  <input type="checkbox" id="ws-pl-rem"/>远郊/跨市
-                </label>
-                <button type="button" class="mini-btn on" id="ws-pl-add" style="white-space:nowrap">＋ 加卡</button>
-              </div>
-            </div>
-          </div>`;
-
-        const tripSummaryBar = `
-          <div class="ws-trip-anchor-bar">
-            <span class="ws-trip-anchor-chip">📅 ${formatCNDateWithWeekday(ws.startDate)} – ${formatCNDateWithWeekday(endDateISO)} · ${ws.days}天${Math.max(1, ws.days - 1)}晚</span>
-            <span class="ws-trip-anchor-chip">✈ ${inferOriginRoute(card, ws)}</span>
-            ${ws.bookings && ws.bookings.hotel ? `<span class="ws-trip-anchor-chip is-hotel">🏨 ${ws.bookings.hotel}</span>` : ''}
           </div>`;
 
         const daysColumnHtml = !isJMode
-          ? `<div class="ws-card ws-days-col">
-              <div class="ws-sec-head" style="margin-bottom:8px">
-                <div>
-                  <h3 class="serif">逐日行程排布（已敲定 ${lockedDaysCnt} / ${ws.days} 天）</h3>
-                  <p>从左侧大篮子拖入卡片 · 可上下拖拽或点 ↑↓ 调顺序 · 留意每日精力条</p>
+          ? `<div class="ws-sec-block is-step2 ws-days-col">
+              <div class="ws-sec-block-hd">
+                <span class="ws-step-badge is-gold">2</span>
+                <div class="ws-sec-block-t">
+                  <h3 class="serif">逐日行程排布（${lockedDaysCnt}/${ws.days}天已敲定）</h3>
+                  <p>点 ⋮⋮ 拿起或拖曳换天 · 留意每日精力条，排妥后敲定本日</p>
                 </div>
               </div>
-              ${tripSummaryBar}
               <div class="ws-days-list">
                 ${ws.dayItems.map((d, di) => {
                   const dayNum = d.day;
@@ -1118,14 +1160,14 @@ const CastWorkspace = (() => {
               const cats = ['交通', '住宿', '餐饮', '门票', '购物'];
               return `
                 <div class="ws-days-col" style="display:flex;flex-direction:column;gap:14px">
-                  <div class="ws-card">
-                    <div class="ws-sec-head" style="margin-bottom:8px">
-                      <div>
-                        <h3 class="serif">J人精密时刻表（已敲定 ${lockedDaysCnt} / ${ws.days} 天）</h3>
-                        <p>已按行者档案应用 J人视图 · 从左侧大篮子拖入卡片后微调具体时刻与备注</p>
+                  <div class="ws-sec-block is-step2">
+                    <div class="ws-sec-block-hd">
+                      <span class="ws-step-badge is-gold">2</span>
+                      <div class="ws-sec-block-t">
+                        <h3 class="serif">J人精密时刻表（${lockedDaysCnt}/${ws.days}天已敲定）</h3>
+                        <p>已按行者档案应用 J人视图 · 拖入或拿起卡片后微调时段</p>
                       </div>
                     </div>
-                    ${tripSummaryBar}
                     <div class="ws-days-list">
                       ${Array.from({ length: ws.days }, (_, di) => {
                         const dayNum = di + 1;
@@ -1215,60 +1257,52 @@ const CastWorkspace = (() => {
             ${deckHtml}
             ${daysColumnHtml}
           </div>`;
-
-        tabBodyHtml += `
-          <div class="ws-card">
-            <div class="ws-sec-head">
-              <div><h3 class="serif">已订票务与住宿备忘</h3><p>填写后将自动同步至上方每日行程（Day 1 抵达 / 中途下榻 / 末日返程）及日历导出</p></div>
-              <button type="button" class="mini-btn on" id="ws-parse-sms" style="padding:6px 12px;font-size:12px">✦ 粘贴订单短信识别</button>
-            </div>
-            <div class="ws-book-grid">
-              <label class="pl-field"><span>航班 / 高铁车次</span><input type="text" id="ws-bk-trans" value="${(ws.bookings.transport || '').replaceAll('"', '&quot;')}" placeholder="如：MU523 09:20 浦东T1 → 关西"/></label>
-              <label class="pl-field"><span>核心住宿 / 民宿</span><input type="text" id="ws-bk-hotel" value="${(ws.bookings.hotel || '').replaceAll('"', '&quot;')}" placeholder="如：京都祇园某町屋（已付可退）"/></label>
-            </div>
-          </div>`;
       }
 
+      const endDateShort = formatCNDate(addDaysISO(ws.startDate, Math.max(0, ws.days - 1)));
+      const showFinishBar = isInActive && !editingSetup && !pickedPlace && (allDone || daysUntil <= 0);
       ov.innerHTML = `
-        <header class="ws-topbar">
-          <button class="craft-btn back-btn" id="ws-close">← 返回</button>
-          <div class="ws-top-title">
-            <h2 class="serif">浇筑筹备 · ${card.title}</h2>
-            <span>${TIER_META[card.tier].short} · ${'✦'.repeat(card.stars)} · ${countdownTxt}</span>
+        <header class="ws-topbar is-clean">
+          <button type="button" class="ws-tb-icon-btn" id="ws-close" title="返回">←</button>
+          <div class="ws-top-center">
+            <div class="ws-top-line1">
+              <h2 class="serif">${card.title}</h2>
+              <span class="ws-top-pct">${pct}%</span>
+            </div>
+            <div class="ws-top-prog"><i style="width:${pct}%"></i></div>
           </div>
-          <div class="ws-top-actions">
-            <button type="button" class="seg-pill" id="ws-top-poster">✦ 邀约海报</button>
-            ${isInActive ? `<button type="button" class="craft-btn craft-gold ws-lit-btn" id="ws-lit-now">${iconSpan('awaken')}<span>归来点亮</span></button>` : ''}
+          <div class="ws-top-more-wrap">
+            <button type="button" class="ws-tb-icon-btn" id="ws-more-btn" title="更多操作">···</button>
+            ${showMoreMenu ? `
+              <div class="ws-more-popover" id="ws-more-pop">
+                <button type="button" id="ws-menu-poster">✦ 生成微信邀约海报</button>
+                <button type="button" id="ws-menu-setup">📅 修改档期与同行人</button>
+                <button type="button" id="ws-menu-ics">📆 导出手机日历提醒</button>
+                ${isInActive ? `<button type="button" id="ws-menu-lit" class="is-gold">✦ 归来点亮归档</button>` : ''}
+              </div>` : ''}
           </div>
         </header>
-        <div class="ws-body ${activeTab === 'route' ? 'is-route-wide' : ''}">
-          <aside class="ws-left-col">
-            <div class="ws-card-stage">
-              ${renderFullCardHTML(card, { domId: `ws_${card.id}`, state: isInActive ? 'cast' : 'preview', activeMonth: info.month })}
-            </div>
-            <div class="ws-forge-box">
-              <div class="ws-forge-top">
-                <span class="serif" style="color:#ffe49c;font-weight:700">铸造筹备度</span>
-                <strong style="color:#8ef5dc;font-size:18px">${pct}%</strong>
+        <div class="ws-body is-clean-flow">
+          ${!editingSetup ? `
+            <div class="ws-trip-strip">
+              <div class="ws-trip-strip-info">
+                <strong>${formatCNDate(ws.startDate)}–${endDateShort}</strong>
+                <span>${ws.days}天${Math.max(1, ws.days - 1)}晚 · ${ws.companions.mode}${ws.companions.count}人 · ${countdownTxt}</span>
               </div>
-              <div class="ws-forge-track"><div class="ws-forge-fill" style="width:${pct}%"></div></div>
-              <div class="ws-forge-meta">
-                <span>日程已敲定 ${lockedDaysCnt}/${ws.days}天 · 清单 ${doneCnt}/${ms.length}项</span>
-                <span>${nextMs ? `下一步：${nextMs.title}` : '✦ 日程与清单全部就绪，随时启程！'}</span>
-              </div>
+              <button type="button" class="ws-strip-edit" id="ws-edit-setup">修改 ▾</button>
             </div>
-            ${!isInActive ? `<button type="button" class="craft-btn craft-gold" id="ws-lock-card" style="width:100%">✦ 选定此卡加入在途浇筑</button>` : ''}
-          </aside>
-          <section class="ws-right-col">
-            <nav class="ws-tabs">
-              <button type="button" class="pool-tab ${activeTab === 'route' ? 'on' : ''}" data-ws-tab="route">◈ 行程规划 (${lockedDaysCnt}/${ws.days}天)</button>
-              <button type="button" class="pool-tab ${activeTab === 'timeline' ? 'on' : ''}" data-ws-tab="timeline">✦ 筹备清单 (${doneCnt}/${ms.length})</button>
-              <button type="button" class="pool-tab ${activeTab === 'leave' ? 'on' : ''}" data-ws-tab="leave">✈ 拼假与同行 (${ws.companions.count}人)</button>
-            </nav>
-            <div class="ws-tab-panel">${tabBodyHtml}</div>
-          </section>
+            <nav class="ws-seg-tabs" role="tablist">
+              <button type="button" class="ws-seg-tab ${activeTab === 'route' ? 'on' : ''}" data-ws-tab="route">行程规划 <em>${lockedDaysCnt}/${ws.days}</em></button>
+              <button type="button" class="ws-seg-tab ${activeTab === 'timeline' ? 'on' : ''}" data-ws-tab="timeline">筹备清单 <em>${doneCnt}/${ms.length}</em></button>
+            </nav>` : ''}
+          ${!isInActive ? `<button type="button" class="ws-btn-primary" id="ws-lock-card" style="width:100%">✦ 选定此卡加入在途浇筑</button>` : ''}
+          <div class="ws-tab-panel">${tabBodyHtml}</div>
         </div>
-        ${activeTab === 'route' && pickedPlace ? `
+        ${showFinishBar ? `
+          <div class="ws-finish-dock">
+            <button type="button" class="ws-btn-primary is-gold-solid" id="ws-lit-now">✦ 行程已就绪 · 归来点亮归档</button>
+          </div>` : ''}
+        ${!editingSetup && activeTab === 'route' && pickedPlace ? `
           <div class="ws-pick-dock">
             <div class="ws-pick-dock-top">
               <span>✋ 已拿起「<strong>${String(pickedPlace.name).slice(0, 18)}</strong>」${pickedPlace._fromDay ? `（来自 D${pickedPlace._fromDay}）` : ''}</span>
@@ -1285,21 +1319,50 @@ const CastWorkspace = (() => {
             </div>
           </div>` : ''}`;
 
-      bind3DCards(ov);
       const closeAll = () => { persist(); ov.remove(); if (onChanged) onChanged(); };
+      const triggerLightUp = () => {
+        if (!activeSlot) return;
+        persist(); ov.remove();
+        openLightUpModal({
+          uid: activeSlot.uid, card, isBackfill: false,
+          onDone: res => { if (onChanged) onChanged(); showAwakenCeremony(card, res, false); }
+        });
+      };
       ov._onEscClose = closeAll;
+      ov.onclick = e => {
+        if (showMoreMenu && !e.target.closest('.ws-top-more-wrap')) { showMoreMenu = false; render(); }
+      };
       ov.querySelector('#ws-close').onclick = closeAll;
-      ov.querySelector('#ws-top-poster').onclick = () => { persist(); openInvitePosterModal(card, ws); };
+      const moreBtn = ov.querySelector('#ws-more-btn');
+      if (moreBtn) moreBtn.onclick = e => { e.stopPropagation(); showMoreMenu = !showMoreMenu; render(); };
+      const mPoster = ov.querySelector('#ws-menu-poster');
+      if (mPoster) mPoster.onclick = () => { showMoreMenu = false; persist(); render(); openInvitePosterModal(card, ws); };
+      const mSetup = ov.querySelector('#ws-menu-setup');
+      if (mSetup) mSetup.onclick = () => { showMoreMenu = false; editingSetup = true; render(); };
+      const mIcs = ov.querySelector('#ws-menu-ics');
+      if (mIcs) mIcs.onclick = () => { showMoreMenu = false; persist(); render(); exportTripICS(card, ws); };
+      const mLit = ov.querySelector('#ws-menu-lit');
+      if (mLit) mLit.onclick = triggerLightUp;
       const litBtn = ov.querySelector('#ws-lit-now');
-      if (litBtn && activeSlot) {
-        litBtn.onclick = () => {
-          persist(); ov.remove();
-          openLightUpModal({
-            uid: activeSlot.uid, card, isBackfill: false,
-            onDone: res => { if (onChanged) onChanged(); showAwakenCeremony(card, res, false); }
-          });
-        };
-      }
+      if (litBtn) litBtn.onclick = triggerLightUp;
+
+      const editSetupBtn = ov.querySelector('#ws-edit-setup');
+      if (editSetupBtn) editSetupBtn.onclick = () => { editingSetup = true; render(); };
+      const confirmSetupBtn = ov.querySelector('#ws-confirm-setup');
+      if (confirmSetupBtn) confirmSetupBtn.onclick = () => {
+        ws.setupConfirmed = true;
+        editingSetup = false;
+        activeTab = 'route';
+        persist();
+        ov.scrollTop = 0;
+        render();
+        showToast('档期已定好！接下来挑选意向卡片并排入日程');
+      };
+      const toggleDeckBtn = ov.querySelector('#ws-toggle-deck');
+      if (toggleDeckBtn) toggleDeckBtn.onclick = () => { deckCollapsed = !deckCollapsed; render(); };
+      const toggleManualBtn = ov.querySelector('#ws-toggle-manual');
+      if (toggleManualBtn) toggleManualBtn.onclick = () => { showManualAdd = !showManualAdd; render(); };
+
       const lockBtn = ov.querySelector('#ws-lock-card');
       if (lockBtn) {
         lockBtn.onclick = () => {
@@ -1312,7 +1375,7 @@ const CastWorkspace = (() => {
         };
       }
       ov.querySelectorAll('[data-ws-tab]').forEach(b => {
-        b.onclick = () => { activeTab = b.dataset.wsTab; render(); };
+        b.onclick = () => { activeTab = b.dataset.wsTab; showMoreMenu = false; ov.scrollTop = 0; render(); };
       });
 
       // Tab 1 bindings
@@ -1428,7 +1491,9 @@ const CastWorkspace = (() => {
           remoteTip: isRem ? '涉及远郊/跨市，建议单日仅排 1 个' : '',
           duration: '', bookTip: ''
         });
+        showManualAdd = false;
         persist(); render();
+        showToast(`已加入大篮子：${nm}`);
       };
       ov.querySelectorAll('[data-del-place]').forEach(b => {
         b.onclick = e => { e.stopPropagation(); ws.placeDeck.splice(Number(b.dataset.delPlace), 1); pickedPlace = null; persist(); render(); };
@@ -1436,7 +1501,7 @@ const CastWorkspace = (() => {
       const cancelPick = ov.querySelector('#ws-cancel-pick');
       if (cancelPick) cancelPick.onclick = () => { pickedPlace = null; render(); };
 
-      // 大篮子卡片：支持桌面拖拽 + 手机点击拿起/放下
+      // 大篮子卡片与留白胶囊：支持桌面拖拽 + 手机点击拿起/放下
       ov.querySelectorAll('[data-drag-key]').forEach(el => {
         const key = el.dataset.dragKey;
         el.ondragstart = e => {
@@ -1445,7 +1510,8 @@ const CastWorkspace = (() => {
         };
         el.ondragend = () => el.classList.remove('is-dragging');
         el.onclick = e => {
-          if (e.target.closest('a,button')) return;
+          const hitBtn = e.target.closest('button');
+          if (e.target.closest('a') || (hitBtn && hitBtn !== el)) return;
           const p = resolveBasketByKey(key);
           pickedPlace = (pickedPlace && pickedPlace._srcKey === key) ? null : p;
           render();
