@@ -342,7 +342,7 @@ const AtlasEngine = (() => {
       dayHotels: (base.dayHotels && typeof base.dayHotels === 'object') ? Object.assign({}, base.dayHotels) : {},
       dayStayTips: (base.dayStayTips && typeof base.dayStayTips === 'object') ? Object.assign({}, base.dayStayTips) : {},
       multiStayAlert: base.multiStayAlert || '',
-      tripPrefs: Object.assign({ hotelMode: '', focusTags: [], note: '' }, base.tripPrefs || {}),
+      tripPrefs: Object.assign({ hotelMode: '', stayOrder: '', focusTags: [], note: '' }, base.tripPrefs || {}),
       tripDraft: (base.tripDraft && typeof base.tripDraft === 'object') ? base.tripDraft : { checked: {}, photos: [], notes: [] },
       bookings: Object.assign({ transport: '', hotel: '', notes: '' }, base.bookings || {}),
       jSchedule: Array.isArray(base.jSchedule) ? base.jSchedule : [],

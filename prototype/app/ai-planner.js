@@ -61,6 +61,7 @@ const AIPlanner = (() => {
       companions: `${(ws.companions && ws.companions.mode) || '双人'} ${(ws.companions && ws.companions.count) || 2}人`,
       transport: (ws.bookings && ws.bookings.transport) || '',
       hotel: (ws.bookings && ws.bookings.hotel) || '',
+      stayOrder: (ws.tripPrefs && ws.tripPrefs.stayOrder) || ((ws.bookings && ws.bookings.hotel) ? 'hotel_first' : 'itinerary_first'),
       weatherDays: weather && Array.isArray(weather.days) ? weather.days : [],
       weatherSummary: (weather && weather.badge) || card.bestSeason || '',
       userNote: [personaLine, userNote].filter(Boolean).join(' | ')
@@ -608,6 +609,7 @@ const AIPlanner = (() => {
         focusArea: areaInput.trim(),
         userNote: [buildPersonaSummary(ws), noteInput.trim()].filter(Boolean).join(' | '),
         hotel: (ws.bookings && ws.bookings.hotel) || '',
+        stayOrder: (ws.tripPrefs && ws.tripPrefs.stayOrder) || ((ws.bookings && ws.bookings.hotel) ? 'hotel_first' : 'itinerary_first'),
         companions: `${(ws.companions && ws.companions.mode) || '双人'} ${(ws.companions && ws.companions.count) || 2}人`,
         existingNames,
         apiKey: userKey.trim() || undefined
@@ -774,5 +776,105 @@ const AIPlanner = (() => {
     fetchDeck();
   }
 
-  return { openModal, openBookingParserModal, openPlaceDeckModal, buildMapSearchUrl };
+  function openStayRecommendModal({ card, ws, onApplied = null }) {
+    const old = document.getElementById('ai-planner-overlay');
+    if (old) old.remove();
+    const ov = document.createElement('div');
+    ov.id = 'ai-planner-overlay';
+    ov.className = 'planner-overlay';
+    ov.style.zIndex = '360';
+    document.body.appendChild(ov);
+
+    const pf = AtlasEngine.getProfileStats().profile || {};
+    const curIsJ = (pf.planStyle || 'P') === 'J';
+    const dayLines = Array.from({ length: ws.days || 3 }, (_, i) => {
+      const d = i + 1;
+      const items = curIsJ
+        ? (ws.jSchedule || []).filter(x => Number(x.day) === d).map(x => x.title).filter(Boolean)
+        : (((ws.dayItems || []).find(x => Number(x.day) === d) || {}).anchors || []).filter(Boolean);
+      return `Day ${d}: ${items.length ? items.join(' → ') : '待定'}`;
+    }).join('\n');
+
+    let loading = true, errMsg = '', rec = null;
+    function render() {
+      ov.innerHTML = `
+        <div class="planner-modal pl-clean-modal" style="max-width:560px">
+          <div class="pl-head">
+            <div>
+              <h2 class="serif">🏨 按已排行程推荐住宿位置</h2>
+              <p>综合你已排的每日地点分布、换宿偏好与预算档，推荐最省通勤的落脚片区</p>
+            </div>
+            <button type="button" class="pl-close" id="sr-x">×</button>
+          </div>
+          ${loading ? `<div class="ai-loading-box"><div class="ai-spinner"></div><p class="serif">正在分析【${escHtml(card.title)}】各日动线与通勤半径...</p></div>` : ''}
+          ${errMsg ? `<div class="ai-err-box">⚠ ${escHtml(errMsg)}</div>` : ''}
+          ${rec && !loading ? `
+            <div class="ai-summary-bar" style="margin-top:10px">
+              <strong class="serif">✦ 选址结论</strong>
+              <p>${escHtml(rec.summary || '')}</p>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:9px;margin-top:10px">
+              ${(rec.options || []).map((o, idx) => `
+                <div class="ws-sec-block" style="padding:11px 12px;gap:6px">
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+                    <strong style="color:#ffe59e;font-size:14.5px">🏨 ${escHtml(o.area)}</strong>
+                    <span style="font-size:11.5px;color:#9cf5df">${escHtml(o.days || '')}${o.budgetTip ? ` · ${escHtml(o.budgetTip)}` : ''}</span>
+                  </div>
+                  <div style="font-size:12.5px;color:#dfd4be;line-height:1.45">${escHtml(o.why || '')}</div>
+                  <div style="display:flex;gap:8px;margin-top:2px">
+                    <button type="button" class="ws-btn-secondary" data-sr-pick="${idx}" style="padding:5px 11px;font-size:12px">✓ 设为下榻片区参考</button>
+                    <a class="ws-ms-link" href="${buildMapSearchUrl(card, `${card.title} ${o.area} 酒店`)}" target="_blank" rel="noopener">📍 地图看位置</a>
+                  </div>
+                </div>`).join('')}
+            </div>` : ''}
+          <div class="modal-footer-bar">
+            <button type="button" class="craft-btn back-btn" id="sr-close">← 返回工作台</button>
+          </div>
+        </div>`;
+      const close = () => ov.remove();
+      ov._onEscClose = close;
+      ov.onclick = e => { if (e.target === ov) close(); };
+      ov.querySelector('#sr-x').onclick = close;
+      ov.querySelector('#sr-close').onclick = close;
+      ov.querySelectorAll('[data-sr-pick]').forEach(btn => {
+        btn.onclick = () => {
+          const opt = rec && rec.options && rec.options[Number(btn.dataset.srPick)];
+          if (!opt) return;
+          ws.bookings = ws.bookings || {};
+          ws.bookings.hotel = `${opt.area}附近酒店`;
+          close();
+          if (typeof showToast === 'function') showToast(`已填入住宿片区参考：${opt.area}（订好具体酒店后可随时替换）`);
+          if (onApplied) onApplied(opt);
+        };
+      });
+    }
+    render();
+
+    const hmMap = { single: '全程住一家', flex: '可换1-2次酒店', loop: '接受跨城多地换宿' };
+    const bdMap = { B2: '经济实用', B3: '舒适品质', B4: '奢华不设限' };
+    fetch('/api/ai-plan', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        mode: 'recommend_stay',
+        destination: card.title,
+        days: ws.days || 3,
+        dayPlan: dayLines,
+        hotelMode: hmMap[(ws.tripPrefs && ws.tripPrefs.hotelMode) || 'flex'] || '适度',
+        budgetTier: bdMap[pf.budgetTier || 'B3'] || '舒适品质',
+        companions: `${(ws.companions && ws.companions.mode) || '双人'} ${(ws.companions && ws.companions.count) || 2}人`,
+        apiKey: getSavedKey() || undefined
+      })
+    }).then(r => r.json().catch(() => ({}))).then(j => {
+      loading = false;
+      if (j && j.ok && j.stayRec) rec = j.stayRec;
+      else errMsg = (j && j.msg) || '住宿选址推荐请求失败';
+      if (document.body.contains(ov)) render();
+    }).catch(e => {
+      loading = false; errMsg = `网络异常：${e.message || e}`;
+      if (document.body.contains(ov)) render();
+    });
+  }
+
+  return { openModal, openBookingParserModal, openPlaceDeckModal, openStayRecommendModal, buildMapSearchUrl };
 })();

@@ -137,7 +137,8 @@ function buildPlanPrompt(body) {
 - 目的地：${body.destination}（${body.subtitle || ''}）
 - 日期与天数：${body.startDate || '近期'} 出发，共 ${days} 天
 - 同行画像：${body.companions || '双人'} | 节奏：${paceDesc}
-- 已订交通：${body.transport || '上海常规往返'} | 已订住宿：${body.hotel || '核心便利区'}
+- 已订交通：${body.transport || '上海常规往返'} | 已订住宿：${body.hotel || '尚未确定（请按路线推荐最佳住宿片区）'}
+- 住宿决策模式：${body.stayOrder === 'hotel_first' && body.hotel ? `先定住宿，围绕【${body.hotel}】辐射安排顺路动线，避免折返` : '先定行程，按最终景点分布推荐最省通勤的住宿片区'}
 - 天气：${wxLines} | 特别偏好：${body.userNote || '经典与小众兼顾'}
 
 【硬标准（真实 > 完善 > 丰富）】
@@ -220,7 +221,7 @@ export async function onRequestPost({ request, env }) {
 3. 兼顾景点与非景点：请至少包含 30%–40% 当地真实的非景点生活体验（具体街区 Citywalk、具体夜市/早市、特色运动/温泉/酒吧/咖啡街等真实地名）。
 4. 精力分（stamina 1~6）：1=轻松咖啡/短逛；2=街区Citywalk/夜市；3=核心景点/大馆/运动；4=半日深度游；5~6=远郊、跳岛、跨市全日行程（此时 isRemote 必须为 true）。
 5. 宁缺毋滥：确定几个输出几个（常规 7–10 个，小众地 3–4 个也绝不凑数）。排除已存在：${existing.length ? existing.join('、') : '无'}
-6. 酒店=${body.hotel || '未定'}；同行=${body.companions || '未定'}；偏好=${userNote || '经典地标与非景点体验兼顾'}。
+6. 酒店=${body.hotel || '未定'}（${body.stayOrder === 'hotel_first' && body.hotel ? `用户已确定住【${body.hotel}】，请优先围绕该酒店周边与顺路通勤半径出卡` : '先定行程后定住宿，无需受单一酒店限制'}）；同行=${body.companions || '未定'}；偏好=${userNote || '经典地标与非景点体验兼顾'}。
 
 严格只输出合法 JSON（无 Markdown 代码块）：
 {"places":[{"name":"具体真实地名(中文≤15字)","localName":"若为海外目的地必填当地外语/英文官方原名(如Kiyomizu-dera/Улица Баумана)，国内留空","area":"具体片区/街道","mapQuery":"地图精确搜索词(海外优先用外语原名)","lat":35.01,"lng":135.76,"duration":"建议耗时","cat":"地标|Citywalk|夜市美食|运动休闲|展馆|远郊跳岛","stamina":2,"isRemote":false,"remoteTip":"若isRemote为true简述往返交通耗时否则留空","bookTip":"免预约|建议提前预约|需抢票"}]}`;
@@ -308,6 +309,31 @@ export async function onRequestPost({ request, env }) {
       return jsonResp({ ok: true, model: res.model, coords: list });
     } catch (e) {
       return jsonResp({ ok: false, msg: `坐标 JSON 解析失败：${e.message}` }, 502);
+    }
+  }
+
+  // 3.7 根据已排逐日行程反推最佳住宿位置模式
+  if (body.mode === 'recommend_stay') {
+    const dest = String(body.destination || '').trim();
+    const dayPlan = String(body.dayPlan || '').trim();
+    if (!dest) return jsonResp({ ok: false, msg: '缺少目的地' }, 400);
+    const stayPrompt = `你是严谨的实地旅行住宿选址顾问。用户已为【${dest}】（共 ${Number(body.days) || 3} 天）排好以下逐日行程，请反推最省通勤的真实住宿片区方案。
+【已排行程】
+${dayPlan || '尚未填入具体地点，请按该目的地常规核心动线推荐'}
+【约束】换宿偏好：${body.hotelMode || '适度'}；预算档：${body.budgetTier || '舒适品质'}；同行：${body.companions || '双人'}。
+要求：
+1. 每个 area 必须是真实可搜索的具体商圈/片区/古镇/海滩名（如“四条河原町”“丽江古城南门”“卡伦海滩”），严禁写“市中心便利区”等虚词。
+2. 若跨度过大需要换宿，请按天数拆出分地住宿建议；若单地即可覆盖，给出 2–3 个不同侧重的片区选项。
+严格只输出合法 JSON（无 Markdown 代码块）：
+{"summary":"一句整体选址结论（含是否需要换宿）","options":[{"area":"具体片区名","days":"适用天数如全程或D1-D2","why":"结合用户已排景点的通勤优势(≤35字)","budgetTip":"对应档位每晚参考价"}]}`;
+
+    const res = await callGeminiWithFallback(apiKey, models, stayPrompt, { expectJson: true, temperature: 0.3, maxTokens: 1024 });
+    if (!res.ok) return jsonResp({ ok: false, msg: `住宿推荐失败：${res.err}` }, res.authError ? 401 : 502);
+    try {
+      const data = extractJson(res.text);
+      return jsonResp({ ok: true, model: res.model, stayRec: data });
+    } catch (e) {
+      return jsonResp({ ok: false, msg: `住宿建议解析失败：${e.message}` }, 502);
     }
   }
 

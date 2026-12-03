@@ -915,14 +915,21 @@ const CastWorkspace = (() => {
         const bestWins = findBestLeaveWindows(card, ws.days);
         const modes = ['独行', '双人', '好友', '家庭亲子', '家庭长辈'];
         const isFirstSetup = !ws.setupConfirmed;
-        if (!ws.tripPrefs || typeof ws.tripPrefs !== 'object') ws.tripPrefs = { hotelMode: '', focusTags: [], note: '' };
+        if (!ws.tripPrefs || typeof ws.tripPrefs !== 'object') ws.tripPrefs = { hotelMode: '', stayOrder: '', focusTags: [], note: '' };
         if (!ws.tripPrefs.hotelMode) {
           ws.tripPrefs.hotelMode = /[、与和]/.test(card.title || '') ? 'flex' : 'single';
+        }
+        if (!ws.tripPrefs.stayOrder) {
+          ws.tripPrefs.stayOrder = (ws.bookings && String(ws.bookings.hotel || '').trim()) ? 'hotel_first' : 'itinerary_first';
         }
         const hModes = [
           { id: 'single', label: '🏠 全程住一家（少折腾）' },
           { id: 'flex',   label: '⚖ 可换 1–2 次酒店' },
           { id: 'loop',   label: '🧭 接受跨城多地换宿' }
+        ];
+        const stayOrders = [
+          { id: 'hotel_first',     label: '🏨 先定住宿（围绕酒店辐射排行程）' },
+          { id: 'itinerary_first', label: '🗺 先定行程（排完按路线推荐住宿位置）' }
         ];
         const focusOpts = ['📸 摄影出片', '🍜 地道寻味', '🎾 运动户外', '♨ 温泉放空', '🏛 展馆人文', '🛍 逛街买买买'];
         const curFocus = Array.isArray(ws.tripPrefs.focusTags) ? ws.tripPrefs.focusTags : [];
@@ -980,6 +987,18 @@ const CastWorkspace = (() => {
               <div class="pl-stepper" style="margin-left:auto"><button type="button" id="ws-cm">−</button><strong>${ws.companions.count} 人</strong><button type="button" id="ws-cp">＋</button></div>
             </div>
             <div style="margin-top:8px">
+              <div style="font-size:12px;color:#b8ae9a;margin-bottom:6px">住宿决策顺序（决定先填酒店还是排完再推荐片区）</div>
+              <div class="ws-mode-bar">
+                ${stayOrders.map(so => `<button type="button" class="ws-chip-btn ${ws.tripPrefs.stayOrder === so.id ? 'on' : ''}" data-stay-order="${so.id}">${so.label}</button>`).join('')}
+              </div>
+              ${ws.tripPrefs.stayOrder === 'hotel_first' ? `
+                <div class="ws-form-row" style="margin-top:8px">
+                  <label class="pl-field" style="flex:1"><span>🏨 先填入已定/心仪酒店或片区（AI 将围绕此处推荐周边行程）</span>
+                    <input type="text" id="ws-setup-hotel" maxlength="40" value="${(ws.bookings.hotel || '').replaceAll('"', '&quot;')}" placeholder="如：丽江喜来登 / 京都四条河原町 / 卡伦海滩度假村"/>
+                  </label>
+                </div>` : ''}
+            </div>
+            <div style="margin-top:8px">
               <div style="font-size:12px;color:#b8ae9a;margin-bottom:6px">本次换宿接受度${/[、与和]/.test(card.title || '') ? '（复合多城目的地建议选可换宿）' : ''}</div>
               <div class="ws-mode-bar">
                 ${hModes.map(hm => `<button type="button" class="ws-chip-btn ${ws.tripPrefs.hotelMode === hm.id ? 'on' : ''}" data-hotel-mode="${hm.id}">${hm.label}</button>`).join('')}
@@ -1024,7 +1043,10 @@ const CastWorkspace = (() => {
                 <h3 class="serif">大交通与住宿（${bookDone}/${bookTotal} · 计入图纸进度）</h3>
                 <p>可直接下方手输，或点右侧「智能识别」粘贴短信 / 手打一句话，均自动同步地图枢纽、酒店与图纸进度</p>
               </div>
-              <button type="button" class="ws-btn-secondary" id="ws-parse-sms">✦ 智能识别</button>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;flex-shrink:0">
+                <button type="button" class="ws-btn-ghost" id="ws-rec-hotel-btn" title="根据已排的每日地点分布反推最顺路的住宿片区">🏨 按行程荐宿</button>
+                <button type="button" class="ws-btn-secondary" id="ws-parse-sms">✦ 智能识别</button>
+              </div>
             </div>
             <div class="ws-book-grid">
               <label class="pl-field">
@@ -1591,12 +1613,18 @@ const CastWorkspace = (() => {
       if (editSetupBtn) editSetupBtn.onclick = () => { editingSetup = true; render(true); };
       const confirmSetupBtn = ov.querySelector('#ws-confirm-setup');
       if (confirmSetupBtn) confirmSetupBtn.onclick = () => {
+        const sh = ov.querySelector('#ws-setup-hotel');
+        if (sh && sh.value.trim()) {
+          ws.bookings = ws.bookings || {};
+          ws.bookings.hotel = sh.value.trim();
+          (ws.milestones || []).forEach(m => { if (/酒店|民宿|特色宿|住宿/.test(m.title)) m.done = true; });
+        }
         ws.setupConfirmed = true;
         editingSetup = false;
         activeTab = 'route';
         persist();
         render(true);
-        showToast('档期已定好！接下来挑选意向卡片并排入日程');
+        showToast('本次行程边界已定好！接下来开始图纸设计');
       };
       const toggleDeckBtn = ov.querySelector('#ws-toggle-deck');
       if (toggleDeckBtn) toggleDeckBtn.onclick = () => { deckCollapsed = !deckCollapsed; render(); };
@@ -1670,6 +1698,22 @@ const CastWorkspace = (() => {
           persist(); render();
         };
       });
+      ov.querySelectorAll('[data-stay-order]').forEach(btn => {
+        btn.onclick = () => {
+          ws.tripPrefs = ws.tripPrefs || { hotelMode: 'single', stayOrder: 'itinerary_first', focusTags: [], note: '' };
+          ws.tripPrefs.stayOrder = btn.dataset.stayOrder;
+          persist(); render();
+        };
+      });
+      const setupHotelIn = ov.querySelector('#ws-setup-hotel');
+      if (setupHotelIn) setupHotelIn.onchange = () => {
+        ws.bookings = ws.bookings || {};
+        ws.bookings.hotel = setupHotelIn.value.trim();
+        if (ws.bookings.hotel) {
+          (ws.milestones || []).forEach(m => { if (/酒店|民宿|特色宿|住宿/.test(m.title)) m.done = true; });
+        }
+        persist();
+      };
       ov.querySelectorAll('[data-hotel-mode]').forEach(btn => {
         btn.onclick = () => {
           ws.tripPrefs = ws.tripPrefs || { hotelMode: 'single', focusTags: [], note: '' };
@@ -2145,6 +2189,19 @@ const CastWorkspace = (() => {
           if (hasT && /机票|高铁|大交通|航班|车票/.test(m.title)) m.done = true;
           if (hasH && /酒店|民宿|特色宿|住宿/.test(m.title)) m.done = true;
         });
+      };
+      const recHotelBtn = ov.querySelector('#ws-rec-hotel-btn');
+      if (recHotelBtn) recHotelBtn.onclick = () => {
+        if (typeof AIPlanner !== 'undefined' && AIPlanner.openStayRecommendModal) {
+          AIPlanner.openStayRecommendModal({
+            card, ws,
+            onApplied: () => {
+              syncBookingMilestones();
+              persist();
+              render();
+            }
+          });
+        }
       };
       const smsBtn = ov.querySelector('#ws-parse-sms');
       if (smsBtn) smsBtn.onclick = () => {
