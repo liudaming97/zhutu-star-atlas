@@ -29,21 +29,48 @@ const CastWorkspace = (() => {
   }
 
   function renderDayLogisticsBar(card, ws, di) {
+    const dayNum = di + 1;
     const isFirst = di === 0;
     const isLast = di === (ws.days - 1);
     const transTxt = (ws.bookings && ws.bookings.transport) ? ws.bookings.transport : '';
-    const hotelTxt = (ws.bookings && ws.bookings.hotel) ? ws.bookings.hotel : '';
+    const mainHotel = (ws.bookings && ws.bookings.hotel) ? ws.bookings.hotel : '';
+    const dayHotels = (ws.dayHotels && typeof ws.dayHotels === 'object') ? ws.dayHotels : {};
+    const dayStayTips = (ws.dayStayTips && typeof ws.dayStayTips === 'object') ? ws.dayStayTips : {};
+    const customHotel = String(dayHotels[dayNum] || dayHotels[String(dayNum)] || '').trim();
+    const prevCustom = di > 0 ? String(dayHotels[dayNum - 1] || dayHotels[String(dayNum - 1)] || '').trim() : '';
+    const stayTip = String(dayStayTips[dayNum] || dayStayTips[String(dayNum)] || '').trim();
+    const tonightHotel = customHotel || mainHotel;
+    const checkoutHotel = prevCustom || mainHotel;
     const chips = [];
     if (isFirst) {
       chips.push(`<span class="ws-trip-anchor-chip">✈ 启程：${inferOriginRoute(card, ws)}</span>`);
-      if (hotelTxt) chips.push(`<span class="ws-trip-anchor-chip is-hotel">🏨 入住：${hotelTxt}</span>`);
+      if (tonightHotel) chips.push(`<span class="ws-trip-anchor-chip is-hotel">🏨 入住：${tonightHotel}</span>`);
+      else if (stayTip) chips.push(`<span class="ws-trip-anchor-chip is-hotel">🏨 建议宿：${stayTip}</span>`);
     } else if (isLast) {
-      if (hotelTxt) chips.push(`<span class="ws-trip-anchor-chip is-hotel">🏨 退房：${hotelTxt}</span>`);
-      chips.push(`<span class="ws-trip-anchor-chip">✈ 返程：${transTxt ? `按行程返回上海（${transTxt.slice(0, 18)}）` : `${card.title} → 返回上海`}</span>`);
-    } else if (hotelTxt) {
-      chips.push(`<span class="ws-trip-anchor-chip is-hotel">🏨 当晚下榻：${hotelTxt}</span>`);
+      if (checkoutHotel) chips.push(`<span class="ws-trip-anchor-chip is-hotel">🏨 退房：${checkoutHotel}</span>`);
+      chips.push(`<span class="ws-trip-anchor-chip">✈ 返程：${transTxt ? `按行程返程（${transTxt.slice(0, 18)}）` : `${card.title} → 返程`}</span>`);
+    } else {
+      if (customHotel) chips.push(`<span class="ws-trip-anchor-chip is-hotel">🏨 当晚换宿：${customHotel}</span>`);
+      else if (stayTip) chips.push(`<span class="ws-trip-anchor-chip is-hotel">🏨 建议宿：${stayTip}</span>`);
+      else if (mainHotel) chips.push(`<span class="ws-trip-anchor-chip is-hotel">🏨 当晚下榻：${mainHotel}</span>`);
     }
     return chips.length ? `<div class="ws-trip-anchor-bar" style="margin:0 0 8px">${chips.join('')}</div>` : '';
+  }
+
+  function renderDayHotelInput(card, ws, dayNum) {
+    if (dayNum >= ws.days) return '';
+    const dayHotels = (ws.dayHotels && typeof ws.dayHotels === 'object') ? ws.dayHotels : {};
+    const dayStayTips = (ws.dayStayTips && typeof ws.dayStayTips === 'object') ? ws.dayStayTips : {};
+    const val = String(dayHotels[dayNum] || dayHotels[String(dayNum)] || '').trim();
+    const tip = String(dayStayTips[dayNum] || dayStayTips[String(dayNum)] || '').trim();
+    const isCompound = /[、与和]/.test(card.title || '') || ws.days >= 4;
+    if (!val && !tip && !isCompound) return '';
+    return `
+      <div class="ws-day-hotel-row">
+        <span>🏨 当晚住宿</span>
+        <input type="text" data-day-hotel="${dayNum}" value="${val.replaceAll('"', '&quot;')}"
+          placeholder="${tip ? `建议住「${tip}」（留空沿用主住宿）` : '跨城换宿可单独填当地酒店（留空沿用主住宿）'}"/>
+      </div>`;
   }
 
   /* 0. Open-Meteo 免密钥实时逐日天气预报 + 远期去年同期气象实测（按目的地经纬度与行程日期精准查询） */
@@ -1179,7 +1206,8 @@ const CastWorkspace = (() => {
                           </div>`;
                         }).join('') || `<div class="ws-drop-hint">${pickedPlace ? `点击下方放入条即可将「${pickedPlace.name}」放入 Day ${dayNum}` : '将左侧大篮子里的地点卡拖到这里，或点篮子卡后再点此处放入'}</div>`}
                         ${pickedPlace ? `<button type="button" class="ws-drop-target-bar" data-drop-btn="${dayNum}">＋ 点击将「${pickedPlace.name}」${pickedPlace._fromDay === dayNum ? '移到本日末尾' : `放入 Day ${dayNum}`}</button>` : ''}
-                      </div>`}
+                      </div>
+                      ${renderDayHotelInput(card, ws, dayNum)}`}
                   </div>`;
                 }).join('')}
               </div>
@@ -1250,7 +1278,8 @@ const CastWorkspace = (() => {
                                 </div>`;
                               }).join('') || `<div class="ws-drop-hint">${pickedPlace ? `点击下方放入条即可将「${pickedPlace.name}」放入 Day ${dayNum}` : '将左侧大篮子里的地点卡拖到这里安排时段'}</div>`}
                               ${pickedPlace ? `<button type="button" class="ws-drop-target-bar" data-drop-btn="${dayNum}">＋ 点击将「${pickedPlace.name}」${pickedPlace._fromDay === dayNum ? '保留在本日' : `移至 Day ${dayNum}`}</button>` : ''}
-                            </div>`}
+                            </div>
+                            ${renderDayHotelInput(card, ws, dayNum)}`}
                         </div>`;
                       }).join('')}
                     </div>
@@ -2079,6 +2108,17 @@ const CastWorkspace = (() => {
         persist(); render();
         if (ws.bookings.hotel) showToast('✓ 住宿已保存并计入图纸进度');
       };
+      ov.querySelectorAll('[data-day-hotel]').forEach(inp => {
+        inp.onchange = () => {
+          ws.dayHotels = ws.dayHotels || {};
+          const dn = Number(inp.dataset.dayHotel);
+          const v = inp.value.trim();
+          if (v) ws.dayHotels[dn] = v;
+          else delete ws.dayHotels[dn];
+          persist(); render();
+          if (v) showToast(`✓ Day ${dn} 当晚独立住宿已保存：${v}`);
+        };
+      });
 
       // 保持独立滚动区位置，避免点击敲定本日、放入地点卡或勾选待办时跳回顶部或闪动
       if (scrollPane && prevScrollTop > 0) scrollPane.scrollTop = prevScrollTop;

@@ -1715,3 +1715,16 @@ body.ws-open #map-bg-wrap { visibility: hidden !important; }
   background: rgba(245, 158, 11, 0.12); border: 1px dashed rgba(245, 158, 11, 0.46); color: #fde68a;
   text-align: center;
 }
+.rm-stay-alert {
+  padding: 8px 11px; font-size: 12px; line-height: 1.45; color: #fde68a;
+  background: rgba(245, 158, 11, 0.14); border-top: 1px solid rgba(245, 158, 11, 0.36);
+}
+.ws-day-hotel-row {
+  display: flex; align-items: center; gap: 8px; margin-top: 8px; padding-top: 8px;
+  border-top: 1px dashed rgba(242, 212, 138, 0.20); font-size: 12px; color: #ffe49c;
+}
+.ws-day-hotel-row span { white-space: nowrap; flex-shrink: 0; font-weight: 600; }
+.ws-day-hotel-row input {
+  flex: 1; min-width: 0; padding: 6px 9px; border-radius: 8px; font-size: 12.5px;
+  background: rgba(8, 11, 20, 0.72); border: 1px solid rgba(242, 212, 138, 0.28); color: #f5ecdc;
+}

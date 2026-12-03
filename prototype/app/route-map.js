@@ -10,7 +10,11 @@ const RouteMap = (() => {
   }
 
   function cleanPlaceName(raw) {
-    return String(raw || '').replace(/（[^）]*）/g, '').replace(/\([^)]*\)/g, '').trim();
+    return String(raw || '')
+      .replace(/^\d{1,2}:\d{2}\s*/g, '')
+      .replace(/（[^）]*）/g, '')
+      .replace(/\([^)]*\)/g, '')
+      .trim();
   }
 
   /* 标准开源 WGS-84 -> GCJ-02 火星坐标纠偏（仅对中国大陆高德底图生效，确保标点零偏移） */
@@ -287,8 +291,6 @@ const RouteMap = (() => {
     const hubInfo = extractHubInfo(card, ws, stops);
 
     let activeDay = 0; // 0 = 全部
-    let activeZone = 0; // 0 = 全景, 1..k = 指定片区视角
-    let currentZones = [];
     let isFullscreen = false;
     let destroyed = false;
     const markersByKey = new Map();
@@ -307,13 +309,13 @@ const RouteMap = (() => {
           </div>
           <button type="button" class="rm-expand-btn" id="rm-expand">⤢ 放大</button>
         </div>
-        <div class="rm-zone-bar" id="rm-zone-bar" hidden></div>
         <div class="rm-canvas"></div>
+        <div class="rm-stay-alert" id="rm-stay-alert" hidden></div>
         <div class="rm-status">正在初始化路线地图…</div>
       </div>`;
 
     const wrapEl = hostEl.querySelector('.rm-wrap');
-    const zoneBarEl = hostEl.querySelector('#rm-zone-bar');
+    const stayAlertEl = hostEl.querySelector('#rm-stay-alert');
     const mapDiv = hostEl.querySelector('.rm-canvas');
     const statusEl = hostEl.querySelector('.rm-status');
     const expBtn = hostEl.querySelector('#rm-expand');
@@ -389,39 +391,13 @@ const RouteMap = (() => {
     }
     map.on('zoomend moveend', () => { if (!destroyed) refreshLabelVisibility(); });
 
-    function renderZoneTabs(zones) {
-      currentZones = zones;
-      if (!zones || zones.length < 2) {
-        zoneBarEl.hidden = true;
-        activeZone = 0;
-        return;
-      }
-      if (activeZone > zones.length) activeZone = 0;
-      zoneBarEl.hidden = false;
-      zoneBarEl.innerHTML = `
-        <span class="rm-zone-lbl">片区视角：</span>
-        <button type="button" class="rm-zpill ${activeZone === 0 ? 'on' : ''}" data-rm-zone="0">🌐 全景</button>
-        ${zones.map(z => `<button type="button" class="rm-zpill ${activeZone === z.id ? 'on' : ''}" data-rm-zone="${z.id}">📍 ${escHtml(z.label)} <em>${z.count}</em></button>`).join('')}`;
-      zoneBarEl.querySelectorAll('[data-rm-zone]').forEach(btn => {
-        btn.onclick = () => {
-          activeZone = Number(btn.dataset.rmZone);
-          renderZoneTabs(currentZones);
-          fitActiveView();
-        };
-      });
-    }
-
     let lastAllBoundsPts = [];
     function fitActiveView() {
       if (destroyed) return;
-      let targetPts = lastAllBoundsPts;
-      if (activeZone > 0 && currentZones[activeZone - 1]) {
-        targetPts = currentZones[activeZone - 1].pts.map(p => p.dispPt);
-      }
-      if (targetPts.length >= 2) {
-        map.fitBounds(L.latLngBounds(targetPts), { padding: [42, 42], maxZoom: 15 });
-      } else if (targetPts.length === 1) {
-        map.setView(targetPts[0], 14);
+      if (lastAllBoundsPts.length >= 2) {
+        map.fitBounds(L.latLngBounds(lastAllBoundsPts), { padding: [42, 42], maxZoom: 15 });
+      } else if (lastAllBoundsPts.length === 1) {
+        map.setView(lastAllBoundsPts[0], 14);
       } else {
         map.setView(centerDisp, 11);
       }
@@ -436,36 +412,44 @@ const RouteMap = (() => {
       segEntries = [];
 
       const boundsPts = [];
-      const geoPtsForZones = [];
+      const dayHotels = (ws.dayHotels && typeof ws.dayHotels === 'object') ? ws.dayHotels : {};
+      const farStayDays = [];
       let locatedCnt = 0, unlocatedCnt = 0, relaxCnt = 0;
 
-      // 1. 酒店大本营坐标 + 抵离交通枢纽坐标
+      // 1. 主住宿坐标 + 分日独立住宿坐标 + 抵离交通枢纽坐标
       const hClean = cleanPlaceName(hotelName);
       const hCoord = hClean ? getCachedCoord(hClean, null, null) : null;
-      let hotelPt = null;
-      if (hCoord) {
-        hotelPt = toDisplayCoord(hCoord.lat, hCoord.lng, useGcj02);
-        const shortH = hClean.slice(0, 8);
-        const hIcon = L.divIcon({
-          className: 'rm-pin-host',
-          html: `<div class="rm-pin-wrap"><div class="rm-pin is-hotel">🏨</div><span class="rm-pin-lbl is-hotel">${escHtml(shortH)}</span></div>`,
-          iconSize: [28, 28],
-          iconAnchor: [14, 14]
-        });
-        const hm = L.marker(hotelPt, { icon: hIcon, zIndexOffset: 300 })
-          .bindPopup(`<div class="rm-pop"><strong>🏨 下榻酒店</strong><span>${escHtml(hotelName)}</span><a href="${buildNavUrl(card, hotelName)}" target="_blank" rel="noopener">📍 打开导航</a></div>`);
-        hm.addTo(layerGroup);
-        boundsPts.push(hotelPt);
-        geoPtsForZones.push({ lat: hCoord.lat, lng: hCoord.lng, dispPt: hotelPt, kind: 'hotel', name: shortH });
-        labelEntries.push({ marker: hm, pt: hotelPt, nameLen: shortH.length });
-      }
+      let mainHotelNode = null;
+      const drawnHotels = new Set();
+      const addHotelMarker = (rawNm, c, tagLabel, zOff = 300) => {
+        const cl = cleanPlaceName(rawNm);
+        const pt = toDisplayCoord(c.lat, c.lng, useGcj02);
+        const key = `${cl}_${Math.round(c.lat * 100)}_${Math.round(c.lng * 100)}`;
+        if (!drawnHotels.has(key)) {
+          drawnHotels.add(key);
+          const shortH = cl.slice(0, 8);
+          const hIcon = L.divIcon({
+            className: 'rm-pin-host',
+            html: `<div class="rm-pin-wrap"><div class="rm-pin is-hotel">🏨</div><span class="rm-pin-lbl is-hotel">${escHtml(shortH)}</span></div>`,
+            iconSize: [28, 28],
+            iconAnchor: [14, 14]
+          });
+          const hm = L.marker(pt, { icon: hIcon, zIndexOffset: zOff })
+            .bindPopup(`<div class="rm-pop"><strong>🏨 ${escHtml(tagLabel)}</strong><span>${escHtml(rawNm)}</span><a href="${buildNavUrl(card, rawNm)}" target="_blank" rel="noopener">📍 打开导航</a></div>`);
+          hm.addTo(layerGroup);
+          boundsPts.push(pt);
+          labelEntries.push({ marker: hm, pt, nameLen: shortH.length });
+        }
+        return { pt, rawLat: c.lat, rawLng: c.lng, name: cl };
+      };
+      if (hCoord) mainHotelNode = addHotelMarker(hotelName, hCoord, '主下榻酒店', 300);
 
       const hubClean = hubInfo ? cleanPlaceName(hubInfo.name) : '';
       const hubCoord = hubClean ? getCachedCoord(hubClean, null, null) : null;
       const showHub = activeDay === 0 || activeDay === 1 || activeDay === days;
-      let hubPt = null;
+      let hubNode = null;
       if (hubCoord && showHub) {
-        hubPt = toDisplayCoord(hubCoord.lat, hubCoord.lng, useGcj02);
+        const hubPt = toDisplayCoord(hubCoord.lat, hubCoord.lng, useGcj02);
         const shortHub = hubClean.slice(0, 8);
         const hubIcon = L.divIcon({
           className: 'rm-pin-host',
@@ -477,17 +461,42 @@ const RouteMap = (() => {
           .bindPopup(`<div class="rm-pop"><strong>${hubInfo.icon} ${hubInfo.label}</strong><span>${escHtml(hubInfo.name)}</span><a href="${buildNavUrl(card, hubInfo.name)}" target="_blank" rel="noopener">📍 打开导航</a></div>`);
         hubM.addTo(layerGroup);
         boundsPts.push(hubPt);
-        geoPtsForZones.push({ lat: hubCoord.lat, lng: hubCoord.lng, dispPt: hubPt, kind: 'hub', name: shortHub });
         labelEntries.push({ marker: hubM, pt: hubPt, nameLen: shortHub.length });
+        hubNode = { pt: hubPt, rawLat: hubCoord.lat, rawLng: hubCoord.lng, name: hubClean };
       }
 
       const nearPt = (a, b) => a && b && Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.0025;
 
-      // 2. 按天绘制标点（D1/D2… + 地名标签）并串联虚线与中点距离/推荐交通标牌
+      // 2. 按天绘制标点（D1/D2… + 清洗后的地名）并检测跨区远距换宿需求
       for (let d = 1; d <= days; d++) {
-        if (activeDay !== 0 && activeDay !== d) continue;
         const color = DAY_COLORS[(d - 1) % DAY_COLORS.length];
         const dayStops = stops.filter(s => s.day === d);
+        const customH = String(dayHotels[d] || dayHotels[String(d)] || '').trim();
+        const customHCoord = customH ? getCachedCoord(cleanPlaceName(customH), null, null) : null;
+
+        // 先计算当天所有已定位点（用于跨区换宿检测，即使当前过滤了其他天也能准确汇总提醒）
+        const resolvedStops = [];
+        dayStops.forEach(s => {
+          if (s.skipGeo) return;
+          const c = getCachedCoord(s.clean, s.seedLat, s.seedLng);
+          if (c) resolvedStops.push({ s, c });
+        });
+
+        let dayIsFarFromMain = false;
+        if (!customH && mainHotelNode && resolvedStops.length) {
+          const minKm = Math.min(...resolvedStops.map(x => haversineKm(mainHotelNode.rawLat, mainHotelNode.rawLng, x.c.lat, x.c.lng)));
+          if (minKm > 45) {
+            dayIsFarFromMain = true;
+            farStayDays.push({ day: d, km: Math.round(minKm), areaHint: resolvedStops[0].s.clean.slice(0, 8) });
+          }
+        }
+
+        if (activeDay !== 0 && activeDay !== d) continue;
+
+        let dayHotelNode = null;
+        if (customHCoord) dayHotelNode = addHotelMarker(customH, customHCoord, `Day ${d} 当晚住宿`, 295);
+        else if (!dayIsFarFromMain && mainHotelNode) dayHotelNode = mainHotelNode;
+
         const lineNodes = [];
         dayStops.forEach((s) => {
           if (s.skipGeo) { relaxCnt++; return; }
@@ -498,7 +507,6 @@ const RouteMap = (() => {
           const shortNm = s.clean.slice(0, 8);
           lineNodes.push({ pt, rawLat: c.lat, rawLng: c.lng, name: s.clean });
           boundsPts.push(pt);
-          geoPtsForZones.push({ lat: c.lat, lng: c.lng, dispPt: pt, kind: 'stop', name: shortNm });
           const pinIcon = L.divIcon({
             className: 'rm-pin-host',
             html: `<div class="rm-pin-wrap"><div class="rm-pin" style="background:${color}">D${d}</div><span class="rm-pin-lbl">${escHtml(shortNm)}</span></div>`,
@@ -514,24 +522,22 @@ const RouteMap = (() => {
           labelEntries.push({ marker: mk, pt, nameLen: shortNm.length });
         });
 
-        const hubNode = hubPt && hubCoord ? { pt: hubPt, rawLat: hubCoord.lat, rawLng: hubCoord.lng, name: hubClean } : null;
-        const hotelNode = hotelPt && hCoord ? { pt: hotelPt, rawLat: hCoord.lat, rawLng: hCoord.lng, name: hClean } : null;
-        if (lineNodes.length || (hubNode && hotelNode && (d === 1 || d === days))) {
+        if (lineNodes.length || (hubNode && dayHotelNode && (d === 1 || d === days))) {
           const routeNodes = [];
           const pushNode = n => { if (n && (!routeNodes.length || !nearPt(routeNodes[routeNodes.length - 1].pt, n.pt))) routeNodes.push(n); };
           if (d === 1) {
             pushNode(hubNode);
             lineNodes.forEach(pushNode);
-            pushNode(hotelNode);
+            pushNode(dayHotelNode);
             if (days === 1) pushNode(hubNode);
           } else if (d === days) {
-            pushNode(hotelNode);
+            pushNode(dayHotelNode);
             lineNodes.forEach(pushNode);
             pushNode(hubNode);
           } else {
-            pushNode(hotelNode);
+            pushNode(dayHotelNode);
             lineNodes.forEach(pushNode);
-            pushNode(hotelNode);
+            pushNode(dayHotelNode);
           }
           if (routeNodes.length >= 2) {
             L.polyline(routeNodes.map(n => n.pt), { color, weight: 3.2, opacity: 0.86, dashArray: '7 6' }).addTo(layerGroup);
@@ -557,24 +563,33 @@ const RouteMap = (() => {
       }
 
       lastAllBoundsPts = boundsPts;
-      renderZoneTabs(computeZones(geoPtsForZones, card));
       if (shouldFit) fitActiveView();
       else setTimeout(refreshLabelVisibility, 60);
 
+      // 跨区远距换宿自动预警条
+      if (farStayDays.length) {
+        stayAlertEl.hidden = false;
+        const txtList = farStayDays.map(x => `D${x.day}(距主住宿约${x.km}km)`).join('、');
+        stayAlertEl.innerHTML = `🏨 <strong>跨区换宿提醒：</strong>${txtList} 跨度较远，已自动断开折返连线，建议在当地单独预订住宿（可在「改图纸 → 行程规划」按日填入）`;
+      } else if (ws.multiStayAlert && !Object.values(dayHotels).some(Boolean)) {
+        stayAlertEl.hidden = false;
+        stayAlertEl.innerHTML = `🏨 <strong>换宿提示：</strong>${escHtml(ws.multiStayAlert)}`;
+      } else {
+        stayAlertEl.hidden = true;
+      }
+
       const parts = [`已定位 ${locatedCnt} 处地点`];
-      if (hubPt) parts.push(`含${hubInfo.icon}枢纽`);
-      if (hCoord) parts.push('含🏨酒店');
-      if (currentZones.length >= 2) parts.push(`已自动分 ${currentZones.length} 片区视角`);
+      if (hubNode) parts.push(`含${hubInfo.icon}枢纽`);
+      if (mainHotelNode || Object.values(dayHotels).some(Boolean)) parts.push('含🏨住宿');
       if (unlocatedCnt > 0) parts.push(`未定位 ${unlocatedCnt} 处`);
       if (relaxCnt > 0) parts.push(`休整 ${relaxCnt} 项`);
-      statusEl.textContent = parts.join(' · ');
+      statusEl.textContent = parts.join(' · ') + '（按上方 D1/D2… 切换每日视角）';
     }
 
     // 绑定天数切换与全屏按钮
     hostEl.querySelectorAll('[data-rm-day]').forEach(btn => {
       btn.onclick = () => {
         activeDay = Number(btn.dataset.rmDay);
-        activeZone = 0;
         hostEl.querySelectorAll('[data-rm-day]').forEach(b => b.classList.toggle('on', Number(b.dataset.rmDay) === activeDay));
         redrawLayers(true);
         if (onDayFilter) onDayFilter(activeDay);
@@ -601,6 +616,12 @@ const RouteMap = (() => {
       if (hotelName && needsLookup(cleanPlaceName(hotelName))) {
         queue.push({ clean: cleanPlaceName(hotelName), query: hotelName });
       }
+      Object.values(ws.dayHotels || {}).forEach(dh => {
+        const cl = cleanPlaceName(dh);
+        if (cl && needsLookup(cl) && !queue.some(q => q.clean === cl)) {
+          queue.push({ clean: cl, query: dh });
+        }
+      });
       if (hubInfo && needsLookup(cleanPlaceName(hubInfo.name)) && !queue.some(q => q.clean === cleanPlaceName(hubInfo.name))) {
         queue.push({ clean: cleanPlaceName(hubInfo.name), query: hubInfo.name });
       }

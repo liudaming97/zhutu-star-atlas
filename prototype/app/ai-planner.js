@@ -130,6 +130,17 @@ const AIPlanner = (() => {
     ws.dayItems = newDayItems;
     ws.jSchedule = newJSchedule;
     ws.aiSummary = planState.summary || '';
+    ws.multiStayAlert = planState.multiStayAlert || '';
+    ws.dayStayTips = ws.dayStayTips || {};
+    ws.geoCache = ws.geoCache || {};
+    daysData.forEach(fd => {
+      if (fd.stayArea) ws.dayStayTips[Number(fd.day)] = fd.stayArea;
+      (fd.items || []).forEach(it => {
+        if (it.title && Number.isFinite(Number(it.lat)) && Number.isFinite(Number(it.lng))) {
+          ws.geoCache[String(it.title).trim()] = { lat: Number(it.lat), lng: Number(it.lng), localName: it.localName || '', localChecked: true, src: 'ai' };
+        }
+      });
+    });
   }
 
   function openModal({ card, ws, weather = null, onApply = null }) {
@@ -173,13 +184,18 @@ const AIPlanner = (() => {
       return {
         model: modelName || serverModel,
         summary: rawPlan.summary || '',
+        multiStayAlert: rawPlan.multiStayAlert || '',
         days: (rawPlan.days || []).map((d, idx) => ({
           day: Number(d.day) || (idx + 1),
           theme: d.theme || '',
+          stayArea: d.stayArea || '',
           items: (d.items || []).map(it => ({
             time: it.time || '',
             title: it.title || '精选点位',
+            localName: it.localName || '',
             area: it.area || '',
+            lat: Number.isFinite(Number(it.lat)) ? Number(it.lat) : null,
+            lng: Number.isFinite(Number(it.lng)) ? Number(it.lng) : null,
             why: it.why || '',
             rainAlt: it.rainAlt || '',
             _picked: true,
@@ -286,12 +302,17 @@ const AIPlanner = (() => {
                 <strong class="serif">✦ 策展总策略（${escHtml(planState.model)}）</strong>
                 <p>${escHtml(planState.summary)}</p>
               </div>
+              ${planState.multiStayAlert ? `
+                <div class="ws-remote-alert" style="margin:0 0 10px;line-height:1.5">
+                  🏨 <strong>跨区换宿建议：</strong>${escHtml(planState.multiStayAlert)}
+                </div>` : ''}
               <div class="ai-days-list">
                 ${planState.days.map((d, di) => `
                   <div class="ai-day-group">
                     <div class="ai-day-hd">
                       <strong>${fmtDayHead(ws.startDate, di)}</strong>
                       <span>${escHtml(d.theme)}</span>
+                      ${d.stayArea ? `<span style="margin-left:auto;font-size:11.5px;color:#fde68a">🏨 建议宿：${escHtml(d.stayArea)}</span>` : ''}
                     </div>
                     <div class="ai-cand-grid">
                       ${d.items.map((it, ii) => `

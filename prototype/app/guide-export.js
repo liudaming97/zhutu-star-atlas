@@ -246,11 +246,9 @@ const TripGuideExport = (() => {
   function renderGuidePNG(data) {
     const W = 1080;
     const pad = 44;
-    const mapPanels = [];
-    mapPanels.push({ title: `🗺 行程全景路线图（共 ${data.allPts.length} 处坐标）`, pts: data.allPts });
-    if (data.zones.length >= 2) {
-      mapPanels.push({ title: `🔍 ${data.zones[0].label} 放大图（${data.zones[0].count} 处）`, pts: data.zones[0].pts });
-    }
+    const mapPanels = [
+      { title: `🗺 行程全景路线图（共 ${data.allPts.length} 处坐标）`, pts: data.allPts }
+    ];
 
     // 精确预估总高度（海外地点含外语原名子行）
     let totalH = 220 + mapPanels.length * 468 + 30;
@@ -446,7 +444,7 @@ ${daysHtml}
         <div class="pl-head">
           <div>
             <h2 class="serif">📄 导出完整行程攻略</h2>
-            <p>已含真实坐标路线图${data.zones.length >= 2 ? '（全景 + 主片区放大图）' : ''}、逐日时间表及区间交通建议</p>
+            <p>已含真实坐标路线图、逐日时间表、双语地名及区间交通建议</p>
           </div>
           <button type="button" class="pl-close" id="ge-x">×</button>
         </div>
