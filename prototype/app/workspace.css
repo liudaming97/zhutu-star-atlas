@@ -1425,6 +1425,30 @@
   box-shadow: 0 6px 18px rgba(218, 158, 52, 0.34); transition: transform 0.15s, filter 0.15s;
 }
 .ws-btn-primary:hover { filter: brightness(1.06); transform: translateY(-1px); }
+.ws-btn-gold-outline {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  padding: 11px 16px; border-radius: 11px; cursor: pointer; white-space: nowrap;
+  font-size: 14px; font-weight: 800; letter-spacing: 0.03em;
+  background: linear-gradient(135deg, rgba(246, 212, 130, 0.16) 0%, rgba(212, 150, 46, 0.08) 100%);
+  border: 1.4px solid rgba(242, 204, 118, 0.72); color: #ffe8a8;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 240, 192, 0.22);
+  transition: transform 0.15s, background 0.15s, border-color 0.15s;
+}
+.ws-btn-gold-outline:hover {
+  background: linear-gradient(135deg, rgba(246, 212, 130, 0.26) 0%, rgba(212, 150, 46, 0.14) 100%);
+  border-color: #ffe39b; color: #fff8df; transform: translateY(-1px);
+}
+.ws-deck-main-btn { min-height: 42px; padding: 10px 14px !important; font-size: 14px !important; }
+.ai-sched-chk {
+  display: inline-flex; align-items: center; gap: 7px; cursor: pointer; user-select: none;
+  padding: 7px 12px; border-radius: 9px; font-size: 13px; font-weight: 700; color: #f6e7c0;
+  background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(242, 212, 138, 0.30);
+  transition: border-color 0.15s, background 0.15s;
+}
+.ai-sched-chk.is-on {
+  background: rgba(246, 212, 130, 0.16); border-color: #f6d482; color: #fff6dc;
+}
+.ai-sched-chk input { width: 15px; height: 15px; accent-color: #efc262; cursor: pointer; margin: 0; }
 .ws-btn-secondary {
   display: inline-flex; align-items: center; justify-content: center; gap: 5px;
   padding: 8px 13px; border-radius: 10px; cursor: pointer; white-space: nowrap;

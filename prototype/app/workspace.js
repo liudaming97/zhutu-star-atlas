@@ -1196,8 +1196,8 @@ const CastWorkspace = (() => {
             </div>
             ${!deckCollapsed ? `
               <div class="ws-deck-actions">
-                <button type="button" class="${deckEmpty ? 'ws-btn-primary' : 'ws-btn-secondary'}" id="ws-deck-ai-btn" style="flex:1">✦ 星图推荐</button>
-                <button type="button" class="ws-btn-secondary" id="ws-import-guide-btn" style="flex:1">📥 手动导入</button>
+                <button type="button" class="ws-btn-primary ws-deck-main-btn" id="ws-deck-ai-btn" style="flex:1">✦ 星图推荐</button>
+                <button type="button" class="ws-btn-gold-outline ws-deck-main-btn" id="ws-import-guide-btn" style="flex:1">📥 手动导入</button>
               </div>
               ${deckViewMode === 'map' ? `
                 <div class="ws-edit-map-box is-inline"><div id="ws-route-map-host"></div></div>` : `
