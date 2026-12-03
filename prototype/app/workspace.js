@@ -807,42 +807,47 @@ const CastWorkspace = (() => {
       pop.className = 'planner-overlay';
       pop.style.zIndex = '360';
       pop.innerHTML = `
-        <div class="drawer-panel" style="max-width:460px">
+        <div class="drawer-panel" style="max-width:440px">
           <h3 class="serif" style="color:#ffe49c">✦ 万事俱备，只待出行</h3>
-          <p style="font-size:13.5px;color:#dfd4be;line-height:1.7;margin-bottom:14px">
-            筹备清单已全部完成！是否填写具体出发日期与时间，生成一条精确的<strong>手机出行待办提醒（.ics）</strong>？
+          <p style="font-size:13.5px;color:#dfd4be;line-height:1.65;margin:8px 0 16px">
+            图纸已定稿，是否现在导出<strong>规划地图攻略</strong>及<strong>日程提醒</strong>？
           </p>
-          <div class="ws-form-row" style="margin-bottom:14px">
-            <label class="pl-field" style="flex:1"><span>出发日期</span><input type="date" id="rd-date" value="${ws.startDate || defaultNextSat()}"/></label>
-            <label class="pl-field" style="width:130px"><span>起飞/发车时间</span><input type="time" id="rd-time" value="${ws.departTime || '08:30'}"/></label>
-          </div>
-          <div class="modal-footer-bar">
-            <button type="button" class="craft-btn back-btn" id="rd-skip">暂不填写，直接待出行</button>
-            <button type="button" class="craft-btn craft-gold" id="rd-save" style="padding:10px 20px;min-height:44px;font-size:14.5px">📅 填写并生成手机待办</button>
+          <div style="display:flex;flex-direction:column;gap:8px">
+            <button type="button" class="craft-btn craft-gold" id="rd-export-all" style="width:100%;padding:11px 18px;min-height:44px;font-size:14.5px">🗺 导出规划地图及日程提醒</button>
+            <div style="display:flex;gap:8px">
+              <button type="button" class="ws-btn-secondary" id="rd-guide-only" style="flex:1;padding:10px 12px">🗺 仅导出地图攻略</button>
+              <button type="button" class="craft-btn back-btn" id="rd-skip" style="flex:1;padding:10px 12px">暂不导出，待出行</button>
+            </div>
           </div>
         </div>`;
       pop.onclick = e => { if (e.target === pop) pop.remove(); };
       document.body.appendChild(pop);
 
-      function finishToVault(withICS) {
-        if (withICS) {
-          const dVal = pop.querySelector('#rd-date').value;
-          const tVal = pop.querySelector('#rd-time').value;
-          if (dVal) ws.startDate = dVal;
-          if (tVal) ws.departTime = tVal;
-        }
+      function finishReady(withGuide, withICS) {
         ws.readyToDepart = true;
         persist();
-        if (withICS) exportTripICS(card, ws);
         pop.remove();
+        if (withICS) exportTripICS(card, ws);
+        if (withGuide && typeof TripGuideExport !== 'undefined') {
+          const wxKey = `${card.id}_${ws.startDate}_${ws.days}`;
+          const wxRaw = weatherCache.get(wxKey) || null;
+          const wxOk = (wxRaw && !wxRaw.failed) ? wxRaw : null;
+          readyMode = true;
+          editingSetup = false;
+          render(true);
+          if (onChanged) onChanged();
+          TripGuideExport.openModal(card, ws, wxOk);
+          return;
+        }
         removeOv();
         if (typeof showToast === 'function') {
-          showToast(`【${card.title}】已切换为「${ws.startDate || '万事俱备'} · 待出行」状态`);
+          showToast(`【${card.title}】已定稿待出行`);
         }
         if (onChanged) onChanged();
       }
-      pop.querySelector('#rd-skip').onclick = () => finishToVault(false);
-      pop.querySelector('#rd-save').onclick = () => finishToVault(true);
+      pop.querySelector('#rd-export-all').onclick = () => finishReady(true, true);
+      pop.querySelector('#rd-guide-only').onclick = () => finishReady(true, false);
+      pop.querySelector('#rd-skip').onclick = () => finishReady(false, false);
     }
 
   function renderWeatherStripHTML(wx, cli, month, card) {
@@ -1120,7 +1125,7 @@ const CastWorkspace = (() => {
           ${allDone ? `
             <button type="button" class="ws-ready-banner" id="ws-ready-btn">
               <div class="ws-ready-title serif">✦ 万事俱备，只待出行 ✦</div>
-              <div class="ws-ready-sub">${ws.readyToDepart ? '已完成图纸定稿 · 点击可修改出发时间或重新生成手机日历提醒 →' : `全部 ${ws.days} 天日程、大交通与住宿及 ${ms.length} 项待办已完成！点击定稿进入待出行 →`}</div>
+              <div class="ws-ready-sub">${ws.readyToDepart ? '图纸已定稿 · 点击导出规划地图及日程提醒 →' : '点击完成图纸定稿，导出规划地图及日程提醒 →'}</div>
             </button>` : (doneCnt === ms.length && lockedDaysCnt === ws.days && bookDone < bookTotal ? `
             <div class="ws-bk-hint-bar">✦ 日程与待办已全部完成，补填上方「${!hasTrans ? '大交通' : ''}${!hasTrans && !hasHotel && bookTotal === 2 ? '与' : ''}${bookTotal === 2 && !hasHotel ? '住宿' : ''}」即可达成 100% 图纸定稿！</div>` : '')}`;
       } else {
