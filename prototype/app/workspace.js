@@ -1089,9 +1089,10 @@ const CastWorkspace = (() => {
                       <div class="ws-anc-list">
                         ${d.anchors.map((a, ai) => {
                           const im = findItemMeta(ws, a);
+                          const isPickedRow = pickedPlace && pickedPlace._srcKey === `m:${di}:${ai}`;
                           return `
-                          <div class="ws-anc-item ws-drag-item" draggable="true" data-day-drag="${di}:${ai}" data-drop-slot="${dayNum}:${ai}">
-                            <span class="ws-drag-grip" title="拖动调整顺序或跨天移动">⋮⋮</span>
+                          <div class="ws-anc-item ws-drag-item ${isPickedRow ? 'is-picked' : ''}" draggable="true" data-day-drag="${di}:${ai}" data-drop-slot="${dayNum}:${ai}">
+                            <span class="ws-drag-grip ${isPickedRow ? 'is-picked' : ''}" title="${isPickedRow ? '点击放下取消' : '按住拖动，或轻点拿起换天'}">${isPickedRow ? '✋' : '⋮⋮'}</span>
                             <span class="ws-pc-st ${im.stamina === 0 ? 'is-zero' : (im.stamina >= 5 ? 'is-high' : '')}">⚡${im.stamina}</span>
                             ${im.isRemote ? `<span class="ws-pc-rem">远郊</span>` : ''}
                             <input type="text" class="ws-anc-inp" data-anc-d="${di}" data-anc-i="${ai}" value="${String(a).replaceAll('"', '&quot;')}"/>
@@ -1102,7 +1103,8 @@ const CastWorkspace = (() => {
                             <a class="ws-ms-link" href="${buildPlaceNavUrl(card, `${card.title} ${a}`)}" target="_blank" rel="noopener" title="地图核实">📍</a>
                             <button type="button" class="ws-del-btn" data-del-anc="${di}:${ai}" title="移出本日">×</button>
                           </div>`;
-                        }).join('') || `<div class="ws-drop-hint">${pickedPlace ? `点击此处将「${pickedPlace.name}」放入 Day ${dayNum}` : '将左侧大篮子里的地点卡拖到这里，或点篮子卡后再点此处放入'}</div>`}
+                        }).join('') || `<div class="ws-drop-hint">${pickedPlace ? `点击下方放入条即可将「${pickedPlace.name}」放入 Day ${dayNum}` : '将左侧大篮子里的地点卡拖到这里，或点篮子卡后再点此处放入'}</div>`}
+                        ${pickedPlace ? `<button type="button" class="ws-drop-target-bar" data-drop-btn="${dayNum}">＋ 点击将「${pickedPlace.name}」${pickedPlace._fromDay === dayNum ? '移到本日末尾' : `放入 Day ${dayNum}`}</button>` : ''}
                       </div>`}
                   </div>`;
                 }).join('')}
@@ -1160,16 +1162,18 @@ const CastWorkspace = (() => {
                             <div class="ws-anc-list">
                               ${rows.map(r => {
                                 const im = findItemMeta(ws, `${r.title} ${r.note}`, r);
+                                const isPickedRow = pickedPlace && pickedPlace._srcKey === `jm:${r.id}`;
                                 return `
-                                <div class="ws-j-row ws-drag-item" draggable="true" data-j-drag="${r.id}">
-                                  <span class="ws-drag-grip" title="按住拖动跨天移动">⋮⋮</span>
+                                <div class="ws-j-row ws-drag-item ${isPickedRow ? 'is-picked' : ''}" draggable="true" data-j-drag="${r.id}">
+                                  <span class="ws-drag-grip ${isPickedRow ? 'is-picked' : ''}" title="${isPickedRow ? '点击放下取消' : '按住拖动，或轻点拿起换天'}">${isPickedRow ? '✋' : '⋮⋮'}</span>
                                   <input type="time" data-j-time="${r.id}" value="${r.time || '09:00'}"/>
                                   <input type="text" data-j-title="${r.id}" value="${String(r.title || '').replaceAll('"', '&quot;')}" placeholder="具体地点 / 店名"/>
                                   <input type="text" class="ws-j-note" data-j-note="${r.id}" value="${String(r.note || '').replaceAll('"', '&quot;')}" placeholder="片区/交通/预约备注"/>
                                   <span class="ws-pc-st ${im.stamina === 0 ? 'is-zero' : (im.stamina >= 5 ? 'is-high' : '')}" title="精力耗费">⚡${im.stamina}</span>
                                   <button type="button" class="ws-del-btn" data-j-del="${r.id}">×</button>
                                 </div>`;
-                              }).join('') || `<div class="ws-drop-hint">${pickedPlace ? `点击此处将「${pickedPlace.name}」放入 Day ${dayNum}` : '将左侧大篮子里的地点卡拖到这里安排时段'}</div>`}
+                              }).join('') || `<div class="ws-drop-hint">${pickedPlace ? `点击下方放入条即可将「${pickedPlace.name}」放入 Day ${dayNum}` : '将左侧大篮子里的地点卡拖到这里安排时段'}</div>`}
+                              ${pickedPlace ? `<button type="button" class="ws-drop-target-bar" data-drop-btn="${dayNum}">＋ 点击将「${pickedPlace.name}」${pickedPlace._fromDay === dayNum ? '保留在本日' : `移至 Day ${dayNum}`}</button>` : ''}
                             </div>`}
                         </div>`;
                       }).join('')}
@@ -1264,7 +1268,23 @@ const CastWorkspace = (() => {
             </nav>
             <div class="ws-tab-panel">${tabBodyHtml}</div>
           </section>
-        </div>`;
+        </div>
+        ${activeTab === 'route' && pickedPlace ? `
+          <div class="ws-pick-dock">
+            <div class="ws-pick-dock-top">
+              <span>✋ 已拿起「<strong>${String(pickedPlace.name).slice(0, 18)}</strong>」${pickedPlace._fromDay ? `（来自 D${pickedPlace._fromDay}）` : ''}</span>
+              <button type="button" id="ws-dock-cancel">放下 / 取消</button>
+            </div>
+            <div class="ws-pick-dock-days">
+              <span class="ws-dock-lbl">直达放入：</span>
+              ${Array.from({ length: ws.days }, (_, idx) => {
+                const dn = idx + 1;
+                const lk = !!(ws.dayLocked[dn] || ws.dayLocked[String(dn)]);
+                const isSame = pickedPlace._fromDay === dn;
+                return `<button type="button" class="ws-dock-day ${lk ? 'is-locked' : ''} ${isSame ? 'is-same' : ''}" data-dock-day="${dn}" ${lk ? 'disabled' : ''}>${lk ? `🔒 D${dn}` : (isSame ? `D${dn}·当前` : `→ D${dn}`)}</button>`;
+              }).join('')}
+            </div>
+          </div>` : ''}`;
 
       bind3DCards(ov);
       const closeAll = () => { persist(); ov.remove(); if (onChanged) onChanged(); };
@@ -1612,20 +1632,59 @@ const CastWorkspace = (() => {
         handleEl.addEventListener('touchcancel', () => { if (ghost) { ghost.remove(); ghost = null; } dragging = false; clearHi(); });
       }
 
+      function placePickedToDay(dayNum) {
+        if (!pickedPlace) return;
+        if (ws.dayLocked[dayNum] || ws.dayLocked[String(dayNum)]) {
+          showToast(`Day ${dayNum} 已敲定，请先点右上角按钮解锁`);
+          return;
+        }
+        if (pickedPlace._movePayload) {
+          const mp = pickedPlace._movePayload;
+          pickedPlace = null;
+          handleDropToDay(dayNum, null, JSON.stringify(mp));
+          return;
+        }
+        const name = pickedPlace.name;
+        addPlaceToDay(ws, pickedPlace, dayNum, null);
+        pickedPlace = null;
+        persist(); render();
+        showToast(`已放入 Day ${dayNum}：${name}`);
+      }
+
+      ov.querySelectorAll('[data-drop-btn], [data-dock-day]').forEach(btn => {
+        btn.onclick = e => {
+          e.stopPropagation();
+          const dn = Number(btn.dataset.dropBtn || btn.dataset.dockDay);
+          if (dn) placePickedToDay(dn);
+        };
+      });
+      const dockCancel = ov.querySelector('#ws-dock-cancel');
+      if (dockCancel) dockCancel.onclick = e => { e.stopPropagation(); pickedPlace = null; render(); };
+
       ov.querySelectorAll('[data-day-drag]').forEach(el => {
         const grip = el.querySelector('.ws-drag-grip');
         if (!grip) return;
         const [di, ai] = el.dataset.dayDrag.split(':').map(Number);
+        const dayNum = di + 1;
         const label = (ws.dayItems[di] && ws.dayItems[di].anchors[ai]) || '行程';
         const payload = { src: 'pitem', di, ai };
+        const srcKey = `m:${di}:${ai}`;
         attachTouchDrag(grip, label, payload);
-        grip.onclick = e => {
+        const togglePick = e => {
           e.stopPropagation();
           if (grip._justDragged) return;
-          pickedPlace = { name: label, _srcKey: `m:${di}:${ai}`, _movePayload: payload };
+          if (pickedPlace && pickedPlace._srcKey === srcKey) {
+            pickedPlace = null;
+            render();
+            return;
+          }
+          pickedPlace = { name: label, _srcKey: srcKey, _movePayload: payload, _fromDay: dayNum };
           render();
-          showToast(`已拿起「${label}」→ 点目标日期卡片即可跨天移动`);
+          showToast(`已拿起「${label}」→ 点底部快捷天或任意日期放入`);
         };
+        grip.onclick = togglePick;
+        const stBadge = el.querySelector('.ws-pc-st');
+        if (stBadge) { stBadge.style.cursor = 'pointer'; stBadge.onclick = togglePick; }
       });
       ov.querySelectorAll('[data-j-drag]').forEach(el => {
         const grip = el.querySelector('.ws-drag-grip');
@@ -1634,14 +1693,23 @@ const CastWorkspace = (() => {
         const row = (ws.jSchedule || []).find(x => x.id === id);
         const label = (row && row.title) || '时段';
         const payload = { src: 'jitem', id };
+        const srcKey = `jm:${id}`;
         attachTouchDrag(grip, label, payload);
-        grip.onclick = e => {
+        const togglePick = e => {
           e.stopPropagation();
           if (grip._justDragged) return;
-          pickedPlace = { name: label, _srcKey: `jm:${id}`, _movePayload: payload };
+          if (pickedPlace && pickedPlace._srcKey === srcKey) {
+            pickedPlace = null;
+            render();
+            return;
+          }
+          pickedPlace = { name: label, _srcKey: srcKey, _movePayload: payload, _fromDay: row ? Number(row.day) : null };
           render();
-          showToast(`已拿起「${label}」→ 点目标日期卡片即可跨天移动`);
+          showToast(`已拿起「${label}」→ 点底部快捷天或任意日期放入`);
         };
+        grip.onclick = togglePick;
+        const stBadge = el.querySelector('.ws-pc-st');
+        if (stBadge) { stBadge.style.cursor = 'pointer'; stBadge.onclick = togglePick; }
       });
       // 逐日「敲定本日 / 修改」切换按键联动总完成度
       ov.querySelectorAll('[data-lock-day]').forEach(b => {

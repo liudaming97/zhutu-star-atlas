@@ -1152,6 +1152,56 @@
   background: rgba(255, 255, 255, 0.05); user-select: none; touch-action: none; flex-shrink: 0;
 }
 .ws-drag-grip:active { background: rgba(126, 242, 214, 0.25); color: #fff; }
+.ws-drag-grip.is-picked {
+  background: rgba(126, 242, 214, 0.28); color: #fff; border: 1px solid #7ef2d6;
+}
+.ws-drag-item.is-picked {
+  border-radius: 9px; padding: 3px 4px;
+  background: rgba(16, 62, 54, 0.45);
+  box-shadow: 0 0 0 1.5px #7ef2d6, 0 0 14px rgba(126, 242, 214, 0.35);
+}
+.ws-drop-target-bar {
+  width: 100%; margin-top: 6px; padding: 9px 12px; border-radius: 9px; cursor: pointer;
+  background: rgba(126, 242, 214, 0.12); border: 1.4px dashed rgba(126, 242, 214, 0.68);
+  color: #b8fff0; font-size: 12.5px; font-weight: 700; text-align: center; transition: all 0.16s;
+}
+.ws-drop-target-bar:hover, .ws-drop-target-bar:active {
+  background: rgba(126, 242, 214, 0.26); color: #fff; border-style: solid;
+}
+.ws-pick-dock {
+  position: fixed; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom));
+  transform: translateX(-50%); z-index: 260;
+  width: min(520px, calc(100vw - 24px));
+  padding: 10px 13px; border-radius: 14px;
+  background: linear-gradient(155deg, rgba(13, 38, 36, 0.96), rgba(14, 17, 32, 0.97));
+  border: 1.5px solid #7ef2d6;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.72), 0 0 22px rgba(126, 242, 214, 0.34);
+  backdrop-filter: blur(10px);
+}
+.ws-pick-dock-top {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  font-size: 12.5px; color: #eafffa; margin-bottom: 8px;
+}
+.ws-pick-dock-top button {
+  padding: 3px 10px; border-radius: 7px; font-size: 11.5px; cursor: pointer; white-space: nowrap;
+  background: rgba(255, 255, 255, 0.10); border: 1px solid rgba(255, 255, 255, 0.26); color: #fff;
+}
+.ws-pick-dock-days {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+}
+.ws-dock-lbl { font-size: 11.5px; color: #9cf5df; }
+.ws-dock-day {
+  padding: 5px 11px; border-radius: 8px; font-size: 12px; font-weight: 700; cursor: pointer;
+  background: rgba(126, 242, 214, 0.18); border: 1px solid rgba(126, 242, 214, 0.58); color: #eafffa;
+  transition: all 0.15s;
+}
+.ws-dock-day:hover, .ws-dock-day:active { background: #26a68d; color: #fff; border-color: #fff; }
+.ws-dock-day.is-same {
+  background: rgba(244, 212, 124, 0.14); border-color: rgba(244, 212, 124, 0.42); color: #ffe59e;
+}
+.ws-dock-day.is-locked {
+  opacity: 0.45; cursor: not-allowed; background: rgba(255, 255, 255, 0.06); border-color: rgba(255, 255, 255, 0.16);
+}
 .ws-touch-ghost {
   position: fixed; left: 0; top: 0; z-index: 9999; pointer-events: none;
   padding: 8px 14px; border-radius: 10px; font-size: 13px; font-weight: 700;
