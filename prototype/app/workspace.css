@@ -1590,12 +1590,14 @@ body.ws-open #map-bg-wrap { visibility: hidden !important; }
 }
 .rm-pin-host { background: transparent !important; border: none !important; }
 .rm-pin {
-  width: 26px; height: 26px; border-radius: 50%; color: #08101c; font-size: 12px; font-weight: 800;
+  min-width: 30px; height: 22px; padding: 0 5px; border-radius: 999px;
+  color: #08101c; font-size: 11px; font-weight: 800; letter-spacing: -0.02em;
   display: flex; align-items: center; justify-content: center;
   border: 2px solid #ffffff; box-shadow: 0 3px 10px rgba(0, 0, 0, 0.55);
 }
 .rm-pin.is-hotel {
-  width: 28px; height: 28px; background: #1e1b4b; border-color: #fde68a; font-size: 14px;
+  min-width: 28px; width: 28px; height: 28px; padding: 0; border-radius: 50%;
+  background: #1e1b4b; border-color: #fde68a; font-size: 14px;
 }
 .rm-pop { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: #1e293b; min-width: 140px; }
 .rm-pop strong { font-size: 12px; }
@@ -1617,6 +1619,10 @@ body.ws-open #map-bg-wrap { visibility: hidden !important; }
   background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.07); transition: border-color 0.15s;
 }
 .ws-ready-stop:hover { border-color: rgba(126, 242, 214, 0.45); background: rgba(126, 242, 214, 0.07); }
+.ws-ready-dot {
+  width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.14);
+}
 .ws-ready-num {
   width: 22px; height: 22px; border-radius: 50%; flex-shrink: 0;
   display: inline-flex; align-items: center; justify-content: center;

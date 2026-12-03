@@ -1319,7 +1319,7 @@ const CastWorkspace = (() => {
               <div class="ws-ready-stops">
                 ${stopsList.length ? stopsList.map((st, si) => `
                   <div class="ws-ready-stop" data-map-focus="${dayNum}:${si}" title="点击在地图上定位该地点">
-                    <span class="ws-ready-num" style="background:${dc}">${si + 1}</span>
+                    <i class="ws-ready-dot" style="background:${dc}"></i>
                     ${st.time ? `<span class="tut-time-tag">${st.time}</span>` : ''}
                     <div class="ws-ready-stop-txt">
                       <strong>${st.title}</strong>

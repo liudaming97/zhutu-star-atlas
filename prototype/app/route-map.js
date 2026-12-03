@@ -259,21 +259,22 @@ const RouteMap = (() => {
       // 1. 酒店大本营坐标
       const hClean = cleanPlaceName(hotelName);
       const hCoord = hClean ? getCachedCoord(hClean, null, null) : null;
+      let hotelPt = null;
       if (hCoord) {
-        const pt = toDisplayCoord(hCoord.lat, hCoord.lng, useGcj02);
+        hotelPt = toDisplayCoord(hCoord.lat, hCoord.lng, useGcj02);
         const hIcon = L.divIcon({
           className: 'rm-pin-host',
           html: `<div class="rm-pin is-hotel">🏨</div>`,
           iconSize: [28, 28],
           iconAnchor: [14, 14]
         });
-        const hm = L.marker(pt, { icon: hIcon, zIndexOffset: 300 })
+        const hm = L.marker(hotelPt, { icon: hIcon, zIndexOffset: 300 })
           .bindPopup(`<div class="rm-pop"><strong>🏨 下榻酒店</strong><span>${escHtml(hotelName)}</span><a href="${buildNavUrl(card, hotelName)}" target="_blank" rel="noopener">📍 打开导航</a></div>`);
         hm.addTo(layerGroup);
-        boundsPts.push(pt);
+        boundsPts.push(hotelPt);
       }
 
-      // 2. 按天绘制顺序折线与带编号圆点
+      // 2. 按天绘制标点（按日期标 D1/D2… 不重复标次序）并串联酒店与当日动线
       for (let d = 1; d <= days; d++) {
         if (activeDay !== 0 && activeDay !== d) continue;
         const color = DAY_COLORS[(d - 1) % DAY_COLORS.length];
@@ -289,17 +290,26 @@ const RouteMap = (() => {
           boundsPts.push(pt);
           const pinIcon = L.divIcon({
             className: 'rm-pin-host',
-            html: `<div class="rm-pin" style="background:${color}">${idx + 1}</div>`,
-            iconSize: [26, 26],
-            iconAnchor: [13, 13]
+            html: `<div class="rm-pin" style="background:${color}">D${d}</div>`,
+            iconSize: [30, 22],
+            iconAnchor: [15, 11]
           });
           const mk = L.marker(pt, { icon: pinIcon })
-            .bindPopup(`<div class="rm-pop"><strong style="color:${color}">Day ${d} · 第${idx + 1}站${s.time ? ` (${escHtml(s.time)})` : ''}</strong><span>${escHtml(s.label)}</span><a href="${buildNavUrl(card, s.mapQuery || s.clean)}" target="_blank" rel="noopener">📍 打开导航</a></div>`);
+            .bindPopup(`<div class="rm-pop"><strong style="color:${color}">Day ${d}${s.time ? ` · ${escHtml(s.time)}` : ''}</strong><span>${escHtml(s.label)}</span><a href="${buildNavUrl(card, s.mapQuery || s.clean)}" target="_blank" rel="noopener">📍 打开导航</a></div>`);
           mk.addTo(layerGroup);
           markersByKey.set(s.key, { marker: mk, pt });
         });
-        if (linePts.length >= 2) {
-          L.polyline(linePts, { color, weight: 3.2, opacity: 0.86, dashArray: '7 6' }).addTo(layerGroup);
+        if (linePts.length) {
+          let routePts = [...linePts];
+          if (hotelPt) {
+            if (days === 1) routePts = [hotelPt, ...linePts];
+            else if (d === 1) routePts = [...linePts, hotelPt];
+            else if (d === days) routePts = [hotelPt, ...linePts];
+            else routePts = [hotelPt, ...linePts, hotelPt];
+          }
+          if (routePts.length >= 2) {
+            L.polyline(routePts, { color, weight: 3.2, opacity: 0.86, dashArray: '7 6' }).addTo(layerGroup);
+          }
         }
       }
 
