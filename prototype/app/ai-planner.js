@@ -520,6 +520,18 @@ const AIPlanner = (() => {
     return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
   }
 
+  function inferStamina(p) {
+    if (Number.isFinite(Number(p.stamina)) && Number(p.stamina) >= 0) return Math.min(6, Math.max(0, Math.round(Number(p.stamina))));
+    const txt = `${p.name || ''} ${p.duration || ''} ${p.cat || ''}`;
+    if (/躺平|休息|放空|发呆|SPA|温泉/.test(txt)) return 0;
+    if (/随机应变|咖啡|甜品|早茶/.test(txt)) return 1;
+    if (p.isRemote || /远郊|跳岛|跨市|全日|一天|出海/.test(txt)) return 5;
+    if (/半日|4小时|5小时|徒步|爬山/.test(txt)) return 4;
+    if (/3小时|博物馆|乐园/.test(txt)) return 3;
+    if (/夜市|Citywalk|街区|漫步|2小时/i.test(txt)) return 2;
+    return 2;
+  }
+
   function openPlaceDeckModal({ card, ws, focusArea = '', targetDay = null, onAddPlaces = null }) {
     const old = document.getElementById('ai-planner-overlay');
     if (old) old.remove();
@@ -531,7 +543,8 @@ const AIPlanner = (() => {
     let loading = false;
     let errMsg = '';
     let modelUsed = '';
-    let places = []; // [{ name, area, mapQuery, duration, cat, bookTip, _picked }]
+    let places = [];
+    const DECK_CHIPS = ['Citywalk街区', '夜市与地道美食', '运动/温泉/休闲场馆', '必去经典地标', '远郊/跳岛一日游'];
 
     const ov = document.createElement('div');
     ov.id = 'ai-planner-overlay';
@@ -568,16 +581,22 @@ const AIPlanner = (() => {
           if (j.code === 'NO_API_KEY') showKeyBox = true;
         } else {
           modelUsed = j.model || 'gemini-flash';
-          places = j.places.filter(p => p && p.name).map(p => ({
-            id: 'pl_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
-            name: String(p.name).trim(),
-            area: String(p.area || '').trim(),
-            mapQuery: String(p.mapQuery || `${card.title} ${p.name}`).trim(),
-            duration: String(p.duration || '').trim(),
-            cat: String(p.cat || '地点').trim(),
-            bookTip: String(p.bookTip || '').trim(),
-            _picked: true
-          }));
+          places = j.places.filter(p => p && p.name).map(p => {
+            const isRem = !!p.isRemote || /远郊|跳岛|跨市|出海|全日/.test(`${p.cat || ''} ${p.duration || ''} ${p.remoteTip || ''}`);
+            return {
+              id: 'pl_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+              name: String(p.name).trim(),
+              area: String(p.area || '').trim(),
+              mapQuery: String(p.mapQuery || `${card.title} ${p.name}`).trim(),
+              duration: String(p.duration || '').trim(),
+              cat: String(p.cat || '地点').trim(),
+              stamina: inferStamina({ ...p, isRemote: isRem }),
+              isRemote: isRem,
+              remoteTip: String(p.remoteTip || (isRem ? '涉及远郊/跳岛/跨市交通，通常单日仅建议排 1 个' : '')).trim(),
+              bookTip: String(p.bookTip || '').trim(),
+              _picked: true
+            };
+          });
           if (!places.length) errMsg = '该片区未返回确定实体地点，可换个片区关键词或直接手动添加。';
         }
       } catch (e) {
@@ -603,11 +622,14 @@ const AIPlanner = (() => {
           </div>
 
           <div class="ai-pref-box">
+            <div class="ai-chip-row" style="margin-bottom:8px">
+              ${DECK_CHIPS.map(ch => `<button type="button" class="mini-btn ${noteInput.includes(ch) ? 'on' : ''}" data-pd-chip="${ch}">＋ ${ch}</button>`).join('')}
+            </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap">
-              <input type="text" id="pd-area" class="arc-input" style="flex:1;min-width:170px" value="${escHtml(areaInput)}" placeholder="限定片区/关键词（选填，如：东山区 / 岚山 / 夜市 / 美术馆）"/>
-              <input type="text" id="pd-note" class="arc-input" style="flex:1;min-width:160px" value="${escHtml(noteInput)}" placeholder="偏好补充（选填，如：少爬坡 / 亲子 / 咖啡老店）"/>
+              <input type="text" id="pd-area" class="arc-input" style="flex:1;min-width:170px" value="${escHtml(areaInput)}" placeholder="限定片区/关键词（选填，如：东山区 / 岚山 / 海滨）"/>
+              <input type="text" id="pd-note" class="arc-input" style="flex:1;min-width:160px" value="${escHtml(noteInput)}" placeholder="偏好（如：海景网球场 / 夜市 / 少爬坡）"/>
               <button type="button" class="craft-btn craft-gold" id="pd-run" style="padding:8px 16px;min-height:40px;font-size:13.5px;white-space:nowrap" ${loading ? 'disabled' : ''}>
-                ${loading ? '✦ 检索实体地点...' : (places.length ? '↻ 再换一批' : '✦ 获取真实地点卡')}
+                ${loading ? '✦ 检索实体地点...' : (places.length ? '↻ 再补一批' : '✦ 获取真实地点卡')}
               </button>
             </div>
             ${showKeyBox ? `
@@ -629,11 +651,12 @@ const AIPlanner = (() => {
                 ${places.map((p, idx) => `
                   <div class="ai-cand-card ${p._picked ? 'is-picked' : ''}" data-pd-toggle="${idx}">
                     <div class="ai-cand-top">
-                      <span class="ai-cand-time">${escHtml(p.cat)}${p.duration ? ` · ${escHtml(p.duration)}` : ''}</span>
+                      <span class="ai-cand-time">${escHtml(p.cat)} · ⚡${p.stamina}精力${p.duration ? ` · ${escHtml(p.duration)}` : ''}</span>
                       <span class="ai-cand-chk">${p._picked ? '✓ 已选' : '＋ 选入'}</span>
                     </div>
                     <div class="ai-cand-title">${escHtml(p.name)}</div>
                     ${p.area ? `<div class="ai-cand-area">📍 ${escHtml(p.area)}</div>` : ''}
+                    ${p.isRemote ? `<div style="font-size:11px;color:#fda4af;background:rgba(244,63,94,0.14);border:1px solid rgba(244,63,94,0.34);padding:2px 6px;border-radius:5px">⚠ 远郊/跨市：${escHtml(p.remoteTip || '通常单日仅排 1 个')}</div>` : ''}
                     <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-top:auto;padding-top:4px">
                       <span style="font-size:11px;color:#bfb4a0">${escHtml(p.bookTip || '')}</span>
                       <a class="ws-ms-link" href="${buildMapSearchUrl(card, p.mapQuery)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">📍 地图</a>
@@ -658,6 +681,15 @@ const AIPlanner = (() => {
       ov.querySelector('#pd-close').onclick = close;
       ov.querySelector('#pd-area').oninput = e => { areaInput = e.target.value; };
       ov.querySelector('#pd-note').oninput = e => { noteInput = e.target.value; };
+      ov.querySelectorAll('[data-pd-chip]').forEach(btn => {
+        btn.onclick = () => {
+          const ch = btn.dataset.pdChip;
+          if (noteInput.includes(ch)) noteInput = noteInput.replace(ch, '').replace(/[、，\s]{2,}/g, '、').replace(/^[、，\s]+|[、，\s]+$/g, '');
+          else noteInput = noteInput ? `${noteInput}、${ch}` : ch;
+          const ni = ov.querySelector('#pd-note'); if (ni) ni.value = noteInput;
+          btn.classList.toggle('on', noteInput.includes(ch));
+        };
+      });
       ov.querySelector('#pd-run').onclick = fetchDeck;
       const sk = ov.querySelector('#pd-save-key');
       if (sk) sk.onclick = () => { userKey = ov.querySelector('#pd-key').value.trim(); saveUserKey(userKey); showKeyBox = false; render(); };

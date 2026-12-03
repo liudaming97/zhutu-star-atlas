@@ -1047,3 +1047,125 @@
   .ws-day-hd { gap: 6px; }
   .ws-day-hd-acts { width: 100%; margin-left: 0; justify-content: flex-end; }
 }
+
+/* ==================== 左篮右日程双栏拖放 · 每日精力条 · 醒目敲定切换键 ==================== */
+.ws-body.is-route-wide {
+  grid-template-columns: 1fr !important; max-width: 1420px;
+}
+.ws-body.is-route-wide .ws-left-col {
+  position: static; display: flex; flex-direction: row; align-items: center; gap: 14px;
+}
+.ws-body.is-route-wide .ws-card-stage { display: none; }
+.ws-body.is-route-wide .ws-forge-box { flex: 1; padding: 10px 16px; }
+
+.ws-planner-split {
+  display: grid; grid-template-columns: 350px 1fr; gap: 16px; align-items: start;
+}
+.ws-deck-col {
+  position: sticky; top: 82px; max-height: calc(100dvh - 110px);
+  display: flex; flex-direction: column;
+}
+.ws-deck-scroll { overflow-y: auto; padding-right: 3px; flex: 1; min-height: 120px; }
+.ws-deck-list { display: grid; grid-template-columns: 1fr; gap: 8px; }
+.ws-deck-list.is-relax-grid { grid-template-columns: 1fr 1fr; gap: 7px; }
+.ws-relax-label {
+  font-size: 11.5px; color: #9cf5df; margin: 12px 0 7px; padding-top: 9px;
+  border-top: 1px dashed rgba(242, 212, 138, 0.22);
+}
+.ws-place-card.is-relax { background: rgba(12, 34, 34, 0.56); border-color: rgba(126, 242, 214, 0.30); }
+.ws-place-card.is-picked {
+  border-color: #7ef2d6 !important; background: rgba(16, 56, 50, 0.85) !important;
+  box-shadow: 0 0 18px rgba(126, 242, 214, 0.45); transform: scale(1.01);
+}
+.ws-picked-banner {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  padding: 7px 10px; border-radius: 9px; margin-bottom: 8px; font-size: 12px;
+  background: rgba(126, 242, 214, 0.16); border: 1px solid #7ef2d6; color: #eafffa;
+}
+.ws-picked-banner button {
+  background: rgba(0,0,0,.35); border: 1px solid rgba(255,255,255,.25); color: #fff;
+  border-radius: 6px; padding: 2px 8px; font-size: 11px; cursor: pointer;
+}
+.ws-pc-st {
+  font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 5px;
+  background: rgba(244, 212, 124, 0.18); color: #ffe59e; white-space: nowrap;
+}
+.ws-pc-st.is-zero { background: rgba(126, 242, 214, 0.18); color: #8ef5dc; }
+.ws-pc-st.is-high { background: rgba(244, 63, 94, 0.22); color: #fda4af; }
+.ws-pc-rem {
+  font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 4px;
+  background: rgba(244, 63, 94, 0.22); border: 1px solid rgba(244, 63, 94, 0.48); color: #fecdd3;
+}
+.ws-deck-add select {
+  padding: 6px 8px; border-radius: 8px; background: rgba(8, 11, 20, 0.78);
+  border: 1px solid rgba(242, 212, 138, 0.24); color: #f4ead6; font-size: 12px;
+}
+
+/* 每日精力条 & 远郊警报 */
+.ws-stamina-wrap {
+  margin: 0 0 9px; padding: 7px 10px; border-radius: 9px;
+  background: rgba(8, 12, 22, 0.60); border: 1px solid rgba(242, 212, 138, 0.20);
+}
+.ws-stamina-wrap.is-over {
+  background: rgba(68, 14, 24, 0.65); border-color: rgba(248, 113, 113, 0.72);
+  box-shadow: 0 0 16px rgba(244, 63, 94, 0.26);
+}
+.ws-stamina-top {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  font-size: 11.5px; color: #d8ccb4; margin-bottom: 5px;
+}
+.ws-stamina-wrap.is-ok .ws-stamina-top span { color: #9cf5df; }
+.ws-stamina-wrap.is-over .ws-stamina-top span,
+.ws-stamina-wrap.is-over .ws-stamina-top strong { color: #fca5a5; font-weight: 700; }
+.ws-stamina-track { height: 6px; border-radius: 99px; background: rgba(255, 255, 255, 0.10); overflow: hidden; }
+.ws-stamina-track i { display: block; height: 100%; border-radius: 99px; transition: width 0.28s ease; background: linear-gradient(90deg, #58dbb9, #f6d57e); }
+.ws-stamina-wrap.is-over .ws-stamina-track i { background: linear-gradient(90deg, #f97316, #ef4444); }
+.ws-remote-alert {
+  margin: -3px 0 9px; padding: 6px 10px; border-radius: 8px; font-size: 11.5px;
+  background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(245, 158, 11, 0.42); color: #fde68a;
+}
+.ws-remote-alert.is-danger {
+  background: rgba(239, 68, 68, 0.20); border-color: rgba(248, 113, 113, 0.72); color: #fecaca; font-weight: 700;
+}
+
+/* 醒目「敲定本日」切换按键 */
+.ws-finalize-switch {
+  margin-left: auto; display: inline-flex; align-items: center; gap: 7px;
+  padding: 6px 14px; border-radius: 999px; cursor: pointer; white-space: nowrap;
+  font-size: 12.5px; font-weight: 700; letter-spacing: 0.04em;
+  background: linear-gradient(180deg, rgba(46, 34, 18, 0.92), rgba(24, 16, 8, 0.96));
+  border: 1.5px solid #e6be6c; color: #ffe8a8;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45); transition: all 0.2s;
+}
+.ws-finalize-switch:hover { transform: translateY(-1px); border-color: #7ef2d6; color: #fff; }
+.ws-finalize-switch .sw-dot {
+  width: 10px; height: 10px; border-radius: 50%; background: rgba(244, 212, 124, 0.35); border: 1.5px solid #ffe49c;
+}
+.ws-finalize-switch.is-locked {
+  background: linear-gradient(135deg, #106052, #1b4d44); border-color: #7ef2d6; color: #eafffa;
+  box-shadow: 0 0 16px rgba(126, 242, 214, 0.38);
+}
+.ws-finalize-switch.is-locked .sw-dot { background: #7ef2d6; border-color: #fff; box-shadow: 0 0 8px #7ef2d6; }
+
+/* 拖拽手柄、插队高亮与触屏排序微钮 */
+.ws-drag-item { transition: border-color 0.15s, background 0.15s; }
+.ws-drag-item.is-slot-over { border-top: 2.5px solid #7ef2d6 !important; padding-top: 4px; }
+.ws-day-card.is-pick-target { border-color: rgba(126, 242, 214, 0.55); cursor: pointer; }
+.ws-drag-grip { cursor: grab; color: #8c8475; font-size: 14px; padding: 0 3px; user-select: none; }
+.ws-ord-btns { display: inline-flex; gap: 3px; }
+.ws-ord-btns button {
+  width: 22px; height: 22px; border-radius: 6px; padding: 0; cursor: pointer; font-size: 11px;
+  background: rgba(255,255,255,0.06); border: 1px solid rgba(242,212,138,0.25); color: #dfd4be;
+}
+.ws-ord-btns button:hover { background: rgba(126,242,214,0.22); color: #fff; }
+
+/* 横屏手机保持左右两列，仅竖屏窄屏折为上下布局 */
+@media (max-width: 720px) and (orientation: portrait) {
+  .ws-planner-split { grid-template-columns: 1fr; }
+  .ws-deck-col { position: static; max-height: 360px; }
+  .ws-deck-list { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 960px) and (orientation: landscape) {
+  .ws-planner-split { grid-template-columns: 290px 1fr; gap: 12px; }
+  .ws-deck-col { top: 68px; max-height: calc(100dvh - 84px); }
+}

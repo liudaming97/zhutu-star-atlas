@@ -60,6 +60,7 @@ const AtlasEngine = (() => {
       const s = Object.assign(defaultSave(), parsed);
       s.profile = Object.assign(defaultSave().profile, parsed.profile || {});
       if (!s.profile.planStyle) s.profile.planStyle = 'P';
+      if (!s.profile.staminaLevel) s.profile.staminaLevel = 'mid';
       if (!Array.isArray(s.enabledPacks)) s.enabledPacks = [];
       if (s.enabledPacks.includes('pack_americas')) {
         s.enabledPacks = [...new Set(s.enabledPacks.filter(x => x !== 'pack_americas').concat(['pack_northamerica', 'pack_southamerica']))];
@@ -600,11 +601,13 @@ const AtlasEngine = (() => {
   }
 
   /* 行者角色建档与动态档案统计 */
-  function initProfile({ name = '星图行者', originCity = '上海', visitedIds = [] }) {
+  function initProfile({ name = '星图行者', originCity = '上海', planStyle = 'P', staminaLevel = 'mid', visitedIds = [] }) {
     state.profile = {
       initialized: true,
       name: (name || '星图行者').trim().slice(0, 14) || '星图行者',
       originCity: originCity || '上海',
+      planStyle: planStyle === 'J' ? 'J' : 'P',
+      staminaLevel: ['low', 'mid', 'high'].includes(staminaLevel) ? staminaLevel : 'mid',
       createdAt: state.profile.createdAt || new Date().toISOString().slice(0, 10)
     };
     const today = new Date().toISOString().slice(0, 10);

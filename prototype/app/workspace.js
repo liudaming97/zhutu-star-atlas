@@ -575,24 +575,116 @@ const CastWorkspace = (() => {
     return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
   }
 
-  function addPlaceToDay(ws, place, dayNum) {
-    const di = Math.max(0, Math.min(ws.dayItems.length - 1, Number(dayNum) - 1));
-    const label = place.area ? `${place.name}（${place.area}）` : place.name;
-    if (!ws.dayItems[di].anchors.includes(label)) {
-      ws.dayItems[di].anchors.push(label);
+  const BUILTIN_RELAX_CARDS = [
+    { id: 'base_rest',  name: '躺平休息 · 酒店放空', area: '下榻酒店/茶室', cat: '休整', stamina: 0, isRemote: false, duration: '半日/随时', isBuiltin: true },
+    { id: 'base_flex',  name: '随机应变 · 随性留白', area: '不限片区',     cat: '留白', stamina: 1, isRemote: false, duration: '弹性时段', isBuiltin: true },
+    { id: 'base_walk',  name: '周边街区 Citywalk',   area: '下榻片区',     cat: 'Citywalk', stamina: 1, isRemote: false, duration: '1.5小时', isBuiltin: true },
+    { id: 'base_night', name: '本地夜市 / 深夜食堂', area: '城区食街',     cat: '夜市美食', stamina: 2, isRemote: false, duration: '2小时', isBuiltin: true }
+  ];
+
+  function getStaminaProfile() {
+    const lv = (AtlasEngine.getProfileStats().profile.staminaLevel) || 'mid';
+    if (lv === 'low')  return { level: 'low',  max: 6,  recMin: 2, recMax: 6,  label: '悠闲党' };
+    if (lv === 'high') return { level: 'high', max: 10, recMin: 4, recMax: 10, label: '高能探索' };
+    return { level: 'mid', max: 8, recMin: 3, recMax: 8, label: '常规适中' };
+  }
+
+  function inferQuickStamina(text) {
+    const t = String(text || '');
+    if (/躺平|休息|放空|发呆|SPA|泡汤|温泉/.test(t)) return { stamina: 0, isRemote: false };
+    if (/随机应变|留白|咖啡|早茶|漫步|Citywalk/i.test(t)) return { stamina: 1, isRemote: false };
+    if (/远郊|跳岛|跨市|出海|一日游|全日|大峡谷|冰川|雪山|环岛/.test(t)) return { stamina: 5, isRemote: true };
+    if (/半日|徒步|登山|乐园|迪士尼|环球影城/.test(t)) return { stamina: 4, isRemote: false };
+    if (/博物馆|故宫|古城|网球|潜水|滑雪/.test(t)) return { stamina: 3, isRemote: false };
+    return { stamina: 2, isRemote: false };
+  }
+
+  function findItemMeta(ws, titleStr, rawObj = null) {
+    if (rawObj && Number.isFinite(Number(rawObj.stamina))) {
+      return { stamina: Number(rawObj.stamina), isRemote: !!rawObj.isRemote, cat: rawObj.cat || '', area: rawObj.area || '' };
     }
+    const clean = String(titleStr || '').replace(/（[^）]*）/g, '').trim();
+    const pool = [...(ws.placeDeck || []), ...BUILTIN_RELAX_CARDS];
+    const hit = pool.find(p => p && (p.name === clean || String(titleStr || '').includes(p.name)));
+    if (hit) {
+      return {
+        stamina: Number.isFinite(Number(hit.stamina)) ? Number(hit.stamina) : inferQuickStamina(hit.name).stamina,
+        isRemote: !!hit.isRemote,
+        cat: hit.cat || '',
+        area: hit.area || ''
+      };
+    }
+    const inf = inferQuickStamina(titleStr);
+    return { stamina: inf.stamina, isRemote: inf.isRemote, cat: '', area: '' };
+  }
+
+  function calcDayLoad(ws, dayNum, isJMode) {
+    let totalStamina = 0, remoteCount = 0;
+    if (isJMode) {
+      const rows = (ws.jSchedule || []).filter(x => Number(x.day) === Number(dayNum));
+      rows.forEach(r => {
+        const m = findItemMeta(ws, `${r.title || ''} ${r.note || ''}`, r);
+        totalStamina += m.stamina;
+        if (m.isRemote) remoteCount++;
+      });
+      return { totalStamina, remoteCount, count: rows.length };
+    }
+    const dObj = (ws.dayItems || []).find(x => Number(x.day) === Number(dayNum));
+    const list = (dObj && Array.isArray(dObj.anchors)) ? dObj.anchors.filter(x => String(x || '').trim()) : [];
+    list.forEach(a => {
+      const m = findItemMeta(ws, a);
+      totalStamina += m.stamina;
+      if (m.isRemote) remoteCount++;
+    });
+    return { totalStamina, remoteCount, count: list.length };
+  }
+
+  function renderDayStaminaBar(load, stProf) {
+    const over = load.totalStamina > stProf.max;
+    const empty = load.count === 0;
+    const fillPct = Math.min(100, Math.round((load.totalStamina / Math.max(1, stProf.max)) * 100));
+    const cls = over ? 'is-over' : (empty ? 'is-empty' : 'is-ok');
+    const txt = over
+      ? `⚡ 精力 ${load.totalStamina} / ${stProf.max} · 超出推荐负荷！建议拆到次日或换「躺平休息」`
+      : (empty
+        ? `⚡ 精力 0 / ${stProf.max} · 推荐区间 ${stProf.recMin}–${stProf.recMax}（${stProf.label}）`
+        : `⚡ 精力 ${load.totalStamina} / ${stProf.max} · 舒适区间（${stProf.label}）`);
+    const remoteAlert = load.remoteCount >= 2
+      ? `<div class="ws-remote-alert is-danger">🚨 本日含 ${load.remoteCount} 个远郊/跳岛/跨市行程！往返交通耗时极高，通常一天只能去 1 个</div>`
+      : (load.remoteCount === 1
+        ? `<div class="ws-remote-alert">⚠ 含远郊/跳岛/跨市行程：单日通常仅建议排 1 个远途点</div>`
+        : '');
+    return `
+      <div class="ws-stamina-wrap ${cls}">
+        <div class="ws-stamina-top"><span>${txt}</span><strong>${load.totalStamina} / ${stProf.max}</strong></div>
+        <div class="ws-stamina-track"><i style="width:${fillPct}%"></i></div>
+      </div>
+      ${remoteAlert}`;
+  }
+
+  function addPlaceToDay(ws, place, dayNum, insertIdx = null) {
+    const di = Math.max(0, Math.min(ws.dayItems.length - 1, Number(dayNum) - 1));
+    const label = (place.area && !place.isBuiltin) ? `${place.name}（${place.area}）` : place.name;
+    const arr = ws.dayItems[di].anchors;
+    if (insertIdx != null && insertIdx >= 0 && insertIdx <= arr.length) arr.splice(insertIdx, 0, label);
+    else arr.push(label);
+
     ws.jSchedule = ws.jSchedule || [];
     const dayRows = ws.jSchedule.filter(x => Number(x.day) === Number(dayNum));
     const slots = ['09:30', '13:30', '16:30', '19:00', '20:30'];
+    const st = Number.isFinite(Number(place.stamina)) ? Number(place.stamina) : inferQuickStamina(place.name).stamina;
     ws.jSchedule.push({
       id: 'js_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
       day: Number(dayNum),
       time: slots[dayRows.length] || '15:00',
       title: place.name,
-      note: [place.area, place.duration, place.bookTip].filter(Boolean).join(' · ')
+      note: [place.area, place.duration, place.bookTip].filter(Boolean).join(' · '),
+      stamina: st,
+      isRemote: !!place.isRemote,
+      cat: place.cat || ''
     });
     ws.dayLocked = ws.dayLocked || {};
-    ws.dayLocked[Number(dayNum)] = false; // 新加入点位时自动解锁以便确认
+    ws.dayLocked[Number(dayNum)] = false;
   }
 
   function ensureJSchedule(ws) {
@@ -634,7 +726,7 @@ const CastWorkspace = (() => {
 
     let activeTab = 'route'; // 'route'（默认首屏：行程规划）| 'timeline' | 'leave'
     let showReadyBanner = false;
-    const pf = AtlasEngine.getProfileStats().profile;
+    let pickedPlace = null; // 触屏/点选放入态：先点篮子卡拿起，再点任意一天放入
 
     const ov = document.createElement('div');
     ov.id = 'cast-workspace-overlay';
@@ -870,52 +962,79 @@ const CastWorkspace = (() => {
             </div>
           </div>`;
       } else {
-        const curStyle = AtlasEngine.getProfileStats().profile.planStyle || 'P';
-        const isJMode = curStyle === 'J';
+        const curProf = AtlasEngine.getProfileStats().profile;
+        const isJMode = (curProf.planStyle || 'P') === 'J';
+        const stProf = getStaminaProfile();
         if (isJMode) ensureJSchedule(ws);
         const endDateISO = addDaysISO(ws.startDate, Math.max(0, ws.days - 1));
         const placedText = [
           ...(ws.dayItems || []).flatMap(d => d.anchors || []),
           ...(ws.jSchedule || []).map(x => x.title || '')
         ].join(' | ');
-        const deckHtml = `
-          <div class="ws-card ws-deck-card">
-            <div class="ws-sec-head">
-              <div>
-                <h3 class="serif">必去真实地点篮子（${ws.placeDeck.length} 张）</h3>
-                <p>先装一篮子真实可搜的具体地点，直接拖进或点「放入」下面对应天数 · 绝不凑数</p>
+        const renderBasketCard = (p, srcKey) => {
+          const used = !p.isBuiltin && placedText.includes(p.name);
+          const isPicked = pickedPlace && pickedPlace._srcKey === srcKey;
+          const st = Number.isFinite(Number(p.stamina)) ? Number(p.stamina) : inferQuickStamina(p.name).stamina;
+          return `
+            <div class="ws-place-card ${used ? 'is-used' : ''} ${p.isBuiltin ? 'is-relax' : ''} ${isPicked ? 'is-picked' : ''}" draggable="true" data-drag-key="${srcKey}">
+              <div class="ws-pc-top">
+                <span class="ws-pc-cat">${p.cat || '地点'}</span>
+                <span class="ws-pc-st ${st === 0 ? 'is-zero' : (st >= 5 ? 'is-high' : '')}">⚡${st}</span>
+                ${p.isRemote ? `<span class="ws-pc-rem" title="${p.remoteTip || '远郊/跳岛/跨市，建议单日仅排1个'}">⚠远郊</span>` : ''}
+                <div style="margin-left:auto;display:flex;gap:4px;align-items:center">
+                  ${!p.isBuiltin ? `<a class="ws-ms-link" href="${buildPlaceNavUrl(card, p.mapQuery || `${card.title} ${p.name}`)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="地图核实">📍</a>` : ''}
+                  ${!p.isBuiltin ? `<button type="button" class="ws-del-btn" data-del-place="${srcKey.replace('u:', '')}" title="移出篮子">×</button>` : ''}
+                </div>
               </div>
-              <div style="display:flex;gap:7px;flex-wrap:wrap">
-                <button type="button" class="seg-pill on" id="ws-deck-ai-btn">✦ AI 推荐真实地点卡</button>
-                <button type="button" class="mini-btn" id="ws-ai-plan-btn" title="如不想自己拖放，也可让 AI 整套按日生成">按日整套生成</button>
+              <strong class="ws-pc-name">${p.name}</strong>
+              <div class="ws-pc-meta">${p.area || card.title}${p.duration ? ` · ${p.duration}` : ''}${p.bookTip ? ` · ${p.bookTip}` : ''}</div>
+            </div>`;
+        };
+        const deckHtml = `
+          <div class="ws-card ws-deck-col">
+            <div class="ws-sec-head" style="margin-bottom:8px">
+              <div>
+                <h3 class="serif">意向地点大篮子（${ws.placeDeck.length}）</h3>
+                <p>先装好想去的卡片，再<strong>直接拖入</strong>右侧日程（手机端也可点卡拿起→点某天放入）</p>
               </div>
             </div>
-            ${ws.placeDeck.length ? `
-              <div class="ws-deck-grid">
-                ${ws.placeDeck.map((p, pi) => {
-                  const used = placedText.includes(p.name);
-                  return `
-                    <div class="ws-place-card ${used ? 'is-used' : ''}" draggable="true" data-drag-place="${pi}">
-                      <div class="ws-pc-top">
-                        <span class="ws-pc-cat">${p.cat || '地点'}${p.duration ? ` · ${p.duration}` : ''}</span>
-                        <div style="display:flex;gap:5px;align-items:center">
-                          <a class="ws-ms-link" href="${buildPlaceNavUrl(card, p.mapQuery || `${card.title} ${p.name}`)}" target="_blank" rel="noopener" title="在地图查看位置">📍</a>
-                          <button type="button" class="ws-del-btn" data-del-place="${pi}" title="移出篮子">×</button>
-                        </div>
-                      </div>
-                      <strong class="ws-pc-name">${p.name}</strong>
-                      <div class="ws-pc-meta">${p.area || card.title}${p.bookTip ? ` · ${p.bookTip}` : ''}</div>
-                      <div class="ws-pc-days">
-                        ${Array.from({ length: ws.days }, (_, di) => `<button type="button" class="ws-pc-put" data-put-place="${pi}:${di + 1}" title="放入第 ${di + 1} 天">＋D${di + 1}</button>`).join('')}
-                      </div>
-                    </div>`;
-                }).join('')}
-              </div>`
-              : `<div class="ws-deck-empty">篮子还是空的——点右上角 <strong>「✦ AI 推荐真实地点卡」</strong> 拉取一批当地必去具体地点，或在下方手动添加你想去的店/地标。</div>`}
+            <div style="display:flex;gap:7px;flex-wrap:wrap;margin-bottom:10px">
+              <button type="button" class="seg-pill on" id="ws-deck-ai-btn" style="flex:1">✦ AI 推荐真实地点卡</button>
+              <button type="button" class="mini-btn" id="ws-ai-plan-btn" title="可选：直接按日整套排程">整套排程</button>
+            </div>
+            ${pickedPlace ? `
+              <div class="ws-picked-banner">
+                <span>✦ 已拿起「${pickedPlace.name}」→ 点右侧任意一天即可放入</span>
+                <button type="button" id="ws-cancel-pick">取消</button>
+              </div>` : ''}
+            <div class="ws-deck-scroll">
+              ${ws.placeDeck.length ? `
+                <div class="ws-deck-list">
+                  ${ws.placeDeck.map((p, pi) => renderBasketCard(p, `u:${pi}`)).join('')}
+                </div>`
+                : `<div class="ws-deck-empty">篮子还是空的——点上方 <strong>「✦ AI 推荐真实地点卡」</strong> 拉取一批真实地标与非景点体验，或在下方手写添加。</div>`}
+              <div class="ws-relax-label">☕ 通用松弛与非景点留白卡（随时拖入调节精力条）</div>
+              <div class="ws-deck-list is-relax-grid">
+                ${BUILTIN_RELAX_CARDS.map((p, bi) => renderBasketCard(p, `b:${bi}`)).join('')}
+              </div>
+            </div>
             <div class="ws-deck-add">
-              <input type="text" id="ws-pl-name" maxlength="24" placeholder="手动加地点（如：清水寺 / 某某拉面店）"/>
-              <input type="text" id="ws-pl-area" maxlength="20" placeholder="片区/街道（选填）"/>
-              <button type="button" class="mini-btn on" id="ws-pl-add">＋ 放进篮子</button>
+              <input type="text" id="ws-pl-name" maxlength="24" placeholder="手动加卡片（如：清水寺 / 海景网球场）"/>
+              <input type="text" id="ws-pl-area" maxlength="18" placeholder="片区/街道（选填）"/>
+              <div style="display:flex;gap:6px;width:100%;align-items:center">
+                <select id="ws-pl-st" style="flex:1" title="预估精力耗费">
+                  <option value="0">⚡0 精力（躺平休整）</option>
+                  <option value="1">⚡1 精力（轻松咖啡/短逛）</option>
+                  <option value="2" selected>⚡2 精力（街区/夜市/常规）</option>
+                  <option value="3">⚡3 精力（核心景点/运动）</option>
+                  <option value="4">⚡4 精力（半日深度游）</option>
+                  <option value="5">⚡5 精力（远郊/跳岛/跨市）</option>
+                </select>
+                <label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;color:#fda4af;white-space:nowrap;cursor:pointer">
+                  <input type="checkbox" id="ws-pl-rem"/>远郊/跨市
+                </label>
+                <button type="button" class="mini-btn on" id="ws-pl-add" style="white-space:nowrap">＋ 加卡</button>
+              </div>
             </div>
           </div>`;
 
@@ -924,26 +1043,14 @@ const CastWorkspace = (() => {
             <span class="ws-trip-anchor-chip">📅 ${formatCNDateWithWeekday(ws.startDate)} – ${formatCNDateWithWeekday(endDateISO)} · ${ws.days}天${Math.max(1, ws.days - 1)}晚</span>
             <span class="ws-trip-anchor-chip">✈ ${inferOriginRoute(card, ws)}</span>
             ${ws.bookings && ws.bookings.hotel ? `<span class="ws-trip-anchor-chip is-hotel">🏨 ${ws.bookings.hotel}</span>` : ''}
-          </div>
-          ${ws.aiSummary ? `<div style="font-size:12.5px;color:#9cf5df;margin:-4px 0 10px;padding:7px 11px;border-radius:9px;background:rgba(126,242,214,0.08);border:1px solid rgba(126,242,214,0.25)">✦ 行程总思路：${ws.aiSummary}</div>` : ''}`;
-        const modeSwitchHtml = `
-          <div class="ws-mode-switch" role="group" aria-label="行程模式切换">
-            <button type="button" class="${!isJMode ? 'on' : ''}" data-set-pstyle="P">✦ P人 · 随性锚点</button>
-            <button type="button" class="${isJMode ? 'on' : ''}" data-set-pstyle="J">◈ J人 · 精密时刻表与账单</button>
           </div>`;
 
-        if (!isJMode) {
-          tabBodyHtml = `
-            ${readyBannerHtml}
-            ${deckHtml}
-            <div class="ws-card">
-              <div class="ws-sec-head">
+        const daysColumnHtml = !isJMode
+          ? `<div class="ws-card ws-days-col">
+              <div class="ws-sec-head" style="margin-bottom:8px">
                 <div>
-                  <h3 class="serif">行程规划 · 逐日敲定（已敲定 ${lockedDaysCnt} / ${ws.days} 天）</h3>
-                  <p>把上方地点卡拖入或点「＋D1」放入，满意后点「敲定本日」推进总筹备度</p>
-                </div>
-                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-                  ${modeSwitchHtml}
+                  <h3 class="serif">逐日行程排布（已敲定 ${lockedDaysCnt} / ${ws.days} 天）</h3>
+                  <p>从左侧大篮子拖入卡片 · 可上下拖拽或点 ↑↓ 调顺序 · 留意每日精力条</p>
                 </div>
               </div>
               ${tripSummaryBar}
@@ -953,134 +1060,156 @@ const CastWorkspace = (() => {
                   const isLocked = !!(ws.dayLocked[dayNum] || ws.dayLocked[String(dayNum)]);
                   const dw = wxCached && wxCached.days ? wxCached.days.find(x => x.day === dayNum) : null;
                   const dayISO = addDaysISO(ws.startDate, di);
+                  const load = calcDayLoad(ws, dayNum, false);
                   return `
-                  <div class="ws-day-card ${isLocked ? 'is-locked' : ''}" data-drop-day="${dayNum}">
+                  <div class="ws-day-card ${isLocked ? 'is-locked' : ''} ${pickedPlace && !isLocked ? 'is-pick-target' : ''}" data-drop-day="${dayNum}">
                     <div class="ws-day-hd">
                       <strong>Day ${dayNum}</strong>
                       <span>${formatCNDateWithWeekday(dayISO)}</span>
                       <span class="ws-day-wx-pill" data-day-wx="${dayNum}">${dw ? `${dw.ico} ${dw.tMin}°~${dw.tMax}° ${dw.text}` : ''}</span>
-                      <div class="ws-day-hd-acts">
-                        ${!isLocked ? `<button type="button" class="ws-day-subbtn" data-day-ai="${dayNum}" title="按今天已有片区用 AI 再补几张顺路地点卡">✦ 补卡</button>` : ''}
-                        ${!isLocked ? `<button type="button" class="ws-add-anc" data-add-anc="${di}">＋ 手动加</button>` : ''}
-                        <button type="button" class="ws-lock-btn ${isLocked ? 'is-locked' : ''}" data-lock-day="${dayNum}">
-                          ${isLocked ? '✓ 已敲定 · 修改' : '○ 敲定本日'}
-                        </button>
-                      </div>
+                      <button type="button" class="ws-finalize-switch ${isLocked ? 'is-locked' : ''}" data-lock-day="${dayNum}">
+                        <i class="sw-dot"></i><span>${isLocked ? '✓ 本日已敲定（点此修改）' : '○ 敲定本日'}</span>
+                      </button>
                     </div>
                     ${renderDayLogisticsBar(card, ws, di)}
+                    ${renderDayStaminaBar(load, stProf)}
                     ${isLocked ? `
                       <div class="ws-locked-list">
-                        ${d.anchors.length ? d.anchors.map((a, ai) => `
+                        ${d.anchors.length ? d.anchors.map((a, ai) => {
+                          const im = findItemMeta(ws, a);
+                          return `
                           <div class="ws-locked-row">
                             <span class="ws-locked-idx">${ai + 1}</span>
                             <span class="ws-locked-txt">${String(a)}</span>
+                            <span class="ws-pc-st ${im.stamina === 0 ? 'is-zero' : (im.stamina >= 5 ? 'is-high' : '')}">⚡${im.stamina}</span>
                             <a class="ws-ms-link" href="${buildPlaceNavUrl(card, `${card.title} ${a}`)}" target="_blank" rel="noopener">📍 地图</a>
-                          </div>`).join('') : `<div style="font-size:12.5px;color:#9cf5df;padding:4px 2px">✓ 本日已敲定为自由漫游留白日</div>`}
+                          </div>`;
+                        }).join('') : `<div style="font-size:12.5px;color:#9cf5df;padding:4px 2px">✓ 本日已敲定为自由休整日</div>`}
                       </div>` : `
                       <div class="ws-anc-list">
-                        ${d.anchors.map((a, ai) => `
-                          <div class="ws-anc-item">
-                            <input type="text" class="ws-anc-inp" data-anc-d="${di}" data-anc-i="${ai}" value="${String(a).replaceAll('"', '&quot;')}" placeholder="输入具体地点名或店名..."/>
+                        ${d.anchors.map((a, ai) => {
+                          const im = findItemMeta(ws, a);
+                          return `
+                          <div class="ws-anc-item ws-drag-item" draggable="true" data-day-drag="${di}:${ai}" data-drop-slot="${dayNum}:${ai}">
+                            <span class="ws-drag-grip" title="拖动调整顺序或跨天移动">⋮⋮</span>
+                            <span class="ws-pc-st ${im.stamina === 0 ? 'is-zero' : (im.stamina >= 5 ? 'is-high' : '')}">⚡${im.stamina}</span>
+                            ${im.isRemote ? `<span class="ws-pc-rem">远郊</span>` : ''}
+                            <input type="text" class="ws-anc-inp" data-anc-d="${di}" data-anc-i="${ai}" value="${String(a).replaceAll('"', '&quot;')}"/>
+                            <div class="ws-ord-btns">
+                              ${ai > 0 ? `<button type="button" data-move-anc="${di}:${ai}:-1" title="上移">↑</button>` : ''}
+                              ${ai < d.anchors.length - 1 ? `<button type="button" data-move-anc="${di}:${ai}:1" title="下移">↓</button>` : ''}
+                            </div>
                             <a class="ws-ms-link" href="${buildPlaceNavUrl(card, `${card.title} ${a}`)}" target="_blank" rel="noopener" title="地图核实">📍</a>
-                            <button type="button" class="ws-del-btn" data-del-anc="${di}:${ai}">×</button>
-                          </div>`).join('') || `<div class="ws-drop-hint">从上方篮子拖入地点卡，或点右上角「✦ 补卡 / ＋ 手动加」安排这一天</div>`}
+                            <button type="button" class="ws-del-btn" data-del-anc="${di}:${ai}" title="移出本日">×</button>
+                          </div>`;
+                        }).join('') || `<div class="ws-drop-hint">${pickedPlace ? `点击此处将「${pickedPlace.name}」放入 Day ${dayNum}` : '将左侧大篮子里的地点卡拖到这里，或点篮子卡后再点此处放入'}</div>`}
                       </div>`}
                   </div>`;
                 }).join('')}
               </div>
-            </div>`;
-        } else {
-          const exps = ws.jExpenses || [];
-          const spentSum = exps.reduce((acc, x) => acc + (Number(x.amount) || 0), 0);
-          const remain = totalBudget - spentSum;
-          const perSpent = Math.round(spentSum / Math.max(1, ws.companions.count || 1));
-          const cats = ['交通', '住宿', '餐饮', '门票', '购物'];
-          tabBodyHtml = `
-            ${readyBannerHtml}
-            ${deckHtml}
-            <div class="ws-card">
-              <div class="ws-sec-head">
-                <div>
-                  <h3 class="serif">行程规划 · J人精密时刻表（已敲定 ${lockedDaysCnt} / ${ws.days} 天）</h3>
-                  <p>已同步日期、周几与已订机酒 · 支持拖入地点卡，满意后点「敲定本日」</p>
-                </div>
-                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-                  ${modeSwitchHtml}
-                </div>
-              </div>
-              ${tripSummaryBar}
-              <div class="ws-days-list">
-                ${Array.from({ length: ws.days }, (_, di) => {
-                  const dayNum = di + 1;
-                  const isLocked = !!(ws.dayLocked[dayNum] || ws.dayLocked[String(dayNum)]);
-                  const dayISO = addDaysISO(ws.startDate, di);
-                  const dw = wxCached && wxCached.days ? wxCached.days.find(x => x.day === dayNum) : null;
-                  const rows = (ws.jSchedule || []).filter(x => x.day === dayNum).sort((a, b) => String(a.time || '').localeCompare(String(b.time || '')));
-                  return `
-                  <div class="ws-day-card ${isLocked ? 'is-locked' : ''}" data-drop-day="${dayNum}">
-                    <div class="ws-day-hd">
-                      <strong>Day ${dayNum}</strong>
-                      <span>${formatCNDateWithWeekday(dayISO)}</span>
-                      <span class="ws-day-wx-pill" data-day-wx="${dayNum}">${dw ? `${dw.ico} ${dw.tMin}°~${dw.tMax}° ${dw.text}` : ''}</span>
-                      <div class="ws-day-hd-acts">
-                        ${!isLocked ? `<button type="button" class="ws-day-subbtn" data-day-ai="${dayNum}">✦ 补卡</button>` : ''}
-                        ${!isLocked ? `<button type="button" class="ws-add-anc" data-j-add="${dayNum}">＋ 加时段</button>` : ''}
-                        <button type="button" class="ws-lock-btn ${isLocked ? 'is-locked' : ''}" data-lock-day="${dayNum}">
-                          ${isLocked ? '✓ 已敲定 · 修改' : '○ 敲定本日'}
-                        </button>
+            </div>`
+          : (() => {
+              const exps = ws.jExpenses || [];
+              const spentSum = exps.reduce((acc, x) => acc + (Number(x.amount) || 0), 0);
+              const remain = totalBudget - spentSum;
+              const perSpent = Math.round(spentSum / Math.max(1, ws.companions.count || 1));
+              const cats = ['交通', '住宿', '餐饮', '门票', '购物'];
+              return `
+                <div class="ws-days-col" style="display:flex;flex-direction:column;gap:14px">
+                  <div class="ws-card">
+                    <div class="ws-sec-head" style="margin-bottom:8px">
+                      <div>
+                        <h3 class="serif">J人精密时刻表（已敲定 ${lockedDaysCnt} / ${ws.days} 天）</h3>
+                        <p>已按行者档案应用 J人视图 · 从左侧大篮子拖入卡片后微调具体时刻与备注</p>
                       </div>
                     </div>
-                    ${renderDayLogisticsBar(card, ws, di)}
-                    ${isLocked ? `
-                      <div class="ws-locked-list">
-                        ${rows.length ? rows.map(r => `
-                          <div class="ws-locked-row">
-                            <span class="tut-time-tag">${r.time || '--:--'}</span>
-                            <span class="ws-locked-txt"><strong>${r.title}</strong>${r.note ? ` <em style="color:#a79e8d;font-style:normal;font-size:11.5px">· ${r.note}</em>` : ''}</span>
-                            <a class="ws-ms-link" href="${buildPlaceNavUrl(card, `${card.title} ${r.title}`)}" target="_blank" rel="noopener">📍 地图</a>
-                          </div>`).join('') : `<div style="font-size:12.5px;color:#9cf5df;padding:4px 2px">✓ 本日已敲定为自由漫游留白日</div>`}
-                      </div>` : `
-                      <div class="ws-anc-list">
-                        ${rows.map(r => `
-                          <div class="ws-j-row">
-                            <input type="time" data-j-time="${r.id}" value="${r.time || '09:00'}"/>
-                            <input type="text" data-j-title="${r.id}" value="${String(r.title || '').replaceAll('"', '&quot;')}" placeholder="具体地点 / 店名"/>
-                            <input type="text" class="ws-j-note" data-j-note="${r.id}" value="${String(r.note || '').replaceAll('"', '&quot;')}" placeholder="片区/交通/预约备注"/>
-                            <button type="button" class="ws-del-btn" data-j-del="${r.id}">×</button>
-                          </div>`).join('') || `<div class="ws-drop-hint">从上方篮子拖入地点卡，或点右上角「✦ 补卡 / ＋ 加时段」安排这一天</div>`}
-                      </div>`}
-                  </div>`;
-                }).join('')}
-              </div>
-            </div>
-            <div class="ws-card">
-              <div class="ws-sec-head">
-                <div><h3 class="serif">逐笔预算账单（实时对账）</h3><p>逐项记录已付/预计开支，自动对照团队总预算 ¥${totalBudget.toLocaleString()}</p></div>
-              </div>
-              <div class="ws-exp-summary">
-                <div class="ws-exp-kpi"><span>已记账总额</span><strong>¥${spentSum.toLocaleString()}</strong></div>
-                <div class="ws-exp-kpi ${remain < 0 ? 'is-over' : ''}"><span>${remain < 0 ? '超出预算' : '剩余预算'}</span><strong>${remain < 0 ? '-' : ''}¥${Math.abs(remain).toLocaleString()}</strong></div>
-                <div class="ws-exp-kpi"><span>人均已记（${ws.companions.count}人）</span><strong>¥${perSpent.toLocaleString()}</strong></div>
-              </div>
-              <div class="ws-exp-list">
-                ${exps.map(x => `
-                  <div class="ws-exp-row">
-                    <span class="ws-exp-cat">${x.cat}</span>
-                    <span>${x.title}</span>
-                    <span style="font-size:11.5px;color:#a79e8d">· ${x.payer || '我'}</span>
-                    <span class="ws-exp-amt">¥${Number(x.amount || 0).toLocaleString()}</span>
-                    <button type="button" class="ws-del-btn" data-exp-del="${x.id}">×</button>
-                  </div>`).join('') || `<div style="font-size:12.5px;color:#9c927e;text-align:center;padding:8px 0">尚无记账条目，在下方添加机票、酒店或门票开销</div>`}
-              </div>
-              <div class="ws-exp-add">
-                <select id="ws-exp-cat">${cats.map(c => `<option value="${c}">${c}</option>`).join('')}</select>
-                <input type="text" id="ws-exp-title" maxlength="30" placeholder="项目名（如：往返机票 / 温泉旅馆）"/>
-                <input type="number" id="ws-exp-amt" min="1" step="10" placeholder="金额 ¥"/>
-                <select id="ws-exp-payer">${members.map(mb => `<option value="${mb.replaceAll('"', '')}">${mb}</option>`).join('')}</select>
-                <button type="button" class="seg-pill on" id="ws-exp-add-btn">＋ 记一笔</button>
-              </div>
-            </div>`;
-        }
+                    ${tripSummaryBar}
+                    <div class="ws-days-list">
+                      ${Array.from({ length: ws.days }, (_, di) => {
+                        const dayNum = di + 1;
+                        const isLocked = !!(ws.dayLocked[dayNum] || ws.dayLocked[String(dayNum)]);
+                        const dayISO = addDaysISO(ws.startDate, di);
+                        const dw = wxCached && wxCached.days ? wxCached.days.find(x => x.day === dayNum) : null;
+                        const rows = (ws.jSchedule || []).filter(x => Number(x.day) === dayNum).sort((a, b) => String(a.time || '').localeCompare(String(b.time || '')));
+                        const load = calcDayLoad(ws, dayNum, true);
+                        return `
+                        <div class="ws-day-card ${isLocked ? 'is-locked' : ''} ${pickedPlace && !isLocked ? 'is-pick-target' : ''}" data-drop-day="${dayNum}">
+                          <div class="ws-day-hd">
+                            <strong>Day ${dayNum}</strong>
+                            <span>${formatCNDateWithWeekday(dayISO)}</span>
+                            <span class="ws-day-wx-pill" data-day-wx="${dayNum}">${dw ? `${dw.ico} ${dw.tMin}°~${dw.tMax}° ${dw.text}` : ''}</span>
+                            <button type="button" class="ws-finalize-switch ${isLocked ? 'is-locked' : ''}" data-lock-day="${dayNum}">
+                              <i class="sw-dot"></i><span>${isLocked ? '✓ 本日已敲定（点此修改）' : '○ 敲定本日'}</span>
+                            </button>
+                          </div>
+                          ${renderDayLogisticsBar(card, ws, di)}
+                          ${renderDayStaminaBar(load, stProf)}
+                          ${isLocked ? `
+                            <div class="ws-locked-list">
+                              ${rows.length ? rows.map(r => {
+                                const im = findItemMeta(ws, `${r.title} ${r.note}`, r);
+                                return `
+                                <div class="ws-locked-row">
+                                  <span class="tut-time-tag">${r.time || '--:--'}</span>
+                                  <span class="ws-locked-txt"><strong>${r.title}</strong>${r.note ? ` <em style="color:#a79e8d;font-style:normal;font-size:11.5px">· ${r.note}</em>` : ''}</span>
+                                  <span class="ws-pc-st ${im.stamina === 0 ? 'is-zero' : (im.stamina >= 5 ? 'is-high' : '')}">⚡${im.stamina}</span>
+                                  <a class="ws-ms-link" href="${buildPlaceNavUrl(card, `${card.title} ${r.title}`)}" target="_blank" rel="noopener">📍 地图</a>
+                                </div>`;
+                              }).join('') : `<div style="font-size:12.5px;color:#9cf5df;padding:4px 2px">✓ 本日已敲定为自由休整日</div>`}
+                            </div>` : `
+                            <div class="ws-anc-list">
+                              ${rows.map(r => {
+                                const im = findItemMeta(ws, `${r.title} ${r.note}`, r);
+                                return `
+                                <div class="ws-j-row ws-drag-item" draggable="true" data-j-drag="${r.id}">
+                                  <input type="time" data-j-time="${r.id}" value="${r.time || '09:00'}"/>
+                                  <input type="text" data-j-title="${r.id}" value="${String(r.title || '').replaceAll('"', '&quot;')}" placeholder="具体地点 / 店名"/>
+                                  <input type="text" class="ws-j-note" data-j-note="${r.id}" value="${String(r.note || '').replaceAll('"', '&quot;')}" placeholder="片区/交通/预约备注"/>
+                                  <span class="ws-pc-st ${im.stamina === 0 ? 'is-zero' : (im.stamina >= 5 ? 'is-high' : '')}" title="精力耗费">⚡${im.stamina}</span>
+                                  <button type="button" class="ws-del-btn" data-j-del="${r.id}">×</button>
+                                </div>`;
+                              }).join('') || `<div class="ws-drop-hint">${pickedPlace ? `点击此处将「${pickedPlace.name}」放入 Day ${dayNum}` : '将左侧大篮子里的地点卡拖到这里安排时段'}</div>`}
+                            </div>`}
+                        </div>`;
+                      }).join('')}
+                    </div>
+                  </div>
+                  <div class="ws-card">
+                    <div class="ws-sec-head">
+                      <div><h3 class="serif">逐笔预算账单（实时对账）</h3><p>逐项记录已付/预计开支，自动对照团队总预算 ¥${totalBudget.toLocaleString()}</p></div>
+                    </div>
+                    <div class="ws-exp-summary">
+                      <div class="ws-exp-kpi"><span>已记账总额</span><strong>¥${spentSum.toLocaleString()}</strong></div>
+                      <div class="ws-exp-kpi ${remain < 0 ? 'is-over' : ''}"><span>${remain < 0 ? '超出预算' : '剩余预算'}</span><strong>${remain < 0 ? '-' : ''}¥${Math.abs(remain).toLocaleString()}</strong></div>
+                      <div class="ws-exp-kpi"><span>人均已记（${ws.companions.count}人）</span><strong>¥${perSpent.toLocaleString()}</strong></div>
+                    </div>
+                    <div class="ws-exp-list">
+                      ${exps.map(x => `
+                        <div class="ws-exp-row">
+                          <span class="ws-exp-cat">${x.cat}</span>
+                          <span>${x.title}</span>
+                          <span style="font-size:11.5px;color:#a79e8d">· ${x.payer || '我'}</span>
+                          <span class="ws-exp-amt">¥${Number(x.amount || 0).toLocaleString()}</span>
+                          <button type="button" class="ws-del-btn" data-exp-del="${x.id}">×</button>
+                        </div>`).join('') || `<div style="font-size:12.5px;color:#9c927e;text-align:center;padding:8px 0">尚无记账条目，在下方添加机票、酒店或门票开销</div>`}
+                    </div>
+                    <div class="ws-exp-add">
+                      <select id="ws-exp-cat">${cats.map(c => `<option value="${c}">${c}</option>`).join('')}</select>
+                      <input type="text" id="ws-exp-title" maxlength="30" placeholder="项目名（如：往返机票 / 温泉旅馆）"/>
+                      <input type="number" id="ws-exp-amt" min="1" step="10" placeholder="金额 ¥"/>
+                      <select id="ws-exp-payer">${members.map(mb => `<option value="${mb.replaceAll('"', '')}">${mb}</option>`).join('')}</select>
+                      <button type="button" class="seg-pill on" id="ws-exp-add-btn">＋ 记一笔</button>
+                    </div>
+                  </div>
+                </div>`;
+            })();
+
+        tabBodyHtml = `
+          ${readyBannerHtml}
+          <div class="ws-planner-split">
+            ${deckHtml}
+            ${daysColumnHtml}
+          </div>`;
 
         tabBodyHtml += `
           <div class="ws-card">
@@ -1108,7 +1237,7 @@ const CastWorkspace = (() => {
             ${isInActive ? `<button type="button" class="craft-btn craft-gold ws-lit-btn" id="ws-lit-now">${iconSpan('awaken')}<span>归来点亮</span></button>` : ''}
           </div>
         </header>
-        <div class="ws-body">
+        <div class="ws-body ${activeTab === 'route' ? 'is-route-wide' : ''}">
           <aside class="ws-left-col">
             <div class="ws-card-stage">
               ${renderFullCardHTML(card, { domId: `ws_${card.id}`, state: isInActive ? 'cast' : 'preview', activeMonth: info.month })}
@@ -1264,66 +1393,150 @@ const CastWorkspace = (() => {
           AIPlanner.openModal({ card, ws, weather: wxCached, onApply: () => { persist(); render(); } });
         }
       };
+      const resolveBasketByKey = key => {
+        if (!key) return null;
+        const [kind, rawIdx] = String(key).split(':');
+        const idx = Number(rawIdx);
+        const src = kind === 'b' ? BUILTIN_RELAX_CARDS[idx] : ws.placeDeck[idx];
+        return src ? Object.assign({}, src, { _srcKey: key }) : null;
+      };
       const plAddBtn = ov.querySelector('#ws-pl-add');
       if (plAddBtn) plAddBtn.onclick = () => {
         const nm = (ov.querySelector('#ws-pl-name').value || '').trim();
         const ar = (ov.querySelector('#ws-pl-area').value || '').trim();
+        const stVal = Number(ov.querySelector('#ws-pl-st').value);
+        const isRem = !!(ov.querySelector('#ws-pl-rem') && ov.querySelector('#ws-pl-rem').checked);
         if (!nm) return showToast('请输入具体地点名称');
-        ws.placeDeck.push({ id: 'pl_' + Date.now().toString(36), name: nm, area: ar, mapQuery: `${card.title} ${nm}`, cat: '自选', duration: '', bookTip: '' });
+        ws.placeDeck.push({
+          id: 'pl_' + Date.now().toString(36), name: nm, area: ar, mapQuery: `${card.title} ${nm}`,
+          cat: isRem ? '远郊跳岛' : (stVal === 0 ? '休整' : '自选'),
+          stamina: isRem ? Math.max(5, stVal) : stVal,
+          isRemote: isRem,
+          remoteTip: isRem ? '涉及远郊/跨市，建议单日仅排 1 个' : '',
+          duration: '', bookTip: ''
+        });
         persist(); render();
       };
       ov.querySelectorAll('[data-del-place]').forEach(b => {
-        b.onclick = () => { ws.placeDeck.splice(Number(b.dataset.delPlace), 1); persist(); render(); };
+        b.onclick = e => { e.stopPropagation(); ws.placeDeck.splice(Number(b.dataset.delPlace), 1); pickedPlace = null; persist(); render(); };
       });
-      ov.querySelectorAll('[data-put-place]').forEach(b => {
-        b.onclick = () => {
-          const [pi, dayNum] = b.dataset.putPlace.split(':').map(Number);
-          const p = ws.placeDeck[pi];
-          if (!p) return;
-          addPlaceToDay(ws, p, dayNum);
-          persist(); render();
-          showToast(`已将「${p.name}」放入 Day ${dayNum}`);
+      const cancelPick = ov.querySelector('#ws-cancel-pick');
+      if (cancelPick) cancelPick.onclick = () => { pickedPlace = null; render(); };
+
+      // 大篮子卡片：支持桌面拖拽 + 手机点击拿起/放下
+      ov.querySelectorAll('[data-drag-key]').forEach(el => {
+        const key = el.dataset.dragKey;
+        el.ondragstart = e => {
+          e.dataTransfer.setData('application/json', JSON.stringify({ src: 'deck', key }));
+          el.classList.add('is-dragging');
+        };
+        el.ondragend = () => el.classList.remove('is-dragging');
+        el.onclick = e => {
+          if (e.target.closest('a,button')) return;
+          const p = resolveBasketByKey(key);
+          pickedPlace = (pickedPlace && pickedPlace._srcKey === key) ? null : p;
+          render();
         };
       });
-      // 桌面端 HTML5 拖拽：从地点篮子直接拖进任意 Day 卡片
-      ov.querySelectorAll('[data-drag-place]').forEach(el => {
+
+      // 日程内部条目：支持拖拽排序 / 跨天拖动，以及触屏 ↑↓ 微钮排序
+      ov.querySelectorAll('[data-day-drag]').forEach(el => {
         el.ondragstart = e => {
-          e.dataTransfer.setData('text/plain', el.dataset.dragPlace);
+          e.stopPropagation();
+          const [di, ai] = el.dataset.dayDrag.split(':').map(Number);
+          e.dataTransfer.setData('application/json', JSON.stringify({ src: 'pitem', di, ai }));
           el.classList.add('is-dragging');
         };
         el.ondragend = () => el.classList.remove('is-dragging');
       });
+      ov.querySelectorAll('[data-j-drag]').forEach(el => {
+        el.ondragstart = e => {
+          e.stopPropagation();
+          e.dataTransfer.setData('application/json', JSON.stringify({ src: 'jitem', id: el.dataset.jDrag }));
+          el.classList.add('is-dragging');
+        };
+        el.ondragend = () => el.classList.remove('is-dragging');
+      });
+      ov.querySelectorAll('[data-move-anc]').forEach(b => {
+        b.onclick = () => {
+          const [di, ai, delta] = b.dataset.moveAnc.split(':').map(Number);
+          const arr = ws.dayItems[di].anchors;
+          const ni = ai + delta;
+          if (ni < 0 || ni >= arr.length) return;
+          const [moved] = arr.splice(ai, 1);
+          arr.splice(ni, 0, moved);
+          persist(); render();
+        };
+      });
+
+      // 逐日卡片接收区（支持拖入大篮子卡、拖入日程项精准插队/跨天移动、点击放下拿起卡）
+      function handleDropToDay(dayNum, insertIdx, rawJson) {
+        if (ws.dayLocked[dayNum] || ws.dayLocked[String(dayNum)]) {
+          showToast(`Day ${dayNum} 已敲定，请先点右上角按钮解锁修改`);
+          return;
+        }
+        let payload = null;
+        try { payload = JSON.parse(rawJson || ''); } catch (_) {}
+        if (!payload) return;
+        if (payload.src === 'deck') {
+          const p = resolveBasketByKey(payload.key);
+          if (!p) return;
+          addPlaceToDay(ws, p, dayNum, insertIdx);
+          pickedPlace = null;
+          persist(); render();
+          showToast(`已放入 Day ${dayNum}：${p.name}`);
+        } else if (payload.src === 'pitem') {
+          const srcArr = ws.dayItems[payload.di] && ws.dayItems[payload.di].anchors;
+          const dstArr = ws.dayItems[dayNum - 1] && ws.dayItems[dayNum - 1].anchors;
+          if (!srcArr || !dstArr) return;
+          const [moved] = srcArr.splice(payload.ai, 1);
+          if (moved == null) return;
+          let targetIdx = insertIdx != null ? insertIdx : dstArr.length;
+          if (payload.di === dayNum - 1 && payload.ai < targetIdx) targetIdx = Math.max(0, targetIdx - 1);
+          dstArr.splice(targetIdx, 0, moved);
+          persist(); render();
+        } else if (payload.src === 'jitem') {
+          const row = (ws.jSchedule || []).find(x => x.id === payload.id);
+          if (row) { row.day = dayNum; persist(); render(); }
+        }
+      }
+
+      ov.querySelectorAll('[data-drop-slot]').forEach(slotEl => {
+        slotEl.ondragover = e => { e.preventDefault(); e.stopPropagation(); slotEl.classList.add('is-slot-over'); };
+        slotEl.ondragleave = () => slotEl.classList.remove('is-slot-over');
+        slotEl.ondrop = e => {
+          e.preventDefault(); e.stopPropagation();
+          slotEl.classList.remove('is-slot-over');
+          const [dayNum, idx] = slotEl.dataset.dropSlot.split(':').map(Number);
+          handleDropToDay(dayNum, idx, e.dataTransfer.getData('application/json'));
+        };
+      });
       ov.querySelectorAll('[data-drop-day]').forEach(dayEl => {
+        const dayNum = Number(dayEl.dataset.dropDay);
         dayEl.ondragover = e => { e.preventDefault(); dayEl.classList.add('is-drop-over'); };
         dayEl.ondragleave = () => dayEl.classList.remove('is-drop-over');
         dayEl.ondrop = e => {
           e.preventDefault();
           dayEl.classList.remove('is-drop-over');
-          const pi = Number(e.dataTransfer.getData('text/plain'));
-          const p = ws.placeDeck[pi];
-          const dayNum = Number(dayEl.dataset.dropDay);
-          if (!p || !dayNum) return;
-          addPlaceToDay(ws, p, dayNum);
-          persist(); render();
-          showToast(`已拖入 Day ${dayNum}：${p.name}`);
+          handleDropToDay(dayNum, null, e.dataTransfer.getData('application/json'));
         };
-      });
-      // 逐日「按本日片区补卡」
-      ov.querySelectorAll('[data-day-ai]').forEach(b => {
-        b.onclick = () => {
-          const dayNum = Number(b.dataset.dayAi);
-          const dObj = ws.dayItems[dayNum - 1];
-          const hint = (dObj && dObj.anchors && dObj.anchors.length)
-            ? dObj.anchors.slice(0, 2).join(' / ')
-            : ((ws.bookings && ws.bookings.hotel) || '');
-          if (typeof AIPlanner !== 'undefined' && AIPlanner.openPlaceDeckModal) {
-            AIPlanner.openPlaceDeckModal({ card, ws, focusArea: hint, targetDay: dayNum, onAddPlaces: mergePlaces });
+        dayEl.onclick = e => {
+          if (!pickedPlace || e.target.closest('button,input,a')) return;
+          if (ws.dayLocked[dayNum] || ws.dayLocked[String(dayNum)]) {
+            showToast(`Day ${dayNum} 已敲定，请先点右上角按钮解锁`);
+            return;
           }
+          const name = pickedPlace.name;
+          addPlaceToDay(ws, pickedPlace, dayNum, null);
+          pickedPlace = null;
+          persist(); render();
+          showToast(`已放入 Day ${dayNum}：${name}`);
         };
       });
-      // 逐日「敲定本日 / 修改」联动总完成度
+      // 逐日「敲定本日 / 修改」切换按键联动总完成度
       ov.querySelectorAll('[data-lock-day]').forEach(b => {
-        b.onclick = () => {
+        b.onclick = e => {
+          e.stopPropagation();
           const dayNum = Number(b.dataset.lockDay);
           const prevLocked = !!(ws.dayLocked[dayNum] || ws.dayLocked[String(dayNum)]);
           ws.dayLocked[dayNum] = !prevLocked;
@@ -1333,17 +1546,7 @@ const CastWorkspace = (() => {
           if (nowAllReady) showReadyBanner = true;
           else { showReadyBanner = false; ws.readyToDepart = false; }
           persist(); render();
-          showToast(!prevLocked ? `✓ Day ${dayNum} 已敲定（总筹备度已同步提升）` : `Day ${dayNum} 已解锁，可继续修改`);
-        };
-      });
-      ov.querySelectorAll('[data-set-pstyle]').forEach(btn => {
-        btn.onclick = () => {
-          const ps = btn.dataset.setPstyle;
-          AtlasEngine.updateProfile({ planStyle: ps });
-          if (ps === 'J') ensureJSchedule(ws);
-          persist();
-          if (typeof showToast === 'function') showToast(ps === 'J' ? '已切换为 J人精密时刻表与逐笔账单' : '已切换为 P人随性轻锚点模式');
-          render();
+          showToast(!prevLocked ? `✓ Day ${dayNum} 已敲定（总筹备度已同步推进）` : `Day ${dayNum} 已切回编辑态`);
         };
       });
       const resetDays = ov.querySelector('#ws-reset-days');

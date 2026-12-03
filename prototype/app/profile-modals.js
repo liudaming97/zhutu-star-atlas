@@ -41,6 +41,8 @@ function openOnboardingModal(onDone) {
   const st = AtlasEngine.getProfileStats();
   let step = 1;
   let nick = st.profile.name === '示范行者' ? '' : (st.profile.name || '');
+  let obPlanStyle = st.profile.planStyle || 'P';
+  let obStamina = st.profile.staminaLevel || 'mid';
   const selectedIds = new Set();
   const all = AtlasEngine.getAllCards().filter(c => c.isDefaultActive && !c.packId);
   const regionOrder = ['china', 'jpkr', 'sea', 'europe', 'meafrica', 'oceania', 'americas'];
@@ -75,6 +77,23 @@ function openOnboardingModal(onDone) {
             </div>
           </div>
 
+          <div class="drawer-row" style="margin-top:12px">
+            <span>行程规划偏好（决定浇筑工作台默认视图，后续可在档案修改）</span>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:4px">
+              <button type="button" class="seg-pill ${obPlanStyle === 'P' ? 'on' : ''}" data-ob-ps="P">✦ P人 · 随性锚点</button>
+              <button type="button" class="seg-pill ${obPlanStyle === 'J' ? 'on' : ''}" data-ob-ps="J">◈ J人 · 精密时刻表与账单</button>
+            </div>
+          </div>
+
+          <div class="drawer-row" style="margin-top:12px">
+            <span>每日旅行精力上限（影响日程精力条推荐区间）</span>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:4px">
+              <button type="button" class="seg-pill ${obStamina === 'low' ? 'on' : ''}" data-ob-st="low">🍃 悠闲党（日均 ≤6 精力）</button>
+              <button type="button" class="seg-pill ${obStamina === 'mid' ? 'on' : ''}" data-ob-st="mid">✦ 适中均衡（日均 ≤8 精力）</button>
+              <button type="button" class="seg-pill ${obStamina === 'high' ? 'on' : ''}" data-ob-st="high">⚡ 高能探索（日均 ≤10 精力）</button>
+            </div>
+          </div>
+
           <div class="pl-summary-strip" style="margin-top:14px;justify-content:space-between;flex-wrap:wrap;gap:8px">
             <span>初次来访？可先亲手体验 60 秒模拟点亮，或载入示范档</span>
             <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -89,6 +108,8 @@ function openOnboardingModal(onDone) {
           </div>
         </div>`;
 
+      ov.querySelectorAll('[data-ob-ps]').forEach(b => { b.onclick = () => { nick = ov.querySelector('#ob-nick').value; obPlanStyle = b.dataset.obPs; render(); }; });
+      ov.querySelectorAll('[data-ob-st]').forEach(b => { b.onclick = () => { nick = ov.querySelector('#ob-nick').value; obStamina = b.dataset.obSt; render(); }; });
       const obTut = ov.querySelector('#ob-tut');
       if (obTut) obTut.onclick = () => {
         ov.remove();
@@ -167,7 +188,7 @@ function openOnboardingModal(onDone) {
         };
       });
       ov.querySelector('#ob-finish').onclick = () => {
-        AtlasEngine.initProfile({ name: nick, originCity: '上海', visitedIds: [...selectedIds] });
+        AtlasEngine.initProfile({ name: nick, originCity: '上海', planStyle: obPlanStyle, staminaLevel: obStamina, visitedIds: [...selectedIds] });
         ov.remove();
         if (typeof showToast === 'function') showToast(`欢迎启程，${nick}！行者档案已建立`);
         if (onDone) onDone();
@@ -226,10 +247,19 @@ function openProfileModal(onUpdate) {
       </div>
 
       <div class="drawer-row" style="margin-top:12px">
-        <span>行程筹划风格（按 MBTI 习惯切换浇筑工作台）</span>
+        <span>行程筹划风格（浇筑工作台将直接应用此设定）</span>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">
           <button type="button" class="seg-pill ${(st.profile.planStyle || 'P') === 'P' ? 'on' : ''}" data-plan-style="P" style="padding:7px 14px;font-size:13px">✦ P人 · 随性锚点模式</button>
           <button type="button" class="seg-pill ${st.profile.planStyle === 'J' ? 'on' : ''}" data-plan-style="J" style="padding:7px 14px;font-size:13px">◈ J人 · 精密时刻表与账单</button>
+        </div>
+      </div>
+
+      <div class="drawer-row" style="margin-top:12px">
+        <span>每日精力条上限（决定行程规划中的精力推荐与超负荷预警）</span>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">
+          <button type="button" class="seg-pill ${st.profile.staminaLevel === 'low' ? 'on' : ''}" data-stamina-lv="low" style="padding:7px 12px;font-size:12.5px">🍃 悠闲低精力（≤6点）</button>
+          <button type="button" class="seg-pill ${(st.profile.staminaLevel || 'mid') === 'mid' ? 'on' : ''}" data-stamina-lv="mid" style="padding:7px 12px;font-size:12.5px">✦ 常规适中（≤8点）</button>
+          <button type="button" class="seg-pill ${st.profile.staminaLevel === 'high' ? 'on' : ''}" data-stamina-lv="high" style="padding:7px 12px;font-size:12.5px">⚡ 高能充沛（≤10点）</button>
         </div>
       </div>
 
@@ -261,6 +291,15 @@ function openProfileModal(onUpdate) {
       if (typeof showToast === 'function') {
         showToast(ps === 'J' ? '已切换为 J人 精密时刻表与逐笔账单模式' : '已切换为 P人 随性锚点模式');
       }
+      openProfileModal(onUpdate);
+    };
+  });
+  ov.querySelectorAll('[data-stamina-lv]').forEach(b => {
+    b.onclick = () => {
+      const lv = b.dataset.staminaLv;
+      AtlasEngine.updateProfile({ staminaLevel: lv });
+      const names = { low: '悠闲低精力（每日推荐 ≤6点）', mid: '常规适中（每日推荐 ≤8点）', high: '高能充沛（每日推荐 ≤10点）' };
+      if (typeof showToast === 'function') showToast(`已设定精力条档位：${names[lv]}`);
       openProfileModal(onUpdate);
     };
   });
