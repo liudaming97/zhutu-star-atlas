@@ -133,10 +133,13 @@ const RouteMap = (() => {
     if (!names || !names.length) return {};
     let savedKey = '';
     try { savedKey = localStorage.getItem('zhutu_user_gemini_key_v1') || ''; } catch (_) {}
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 16000) : null;
     try {
       const resp = await fetch('/api/ai-plan', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: ctrl ? ctrl.signal : undefined,
         body: JSON.stringify({
           mode: 'geocode_batch',
           destination: card.title,
@@ -162,6 +165,8 @@ const RouteMap = (() => {
       return out;
     } catch (_) {
       return {};
+    } finally {
+      if (timer) clearTimeout(timer);
     }
   }
 
@@ -650,7 +655,7 @@ const RouteMap = (() => {
             L.polyline(selPts, { color: '#7ef2d6', weight: 3.4, opacity: 0.92, dashArray: '6 5' }).addTo(layerGroup);
           }
         }
-        const poolPill = hostEl.querySelector('#rm-pool-pill');
+        const poolPill = wrapEl.querySelector('#rm-pool-pill');
         if (poolPill) poolPill.textContent = `○ 活动池 (${poolUnassignedCnt})`;
         renderBatchBar();
       }
@@ -777,11 +782,11 @@ const RouteMap = (() => {
       });
     });
 
-    // 绑定天数切换、多选开关与全屏按钮
-    hostEl.querySelectorAll('[data-rm-day]').forEach(btn => {
+    // 绑定天数切换、多选开关与全屏按钮（全屏时将容器临时挂载至 document.body，彻底规避 iOS Safari 滚动区 fixed 裁切）
+    wrapEl.querySelectorAll('[data-rm-day]').forEach(btn => {
       btn.onclick = () => {
         activeDay = Number(btn.dataset.rmDay);
-        hostEl.querySelectorAll('[data-rm-day]').forEach(b => b.classList.toggle('on', Number(b.dataset.rmDay) === activeDay));
+        wrapEl.querySelectorAll('[data-rm-day]').forEach(b => b.classList.toggle('on', Number(b.dataset.rmDay) === activeDay));
         redrawLayers(true);
         if (onDayFilter) onDayFilter(activeDay);
       };
@@ -793,7 +798,7 @@ const RouteMap = (() => {
           map.closePopup();
           if (activeDay > 0) {
             activeDay = 0;
-            hostEl.querySelectorAll('[data-rm-day]').forEach(b => b.classList.toggle('on', Number(b.dataset.rmDay) === 0));
+            wrapEl.querySelectorAll('[data-rm-day]').forEach(b => b.classList.toggle('on', Number(b.dataset.rmDay) === 0));
           }
         } else {
           selectedPoolIdx = [];
@@ -801,11 +806,22 @@ const RouteMap = (() => {
         redrawLayers(false);
       };
     }
+    const restoreWrapHome = () => {
+      if (wrapEl.parentNode !== hostEl && hostEl.isConnected) {
+        hostEl.appendChild(wrapEl);
+      }
+    };
     expBtn.onclick = () => {
       isFullscreen = !isFullscreen;
-      wrapEl.classList.toggle('is-full', isFullscreen);
+      if (isFullscreen) {
+        document.body.appendChild(wrapEl);
+        wrapEl.classList.add('is-full');
+      } else {
+        wrapEl.classList.remove('is-full');
+        restoreWrapHome();
+      }
       expBtn.textContent = isFullscreen ? '✕ 收起' : '⤢ 放大';
-      setTimeout(() => { map.invalidateSize(); fitActiveView(); }, 60);
+      setTimeout(() => { map.invalidateSize(); fitActiveView(); }, 80);
     };
 
     // 先立刻用已有 AI 坐标 / 缓存渲染一遍，再后台温和补齐缺失坐标（限速防封）
@@ -913,7 +929,7 @@ const RouteMap = (() => {
         if (destroyed) return;
         if (activeDay !== 0 && activeDay !== dayNum) {
           activeDay = dayNum;
-          hostEl.querySelectorAll('[data-rm-day]').forEach(b => b.classList.toggle('on', Number(b.dataset.rmDay) === activeDay));
+          wrapEl.querySelectorAll('[data-rm-day]').forEach(b => b.classList.toggle('on', Number(b.dataset.rmDay) === activeDay));
           redrawLayers(false);
         }
         const entry = markersByKey.get(`${dayNum}:${idx}`);
@@ -924,6 +940,8 @@ const RouteMap = (() => {
       },
       destroy() {
         destroyed = true;
+        wrapEl.classList.remove('is-full');
+        if (wrapEl.parentNode === document.body) wrapEl.remove();
         try { map.remove(); } catch (_) {}
       }
     };

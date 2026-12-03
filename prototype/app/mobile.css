@@ -3,7 +3,7 @@ html, body {
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior-y: none;
 }
-#app-shell { min-height: 100dvh; }
+#app-shell { min-height: 100vh; min-height: 100dvh; }
 
 /* 选卡/在途独立卡下动作条（独立「详情」钮 + 轮换钮） */
 .slot-quick-actions {
@@ -135,6 +135,7 @@ html, body {
 
   /* 1. 首页大厅：释放 72%+ 视口给立体远征地图 + 100dvh 防地址栏遮挡 */
   .home-lobby {
+    min-height: 100vh;
     min-height: 100dvh;
     padding: calc(12px + env(safe-area-inset-top)) 12px calc(14px + env(safe-area-inset-bottom));
   }
@@ -300,7 +301,7 @@ html, body {
   }
   .planner-modal, .drawer-panel, .photo-show-box {
     position: relative; width: 100% !important; max-width: 100% !important;
-    max-height: 88dvh; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
+    max-height: 88vh; max-height: 88dvh; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
     padding: 20px 14px calc(18px + env(safe-area-inset-bottom));
     border-radius: 18px 18px 0 0; animation: slideUpSheet 0.24s cubic-bezier(.22,.88,.28,1);
   }
@@ -324,6 +325,7 @@ html, body {
 /* ==================== 二、手机横屏专属全景布局（横屏宽屏三卡同屏 + 双栏详情） ==================== */
 @media (orientation: landscape) and (max-height: 540px) {
   .home-lobby {
+    min-height: 100vh;
     min-height: 100dvh;
     padding: 8px max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left));
   }
@@ -332,11 +334,11 @@ html, body {
   .home-title-box p { display: none; }
   .map-legend { margin-top: 4px; padding: 3px 10px; font-size: 10.5px; gap: 8px; }
   .home-bottom {
-    display: flex; flex-wrap: nowrap; justify-content: center; gap: 12px;
+    display: flex; flex-wrap: nowrap; justify-content: center; gap: 10px; width: 100%; max-width: 760px; margin: 0 auto;
   }
   .lobby-btn {
-    width: auto !important; min-width: 158px !important; min-height: 46px !important;
-    padding: 6px 14px !important; flex-direction: row !important; gap: 8px !important;
+    flex: 1 1 0; width: auto !important; min-width: 0 !important; max-width: 192px; min-height: 46px !important;
+    padding: 6px 10px !important; flex-direction: row !important; gap: 7px !important;
   }
   .lobby-btn .craft-ico { width: 24px; height: 24px; padding: 4px; }
   .lobby-btn .lobby-title { font-size: 13.5px; letter-spacing: 0.1em; }

@@ -1,6 +1,8 @@
 /* 《铸途星图》浇筑独立筹备工作台（P人轻版先行 · 预留J人双模式）
    核心：智能拼假推荐 / 分品阶倒数时间轴与铸造进度 / 同行人分摊 / 轻锚点路线 / .ics 系统日历 / 微信邀约海报 */
 const CastWorkspace = (() => {
+  const escHtml = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
   function addDaysISO(isoStr, delta) {
     const d = new Date(isoStr + 'T00:00:00');
     d.setDate(d.getDate() + delta);
@@ -1080,7 +1082,7 @@ const CastWorkspace = (() => {
                     <label class="ws-ms-check">
                       <input type="checkbox" data-ms-toggle="${idx}" ${m.done ? 'checked' : ''}/>
                       <span class="ws-ms-tag">${m.offsetDays > 0 ? `T-${m.offsetDays}天` : '出发日'} · ${targetDate}</span>
-                      <span class="ws-ms-title">${m.title}</span>
+                      <span class="ws-ms-title">${escHtml(m.title)}</span>
                     </label>
                     <div class="ws-ms-right">
                       ${qLink ? `<a class="ws-ms-link" href="${qLink.url}" target="_blank" rel="noopener">${qLink.label}</a>` : ''}
@@ -1146,8 +1148,8 @@ const CastWorkspace = (() => {
                   ${!p.isBuiltin ? `<button type="button" class="ws-del-btn" data-del-place="${srcKey.replace('u:', '')}" title="移出篮子">×</button>` : ''}
                 </div>
               </div>
-              <strong class="ws-pc-name">${p.name}</strong>
-              <div class="ws-pc-meta">${p.area || card.title}${p.duration ? ` · ${p.duration}` : ''}${p.bookTip ? ` · ${p.bookTip}` : ''}</div>
+              <strong class="ws-pc-name">${escHtml(p.name)}</strong>
+              <div class="ws-pc-meta">${escHtml(p.area || card.title)}${p.duration ? ` · ${escHtml(p.duration)}` : ''}${p.bookTip ? ` · ${escHtml(p.bookTip)}` : ''}</div>
             </div>`;
         };
         const renderCompactChip = (p, srcKey) => {
@@ -1155,8 +1157,8 @@ const CastWorkspace = (() => {
           const isPicked = pickedPlace && pickedPlace._srcKey === srcKey;
           const st = Number.isFinite(Number(p.stamina)) ? Number(p.stamina) : inferQuickStamina(p.name).stamina;
           return `
-            <div class="ws-place-chip ${used ? 'is-used' : ''} ${isPicked ? 'is-picked' : ''}" draggable="true" data-drag-key="${srcKey}" title="${p.area || card.title}${p.duration ? ` · ${p.duration}` : ''}">
-              <span class="ws-pch-nm">${used ? '✓ ' : ''}${p.name}</span>
+            <div class="ws-place-chip ${used ? 'is-used' : ''} ${isPicked ? 'is-picked' : ''}" draggable="true" data-drag-key="${srcKey}" title="${escHtml(p.area || card.title)}${p.duration ? ` · ${escHtml(p.duration)}` : ''}">
+              <span class="ws-pch-nm">${used ? '✓ ' : ''}${escHtml(p.name)}</span>
               <em class="ws-pch-st ${st >= 5 ? 'is-high' : ''}">⚡${st}</em>
               ${p.isRemote ? `<em class="ws-pch-rem">远</em>` : ''}
               <button type="button" class="ws-pch-del" data-del-place="${srcKey.replace('u:', '')}" title="移出">×</button>
@@ -1268,7 +1270,7 @@ const CastWorkspace = (() => {
                           return `
                           <div class="ws-locked-row">
                             <span class="ws-locked-idx">${ai + 1}</span>
-                            <span class="ws-locked-txt">${String(a)}</span>
+                            <span class="ws-locked-txt">${escHtml(a)}</span>
                             <span class="ws-pc-st ${im.stamina === 0 ? 'is-zero' : (im.stamina >= 5 ? 'is-high' : '')}">⚡${im.stamina}</span>
                             <a class="ws-ms-link" href="${buildPlaceNavUrl(card, `${card.title} ${a}`)}" target="_blank" rel="noopener">📍 地图</a>
                           </div>`;
@@ -1340,8 +1342,8 @@ const CastWorkspace = (() => {
                                 const im = findItemMeta(ws, `${r.title} ${r.note}`, r);
                                 return `
                                 <div class="ws-locked-row">
-                                  <span class="tut-time-tag">${r.time || '--:--'}</span>
-                                  <span class="ws-locked-txt"><strong>${r.title}</strong>${r.note ? ` <em style="color:#a79e8d;font-style:normal;font-size:11.5px">· ${r.note}</em>` : ''}</span>
+                                  <span class="tut-time-tag">${escHtml(r.time || '--:--')}</span>
+                                  <span class="ws-locked-txt"><strong>${escHtml(r.title)}</strong>${r.note ? ` <em style="color:#a79e8d;font-style:normal;font-size:11.5px">· ${escHtml(r.note)}</em>` : ''}</span>
                                   <span class="ws-pc-st ${im.stamina === 0 ? 'is-zero' : (im.stamina >= 5 ? 'is-high' : '')}">⚡${im.stamina}</span>
                                   <a class="ws-ms-link" href="${buildPlaceNavUrl(card, `${card.title} ${r.title}`)}" target="_blank" rel="noopener">📍 地图</a>
                                 </div>`;
@@ -1380,9 +1382,9 @@ const CastWorkspace = (() => {
                     <div class="ws-exp-list">
                       ${exps.map(x => `
                         <div class="ws-exp-row">
-                          <span class="ws-exp-cat">${x.cat}</span>
-                          <span>${x.title}</span>
-                          <span style="font-size:11.5px;color:#a79e8d">· ${x.payer || '我'}</span>
+                          <span class="ws-exp-cat">${escHtml(x.cat)}</span>
+                          <span>${escHtml(x.title)}</span>
+                          <span style="font-size:11.5px;color:#a79e8d">· ${escHtml(x.payer || '我')}</span>
                           <span class="ws-exp-amt">¥${Number(x.amount || 0).toLocaleString()}</span>
                           <button type="button" class="ws-del-btn" data-exp-del="${x.id}">×</button>
                         </div>`).join('') || `<div style="font-size:12.5px;color:#9c927e;text-align:center;padding:8px 0">尚无记账条目，在下方添加机票、酒店或门票开销</div>`}
@@ -1455,9 +1457,9 @@ const CastWorkspace = (() => {
                     <i class="ws-ready-dot" style="background:${dc}"></i>
                     ${st.time ? `<span class="tut-time-tag">${st.time}</span>` : ''}
                     <div class="ws-ready-stop-txt">
-                      <strong>${st.title}</strong>
-                      ${locNm ? `<span class="ws-ready-local">${locNm}</span>` : ''}
-                      ${st.note ? `<em>${st.note}</em>` : ''}
+                      <strong>${escHtml(st.title)}</strong>
+                      ${locNm ? `<span class="ws-ready-local">${escHtml(locNm)}</span>` : ''}
+                      ${st.note ? `<em>${escHtml(st.note)}</em>` : ''}
                     </div>
                     <span class="ws-pc-st ${st.meta.stamina === 0 ? 'is-zero' : (st.meta.stamina >= 5 ? 'is-high' : '')}">⚡${st.meta.stamina}</span>
                     <a class="ws-ms-link" href="${buildPlaceNavUrl(card, navQ)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">📍 导航</a>
@@ -1470,8 +1472,8 @@ const CastWorkspace = (() => {
         return `
           <div class="ws-ready-anchor">
             <span>📅 ${formatCNDate(ws.startDate)}–${endDateShort} · ${ws.days}天${Math.max(1, ws.days - 1)}晚 · ${ws.companions.mode}${ws.companions.count}人</span>
-            <span>✈ ${inferOriginRoute(card, ws)}</span>
-            ${hotelTxt ? `<span>🏨 ${hotelTxt} <a class="ws-ms-link" href="${buildPlaceNavUrl(card, `${card.title} ${hotelTxt}`)}" target="_blank" rel="noopener">导航</a></span>` : ''}
+            <span>✈ ${escHtml(inferOriginRoute(card, ws))}</span>
+            ${hotelTxt ? `<span>🏨 ${escHtml(hotelTxt)} <a class="ws-ms-link" href="${buildPlaceNavUrl(card, `${card.title} ${hotelTxt}`)}" target="_blank" rel="noopener">导航</a></span>` : ''}
             <button type="button" class="ws-btn-secondary ws-export-inline" id="ws-ready-export">📄 导出攻略</button>
           </div>
           <div class="ws-ready-split">
@@ -1543,7 +1545,7 @@ const CastWorkspace = (() => {
         ${!readyMode && !editingSetup && activeTab === 'route' && pickedPlace ? `
           <div class="ws-pick-dock">
             <div class="ws-pick-dock-top">
-              <span>✋ 已拿起「<strong>${String(pickedPlace.name).slice(0, 18)}</strong>」${pickedPlace._fromDay ? `（来自 D${pickedPlace._fromDay}）` : ''}</span>
+              <span>✋ 已拿起「<strong>${escHtml(String(pickedPlace.name).slice(0, 18))}</strong>」${pickedPlace._fromDay ? `（来自 D${pickedPlace._fromDay}）` : ''}</span>
               <button type="button" id="ws-dock-cancel">放下 / 取消</button>
             </div>
             <div class="ws-pick-dock-days">

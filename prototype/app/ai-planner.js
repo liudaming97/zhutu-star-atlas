@@ -7,6 +7,17 @@ const AIPlanner = (() => {
     return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
 
+  function fetchWithTimeout(url, init = {}, ms = 35000) {
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), ms) : null;
+    return fetch(url, ctrl ? { ...init, signal: ctrl.signal } : init)
+      .catch(e => {
+        if (e && e.name === 'AbortError') throw new Error('请求超时，请检查网络后重试');
+        throw e;
+      })
+      .finally(() => { if (timer) clearTimeout(timer); });
+  }
+
   function addDaysISO(isoStr, delta) {
     const d = new Date(isoStr + 'T00:00:00');
     d.setDate(d.getDate() + delta);
@@ -78,7 +89,7 @@ const AIPlanner = (() => {
   async function requestAIPlan(payload, userKey) {
     // 1. 优先请求同源 Cloudflare Pages Function (/api/ai-plan)
     try {
-      const resp = await fetch('/api/ai-plan', {
+      const resp = await fetchWithTimeout('/api/ai-plan', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(userKey ? { ...payload, apiKey: userKey } : payload)
@@ -518,11 +529,11 @@ const AIPlanner = (() => {
       let parsed = localParseBooking(raw);
       const userKey = getSavedKey();
       try {
-        const resp = await fetch('/api/ai-plan', {
+        const resp = await fetchWithTimeout('/api/ai-plan', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ mode: 'parse_booking', rawText: raw, apiKey: userKey || undefined })
-        });
+        }, 25000);
         if (resp.ok) {
           const j = await resp.json().catch(() => null);
           if (j && j.ok && j.parsed) {
@@ -613,7 +624,7 @@ const AIPlanner = (() => {
         apiKey: userKey.trim() || undefined
       };
       try {
-        const resp = await fetch('/api/ai-plan', {
+        const resp = await fetchWithTimeout('/api/ai-plan', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body)
@@ -847,7 +858,7 @@ const AIPlanner = (() => {
 
     const hmMap = { single: '全程住一家', flex: '可换1-2次酒店', loop: '接受跨城多地换宿' };
     const bdMap = { B2: '经济实用', B3: '舒适品质', B4: '奢华不设限' };
-    fetch('/api/ai-plan', {
+    fetchWithTimeout('/api/ai-plan', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -941,7 +952,7 @@ const AIPlanner = (() => {
     render();
 
     const bdMap = { B2: '经济实用', B3: '舒适品质', B4: '奢华不设限' };
-    fetch('/api/ai-plan', {
+    fetchWithTimeout('/api/ai-plan', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -1021,7 +1032,7 @@ const AIPlanner = (() => {
         ...(ws.dayItems || []).flatMap(d => d.anchors || [])
       ].filter(Boolean);
       try {
-        const resp = await fetch('/api/ai-plan', {
+        const resp = await fetchWithTimeout('/api/ai-plan', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({

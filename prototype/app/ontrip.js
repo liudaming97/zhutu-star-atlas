@@ -83,18 +83,28 @@ const OnTripToday = (() => {
   async function requestPhotoAI(dataUrl, card, dayNum, plannedStops) {
     let savedKey = '';
     try { savedKey = localStorage.getItem('zhutu_user_gemini_key_v1') || ''; } catch (_) {}
-    const resp = await fetch('/api/ai-plan', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        mode: 'identify_photo',
-        imageBase64: dataUrl,
-        destination: card.title,
-        dayNum,
-        plannedStops: plannedStops || [],
-        apiKey: savedKey || undefined
-      })
-    });
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 25000) : null;
+    let resp;
+    try {
+      resp = await fetch('/api/ai-plan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: ctrl ? ctrl.signal : undefined,
+        body: JSON.stringify({
+          mode: 'identify_photo',
+          imageBase64: dataUrl,
+          destination: card.title,
+          dayNum,
+          plannedStops: plannedStops || [],
+          apiKey: savedKey || undefined
+        })
+      });
+    } catch (e) {
+      throw new Error(e && e.name === 'AbortError' ? '识图请求超时，请重试' : (e.message || '网络异常'));
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok || !data.ok || !data.photoMeta) {
       throw new Error(data.msg || `HTTP ${resp.status}`);

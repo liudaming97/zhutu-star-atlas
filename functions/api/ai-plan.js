@@ -231,20 +231,26 @@ async function callGeminiWithFallback(apiKey, models, prompt, opts = {}) {
     }
   };
 
+  const fetchUpstream = (url, init, ms = 14000) => {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), ms);
+    return fetch(url, { ...init, signal: ctrl.signal }).finally(() => clearTimeout(t));
+  };
+
   const callGenerateContent = async model => {
     try {
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
       const genCfg = { temperature, maxOutputTokens: maxTokens };
       if (expectJson) genCfg.responseMimeType = 'application/json';
       const parts = [{ text: prompt }, ...imgList.map(im => ({ inline_data: { mime_type: im.mime || 'image/jpeg', data: im.data } }))];
-      const gResp = await fetch(endpoint, {
+      const gResp = await fetchUpstream(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
         body: JSON.stringify({
           contents: [{ role: 'user', parts }],
           generationConfig: genCfg
         })
-      });
+      }, hasImg ? 18000 : 14000);
       const gPayload = await gResp.json().catch(() => ({}));
       if (gResp.ok) {
         return tryParseResult(model, 'gen', extractInteractionText(gPayload));
@@ -255,7 +261,7 @@ async function callGeminiWithFallback(apiKey, models, prompt, opts = {}) {
       }
       errs.push(`${model}(gen): ${msg.slice(0, 72)}`);
     } catch (e) {
-      errs.push(`${model}(gen): ${e.message}`);
+      errs.push(`${model}(gen): ${e.name === 'AbortError' ? '上游超时' : e.message}`);
     }
     return null;
   };
@@ -268,11 +274,11 @@ async function callGeminiWithFallback(apiKey, models, prompt, opts = {}) {
             ...imgList.map(im => ({ type: 'image', data: im.data, mime_type: im.mime || 'image/jpeg' }))
           ]
         : prompt;
-      const iResp = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+      const iResp = await fetchUpstream('https://generativelanguage.googleapis.com/v1beta/interactions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
         body: JSON.stringify({ model, input: interactionInput })
-      });
+      }, hasImg ? 18000 : 14000);
       const iPayload = await iResp.json().catch(() => ({}));
       if (iResp.ok) {
         return tryParseResult(model, 'int', extractInteractionText(iPayload));
@@ -283,7 +289,7 @@ async function callGeminiWithFallback(apiKey, models, prompt, opts = {}) {
       }
       errs.push(`${model}(int): ${msg.slice(0, 72)}`);
     } catch (e) {
-      errs.push(`${model}(int): ${e.message}`);
+      errs.push(`${model}(int): ${e.name === 'AbortError' ? '上游超时' : e.message}`);
     }
     return null;
   };
@@ -352,10 +358,8 @@ export async function onRequestPost({ request, env }) {
     preferred,
     'gemini-3.5-flash-lite',
     'gemini-3.8-flash',
-    'gemini-3.7-flash',
-    'gemini-3.6-flash',
-    'gemini-3.5-flash'
-  ])];
+    'gemini-3.6-flash'
+  ])].slice(0, 3);
 
   // 1. 轻聊向导模式（玑衡）
   if (body.mode === 'chat') {

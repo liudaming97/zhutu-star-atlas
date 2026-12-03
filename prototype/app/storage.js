@@ -76,36 +76,65 @@ const PhotoVault = (() => {
     });
   }
 
-  // 将旧存档中内联在 localStorage 的 base64 照片无感迁入 IndexedDB，释放 localStorage 空间
+  // 将旧存档中内联在 localStorage 的 base64 照片无感迁入 IndexedDB（含收藏与在途熔铸随拍），释放 localStorage 空间
   function migrateStatePhotos(stateObj) {
-    if (!stateObj || !stateObj.collection) return false;
+    if (!stateObj) return false;
     let changed = false;
-    Object.values(stateObj.collection).forEach(col => {
-      if (!col || !Array.isArray(col.logs)) return;
-      col.logs.forEach(lg => {
-        if (!lg || !Array.isArray(lg.photos)) return;
-        lg.photos = lg.photos.map(p => {
+    if (stateObj.collection) {
+      Object.values(stateObj.collection).forEach(col => {
+        if (!col || !Array.isArray(col.logs)) return;
+        col.logs.forEach(lg => {
+          if (!lg || !Array.isArray(lg.photos)) return;
+          lg.photos = lg.photos.map(p => {
+            if (typeof p === 'string' && p.startsWith('data:image/')) {
+              changed = true;
+              return savePhoto(p);
+            }
+            return p;
+          });
+        });
+      });
+    }
+    if (Array.isArray(stateObj.activeSlots)) {
+      stateObj.activeSlots.forEach(sl => {
+        const photos = sl && sl.plan && sl.plan.onTrip && sl.plan.onTrip.photos;
+        if (!Array.isArray(photos)) return;
+        sl.plan.onTrip.photos = photos.map(p => {
           if (typeof p === 'string' && p.startsWith('data:image/')) {
             changed = true;
             return savePhoto(p);
           }
+          if (p && typeof p === 'object' && typeof p.ref === 'string' && p.ref.startsWith('data:image/')) {
+            changed = true;
+            return { ...p, ref: savePhoto(p.ref) };
+          }
           return p;
         });
       });
-    });
+    }
     return changed;
   }
 
   function exportPhotoBundle(stateObj) {
     const bundle = {};
-    if (!stateObj || !stateObj.collection) return bundle;
-    Object.values(stateObj.collection).forEach(col => {
-      (col.logs || []).forEach(lg => {
-        (lg.photos || []).forEach(p => {
-          if (isRef(p) && cache.has(p)) bundle[p] = cache.get(p);
+    if (!stateObj) return bundle;
+    const collectRef = p => {
+      const ref = typeof p === 'string' ? p : (p && p.ref);
+      if (isRef(ref) && cache.has(ref)) bundle[ref] = cache.get(ref);
+    };
+    if (stateObj.collection) {
+      Object.values(stateObj.collection).forEach(col => {
+        (col.logs || []).forEach(lg => {
+          (lg.photos || []).forEach(collectRef);
         });
       });
-    });
+    }
+    if (Array.isArray(stateObj.activeSlots)) {
+      stateObj.activeSlots.forEach(sl => {
+        const photos = sl && sl.plan && sl.plan.onTrip && sl.plan.onTrip.photos;
+        if (Array.isArray(photos)) photos.forEach(collectRef);
+      });
+    }
     return bundle;
   }
 
@@ -128,6 +157,7 @@ const PhotoVault = (() => {
 /* 统一状态存储适配器（默认本地 localStorage，未来可无缝替换为云端账号同步驱动） */
 const StorageAdapter = (() => {
   const KEY = 'zhu_tu_atlas_save_v1';
+  let quotaWarned = false;
   return {
     mode: 'local',
     read() {
@@ -137,7 +167,14 @@ const StorageAdapter = (() => {
       } catch { return null; }
     },
     write(obj) {
-      try { localStorage.setItem(KEY, JSON.stringify(obj)); } catch {}
+      try {
+        localStorage.setItem(KEY, JSON.stringify(obj));
+      } catch (e) {
+        if (!quotaWarned && typeof showToast === 'function') {
+          quotaWarned = true;
+          showToast('本地存储空间接近上限，建议导出星图存档备份', 3200);
+        }
+      }
     },
     clear() {
       try { localStorage.removeItem(KEY); } catch {}
