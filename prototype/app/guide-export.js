@@ -76,6 +76,7 @@ const TripGuideExport = (() => {
       const locatedStops = dStops.filter(s => s.coord);
       const customH = String(dayHotels[d] || dayHotels[String(d)] || '').trim();
       const customHCoord = customH ? lookupMeta(customH).coord : null;
+      const day1Flow = (ws.tripPrefs && ws.tripPrefs.day1Flow) || '';
 
       let dayHotelName = customH || hotelName;
       let dayHotelCoord = customH ? customHCoord : hotelCoord;
@@ -89,26 +90,59 @@ const TripGuideExport = (() => {
         }
       }
 
+      // 早晨出发酒店（D2..Dn 优先前一晚自定义住宿，避免换宿日/末日错配）
+      let startHotelName = dayHotelName;
+      let startHotelCoord = dayHotelCoord;
+      if (d > 1) {
+        const prevCustom = String(dayHotels[d - 1] || dayHotels[String(d - 1)] || '').trim();
+        if (prevCustom) {
+          startHotelName = prevCustom;
+          startHotelCoord = lookupMeta(prevCustom).coord;
+        }
+      }
+      // 末日出发酒店若距当日景点过远，不硬画入小地图但保留右侧文字
+      let useStartHotelOnMap = Boolean(startHotelCoord && startHotelName);
+      if (useStartHotelOnMap && locatedStops.length && RM) {
+        const minStartKm = Math.min(...locatedStops.map(s => RM.haversineKm(startHotelCoord.lat, startHotelCoord.lng, s.coord.lat, s.coord.lng)));
+        if (minStartKm > farStayKm) useStartHotelOnMap = false;
+      }
+
       let useHubOnMap = false;
       let farHubNote = '';
+      let farHubEdge = null;
       if ((d === 1 || d === days) && hubCoord && hubInfo) {
         if (!locatedStops.length || !RM) {
           useHubOnMap = true;
         } else {
+          const refPt = d === 1 ? locatedStops[0].coord : locatedStops[locatedStops.length - 1].coord;
           const minHubKm = Math.min(...locatedStops.map(s => RM.haversineKm(hubCoord.lat, hubCoord.lng, s.coord.lat, s.coord.lng)));
-          if (minHubKm <= farHubKm) useHubOnMap = true;
-          else farHubNote = `${hubInfo.icon} ${hubInfo.name}（距约${Math.round(minHubKm)}km）`;
+          if (minHubKm <= farHubKm) {
+            useHubOnMap = true;
+          } else {
+            const distKm = Math.round(RM.haversineKm(hubCoord.lat, hubCoord.lng, refPt.lat, refPt.lng));
+            const dLat = hubCoord.lat - refPt.lat, dLng = hubCoord.lng - refPt.lng;
+            const arrow = dLat >= 0 ? (dLng >= 0 ? '↗' : '↖') : (dLng >= 0 ? '↘' : '↙');
+            farHubNote = `${hubInfo.icon} ${hubInfo.name}（距约${distKm}km）`;
+            farHubEdge = { arrow, corner: (dLat >= 0 ? 'T' : 'B') + (dLng >= 0 ? 'R' : 'L'), label: `${arrow} ${d === 1 ? '来自' : '往'} ${hubInfo.name.slice(0, 8)} · ${distKm}km` };
+          }
         }
       }
 
       const dayPts = [];
+      const addDayPtOnce = ptObj => {
+        if (!dayPts.some(x => x.kind === ptObj.kind && nearCoord(x, ptObj))) dayPts.push(ptObj);
+      };
       if (useHubOnMap && hubCoord && hubInfo) {
         const hn = (RM ? RM.cleanPlaceName(hubInfo.name) : hubInfo.name).slice(0, 9);
-        dayPts.push({ lat: hubCoord.lat, lng: hubCoord.lng, kind: 'hub', tag: hubInfo.icon, name: hn, color: '#7dd3fc' });
+        addDayPtOnce({ lat: hubCoord.lat, lng: hubCoord.lng, kind: 'hub', tag: hubInfo.icon, name: hn, color: '#7dd3fc' });
       }
-      if (dayHotelCoord && dayHotelName) {
+      if (d > 1 && useStartHotelOnMap && startHotelCoord && startHotelName) {
+        const sn = (RM ? RM.cleanPlaceName(startHotelName) : startHotelName).slice(0, 9);
+        addDayPtOnce({ lat: startHotelCoord.lat, lng: startHotelCoord.lng, kind: 'hotel', tag: '🏨', name: sn, color: '#fde68a' });
+      }
+      if (dayHotelCoord && dayHotelName && d < days) {
         const sn = (RM ? RM.cleanPlaceName(dayHotelName) : dayHotelName).slice(0, 9);
-        dayPts.push({ lat: dayHotelCoord.lat, lng: dayHotelCoord.lng, kind: 'hotel', tag: '🏨', name: sn, color: '#fde68a' });
+        addDayPtOnce({ lat: dayHotelCoord.lat, lng: dayHotelCoord.lng, kind: 'hotel', tag: '🏨', name: sn, color: '#fde68a' });
       }
       locatedStops.forEach(s => {
         dayPts.push({ lat: s.coord.lat, lng: s.coord.lng, kind: 'stop', day: d, tag: String(s.seq), name: s.clean.slice(0, 9), color });
@@ -119,19 +153,46 @@ const TripGuideExport = (() => {
         if (n && (!routeNodes.length || !nearCoord(routeNodes[routeNodes.length - 1], n))) routeNodes.push(n);
       };
       const hubNode = (useHubOnMap && hubCoord && hubInfo) ? { name: hubInfo.name, lat: hubCoord.lat, lng: hubCoord.lng } : null;
-      const hNode = (dayHotelCoord && dayHotelName) ? { name: dayHotelName, lat: dayHotelCoord.lat, lng: dayHotelCoord.lng } : null;
+      const startHNode = (useStartHotelOnMap && startHotelCoord && startHotelName) ? { name: startHotelName, lat: startHotelCoord.lat, lng: startHotelCoord.lng } : null;
+      const nightHNode = (dayHotelCoord && dayHotelName) ? { name: dayHotelName, lat: dayHotelCoord.lat, lng: dayHotelCoord.lng } : null;
       if (d === 1) {
         pushNode(hubNode);
-        locatedStops.forEach(s => pushNode({ name: s.clean, lat: s.coord.lat, lng: s.coord.lng }));
-        pushNode(hNode);
+        if (day1Flow === 'hotel_first') {
+          pushNode(nightHNode);
+          locatedStops.forEach(s => pushNode({ name: s.clean, lat: s.coord.lat, lng: s.coord.lng }));
+        } else {
+          locatedStops.forEach(s => pushNode({ name: s.clean, lat: s.coord.lat, lng: s.coord.lng }));
+          pushNode(nightHNode);
+        }
         if (days === 1) pushNode(hubNode);
       } else if (d === days) {
-        pushNode(hNode);
+        pushNode(startHNode);
         locatedStops.forEach(s => pushNode({ name: s.clean, lat: s.coord.lat, lng: s.coord.lng }));
         pushNode(hubNode);
       } else {
-        pushNode(hNode);
+        pushNode(startHNode);
         locatedStops.forEach(s => pushNode({ name: s.clean, lat: s.coord.lat, lng: s.coord.lng }));
+        if (nightHNode && startHNode && !nearCoord(nightHNode, startHNode)) pushNode(nightHNode);
+      }
+
+      // 构建右侧起止衔接提示行（让首日落地先住/先玩、末日酒店出发去机场一目了然）
+      const preNotes = [];
+      const postNotes = [];
+      if (d === 1) {
+        if (hubInfo && hubInfo.name) preNotes.push({ icon: hubInfo.icon, tone: 'hub', text: `抵达 ${hubInfo.name}${day1Flow === 'hotel_first' ? ' · 先赴酒店放行李' : (day1Flow === 'play_first' ? ' · 直接开始游玩' : '')}` });
+        if (day1Flow === 'hotel_first') {
+          preNotes.push({ icon: '🏨', tone: 'stay', text: `先入住/寄存：${dayHotelName || '待定当晚住宿'}` });
+        } else if (days > 1) {
+          postNotes.push({ icon: '🏨', tone: 'stay', text: `晚间入住：${dayHotelName || '待定当晚住宿'}` });
+        }
+      } else if (d === days) {
+        if (startHotelName || hotelName) preNotes.push({ icon: '🏨', tone: 'stay', text: `酒店出发：${startHotelName || hotelName}` });
+        if (hubInfo && hubInfo.name) postNotes.push({ icon: hubInfo.icon, tone: 'hub', text: `返程前往：${hubInfo.name}${farHubEdge ? `（${farHubEdge.label.replace(/^[↗↖↘↙]\s*往\s*/, '')}）` : ''}` });
+      } else {
+        if (startHotelName) preNotes.push({ icon: '🏨', tone: 'stay', text: `酒店出发：${startHotelName}` });
+        if (dayHotelName && startHotelName && dayHotelName !== startHotelName) {
+          postNotes.push({ icon: '🏨', tone: 'stay', text: `晚间换宿：${dayHotelName}` });
+        }
       }
 
       const legs = [];
@@ -148,8 +209,10 @@ const TripGuideExport = (() => {
       dayList.push({
         day: d, color, dateLabel: fmtDateWD(dayISO),
         weatherTxt: dw ? `${dw.ico} ${dw.tMin}°~${dw.tMax}° ${dw.text}` : '',
-        dayHotelName, farStayNote, farHubNote,
-        hasHubOnMap: useHubOnMap, hasHotelOnMap: Boolean(hNode),
+        dayHotelName: d === days ? (startHotelName || dayHotelName) : dayHotelName,
+        farStayNote, farHubNote, farHubEdge,
+        preNotes, postNotes,
+        hasHubOnMap: useHubOnMap, hasHotelOnMap: Boolean(nightHNode || startHNode),
         stops: dStops, legs, dayPts, routeNodes
       });
     }
@@ -364,11 +427,26 @@ const TripGuideExport = (() => {
       }
     });
 
-    // 3. 左下角微图例 + 右下角比例尺
+    // 3. 远距机场/枢纽方向角边缘提示标（保持城区比例尺清晰，同时交待离抵方向）
+    if (dl.farHubEdge) {
+      ctx.font = '700 12px "PingFang SC","Microsoft YaHei",sans-serif';
+      const eTxt = dl.farHubEdge.label;
+      const ew = Math.min(w - 36, ctx.measureText(eTxt).width + 18);
+      const isRight = dl.farHubEdge.corner.includes('R');
+      const isTop = dl.farHubEdge.corner.includes('T');
+      const ex = isRight ? (x + w - ew - 14) : (x + 14);
+      const ey = isTop ? (y + 38) : (y + h - 56);
+      rRect(ctx, ex, ey, ew, 24, 12);
+      ctx.fillStyle = 'rgba(12,74,110,0.88)'; ctx.fill();
+      ctx.strokeStyle = 'rgba(125,211,252,0.65)'; ctx.lineWidth = 1.2; ctx.stroke();
+      ctx.fillStyle = '#e0f2fe';
+      ctx.fillText(clipText(ctx, eTxt, ew - 14), ex + 9, ey + 16);
+    }
+
+    // 4. 左下角微图例 + 右下角比例尺
     const legendParts = [];
     if (dl.hasHotelOnMap) legendParts.push('🏨住宿');
     if (dl.hasHubOnMap && data.hubInfo) legendParts.push(`${data.hubInfo.icon}枢纽`);
-    if (dl.farHubNote) legendParts.push(dl.farHubNote);
     if (legendParts.length) {
       ctx.fillStyle = '#94a3b8';
       ctx.font = '500 11.5px "PingFang SC","Microsoft YaHei",sans-serif';
@@ -404,7 +482,7 @@ const TripGuideExport = (() => {
     const bodyPad = 18;
     const minBodyH = 360;
     const items = [];
-    let textH = 12;
+    let textH = 14 + (dl.preNotes ? dl.preNotes.length * 34 : 0);
 
     if (!dl.stops.length) {
       textH += 44;
@@ -425,6 +503,7 @@ const TripGuideExport = (() => {
         textH += itemH;
       });
     }
+    if (dl.postNotes && dl.postNotes.length) textH += dl.postNotes.length * 34 + 4;
     if (dl.farStayNote) textH += 34;
 
     const bodyH = Math.max(minBodyH, textH + 14);
@@ -528,11 +607,27 @@ const TripGuideExport = (() => {
       ctx.fillStyle = 'rgba(15,23,42,0.52)'; ctx.fill();
       ctx.strokeStyle = 'rgba(148,163,184,0.15)'; ctx.lineWidth = 1; ctx.stroke();
 
-      let ry = bodyY + 28;
+      let ry = bodyY + 24;
+      const drawAnchorPill = note => {
+        const isHub = note.tone === 'hub';
+        rRect(ctx, textX + 14, ry - 14, textColW - 28, 26, 8);
+        ctx.fillStyle = isHub ? 'rgba(12,74,110,0.42)' : 'rgba(49,46,129,0.42)';
+        ctx.fill();
+        ctx.strokeStyle = isHub ? 'rgba(125,211,252,0.36)' : 'rgba(253,230,138,0.34)';
+        ctx.lineWidth = 1; ctx.stroke();
+        ctx.fillStyle = isHub ? '#bae6fd' : '#fde68a';
+        ctx.font = '600 14px "PingFang SC","Microsoft YaHei",sans-serif';
+        ctx.fillText(clipText(ctx, `${note.icon} ${note.text}`, textColW - 48), textX + 24, ry + 3);
+        ry += 34;
+      };
+      (dl.preNotes || []).forEach(drawAnchorPill);
+      if (dl.preNotes && dl.preNotes.length) ry += 4;
+
       if (!dl.stops.length) {
         ctx.fillStyle = '#94a3b8';
         ctx.font = '500 18px "PingFang SC","Microsoft YaHei",sans-serif';
         ctx.fillText('自由活动 · 随性漫步，不设固定打卡点', textX + 20, ry + 12);
+        ry += 42;
       } else {
         lo.items.forEach(({ st, titleLines, localLines, leg, timeW }) => {
           const badgeCx = textX + 24;
@@ -584,10 +679,14 @@ const TripGuideExport = (() => {
         });
       }
 
+      if (dl.postNotes && dl.postNotes.length) {
+        ry += 4;
+        dl.postNotes.forEach(drawAnchorPill);
+      }
       if (dl.farStayNote) {
         ctx.fillStyle = '#fcd34d';
         ctx.font = '500 14px "PingFang SC","Microsoft YaHei",sans-serif';
-        ctx.fillText(`🏨 换宿提示：${dl.farStayNote}`, textX + 20, ry + 6);
+        ctx.fillText(`🏨 换宿提示：${dl.farStayNote}`, textX + 20, ry + 4);
       }
 
       cy += lo.cardH + rowGap;
@@ -637,6 +736,7 @@ const TripGuideExport = (() => {
             <img src="${dayMapUrl}" alt="Day ${dl.day} 目的地路线图"/>
           </div>
           <div class="day-text">
+            ${(dl.preNotes || []).map(n => `<div class="flow-pill ${n.tone}">${n.icon} ${escHtml(n.text)}</div>`).join('')}
             <ul>
               ${dl.stops.length ? dl.stops.map((st, i) => `
                 <li>
@@ -652,6 +752,7 @@ const TripGuideExport = (() => {
                 ${dl.legs[i] ? `<li class="leg">↓ 直线约 ${dl.legs[i].distTxt} · 建议 ${dl.legs[i].icon} ${dl.legs[i].mode}</li>` : ''}
               `).join('') : '<li class="leg">自由活动 · 随性漫步</li>'}
             </ul>
+            ${(dl.postNotes || []).map(n => `<div class="flow-pill ${n.tone}" style="margin-top:6px">${n.icon} ${escHtml(n.text)}</div>`).join('')}
             ${dl.farStayNote ? `<div class="stay-warn">🏨 换宿提示：${escHtml(dl.farStayNote)}</div>` : ''}
           </div>
         </div>
@@ -678,6 +779,9 @@ li:last-child{border:none} .st-main{display:flex;align-items:flex-start;gap:8px}
 li em{font-style:normal;color:#0f766e;margin-right:5px;font-family:monospace;font-weight:700}
 li a{flex-shrink:0;font-size:12px;color:#0284c7;text-decoration:none} li.leg{font-size:12px;color:#64748b;border:none;padding:2px 0 4px 28px}
 .stay-warn{margin-top:8px;font-size:12px;color:#92400e;background:#fffbeb;border:1px dashed #f59e0b;border-radius:8px;padding:6px 10px}
+.flow-pill{font-size:12px;font-weight:600;border-radius:7px;padding:5px 9px;margin-bottom:5px}
+.flow-pill.hub{background:#e0f2fe;color:#075985;border:1px solid #bae6fd}
+.flow-pill.stay{background:#fef3c7;color:#92400e;border:1px solid #fde68a}
 @media (max-width:720px){.day-grid{grid-template-columns:1fr}}
 @media print{body{background:#fff;padding:0;max-width:none} .day-grid{grid-template-columns:45% 1fr !important} .no-print{display:none}}
 </style></head><body>

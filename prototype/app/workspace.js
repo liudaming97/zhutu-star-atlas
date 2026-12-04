@@ -43,20 +43,108 @@ const CastWorkspace = (() => {
     const stayTip = String(dayStayTips[dayNum] || dayStayTips[String(dayNum)] || '').trim();
     const tonightHotel = customHotel || mainHotel;
     const checkoutHotel = prevCustom || mainHotel;
+    const day1Flow = (ws.tripPrefs && ws.tripPrefs.day1Flow) || '';
     const chips = [];
     if (isFirst) {
       chips.push(`<span class="ws-trip-anchor-chip">✈ 启程：${inferOriginRoute(card, ws)}</span>`);
       if (tonightHotel) chips.push(`<span class="ws-trip-anchor-chip is-hotel">🏨 入住：${tonightHotel}</span>`);
       else if (stayTip) chips.push(`<span class="ws-trip-anchor-chip is-hotel">🏨 建议宿：${stayTip}</span>`);
+      chips.push(`<span class="ws-d1-flow-grp" title="选择首日落地后先去酒店还是直接游玩"><button type="button" class="ws-d1-flow-btn ${day1Flow === 'hotel_first' ? 'on' : ''}" data-day1-flow="hotel_first">🏨 先放行李</button><button type="button" class="ws-d1-flow-btn ${day1Flow === 'play_first' ? 'on' : ''}" data-day1-flow="play_first">🗺 直接开玩</button></span>`);
     } else if (isLast) {
-      if (checkoutHotel) chips.push(`<span class="ws-trip-anchor-chip is-hotel">🏨 退房：${checkoutHotel}</span>`);
-      chips.push(`<span class="ws-trip-anchor-chip">✈ 返程：${transTxt ? `按行程返程（${transTxt.slice(0, 18)}）` : `${card.title} → 返程`}</span>`);
+      if (checkoutHotel) chips.push(`<span class="ws-trip-anchor-chip is-hotel">🏨 出发：${checkoutHotel}</span>`);
+      chips.push(`<span class="ws-trip-anchor-chip">✈ 返程：${transTxt ? `前往枢纽（${transTxt.slice(0, 18)}）` : `${card.title} → 返程`}</span>`);
     } else {
       if (customHotel) chips.push(`<span class="ws-trip-anchor-chip is-hotel">🏨 当晚换宿：${customHotel}</span>`);
       else if (stayTip) chips.push(`<span class="ws-trip-anchor-chip is-hotel">🏨 建议宿：${stayTip}</span>`);
       else if (mainHotel) chips.push(`<span class="ws-trip-anchor-chip is-hotel">🏨 当晚下榻：${mainHotel}</span>`);
     }
     return chips.length ? `<div class="ws-trip-anchor-bar" style="margin:0 0 8px">${chips.join('')}</div>` : '';
+  }
+
+  function compressVoucherImage(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('读取图片失败'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('解析图片失败'));
+        img.onload = () => {
+          const maxSide = 1080;
+          let w = img.width, h = img.height;
+          if (w > maxSide || h > maxSide) {
+            const sc = maxSide / Math.max(w, h);
+            w = Math.round(w * sc); h = Math.round(h * sc);
+          }
+          const cv = document.createElement('canvas');
+          cv.width = w; cv.height = h;
+          const ctx = cv.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+          resolve(cv.toDataURL('image/jpeg', 0.72));
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function openVoucherModal(item, onUpdate) {
+    const old = document.getElementById('ws-voucher-overlay');
+    if (old) old.remove();
+    const pop = document.createElement('div');
+    pop.id = 'ws-voucher-overlay';
+    pop.className = 'planner-overlay';
+    pop.style.zIndex = '390';
+    let imgData = item.voucherImg || '';
+    const renderPop = () => {
+      pop.innerHTML = `
+        <div class="drawer-panel" style="max-width:480px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+            <h3 class="serif" style="color:#ffe49c;margin:0">📎 预订凭证 · ${escHtml(item.title).slice(0, 22)}</h3>
+            <button type="button" class="pl-close" id="vc-x">×</button>
+          </div>
+          <p style="font-size:12px;color:#b8ae9a;margin:6px 0 10px">截图压缩保存在本机离线缓存，机场或前台无网也能秒开出示。</p>
+          ${imgData ? `
+            <div class="ws-vc-preview">
+              <img src="${imgData}" alt="预订凭证"/>
+            </div>` : `<div class="ws-vc-empty">暂未上传凭证截图，可点下方选择相册截图或只填确认号</div>`}
+          <label class="pl-field" style="margin-top:10px">
+            <span>订单号 / 确认码 / 联系人备注（选填）</span>
+            <input type="text" id="vc-note" maxlength="80" value="${escHtml(item.voucherNote || '')}" placeholder="如：订单号 892013 / 向导李师傅 138xxxx"/>
+          </label>
+          <input type="file" id="vc-file" accept="image/*" hidden/>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+            <button type="button" class="ws-btn-secondary" id="vc-pick" style="flex:1">${imgData ? '📷 更换凭证图' : '📷 上传凭证截图'}</button>
+            ${imgData ? `<button type="button" class="ws-btn-ghost" id="vc-clear">清空图片</button>` : ''}
+            <button type="button" class="ws-btn-primary" id="vc-save" style="flex:1">✓ 保存凭证</button>
+          </div>
+        </div>`;
+      pop.querySelector('#vc-x').onclick = () => pop.remove();
+      const fIn = pop.querySelector('#vc-file');
+      pop.querySelector('#vc-pick').onclick = () => fIn && fIn.click();
+      if (fIn) fIn.onchange = async () => {
+        const f = fIn.files && fIn.files[0];
+        if (!f) return;
+        try {
+          imgData = await compressVoucherImage(f);
+          renderPop();
+        } catch (err) {
+          showToast(err.message || '图片处理失败');
+        }
+      };
+      const clr = pop.querySelector('#vc-clear');
+      if (clr) clr.onclick = () => { imgData = ''; renderPop(); };
+      pop.querySelector('#vc-save').onclick = () => {
+        const note = (pop.querySelector('#vc-note').value || '').trim();
+        item.voucherImg = imgData;
+        item.voucherNote = note;
+        if (imgData || note) item.done = true;
+        pop.remove();
+        if (onUpdate) onUpdate();
+      };
+    };
+    pop.onclick = e => { if (e.target === pop) pop.remove(); };
+    renderPop();
+    document.body.appendChild(pop);
   }
 
   function renderDayHotelInput(card, ws, dayNum) {
@@ -479,15 +567,16 @@ const CastWorkspace = (() => {
 
     if (frmImg) {
       const cfg = {
-        stone:  [-0.005, -0.005, 1.01,  1.01],
-        bronze: [-0.145, -0.080, 1.29,  1.16],
-        silver: [-0.078, -0.050, 1.156, 1.10],
-        gold:   [-0.105, -0.072, 1.21,  1.144]
+        stone:   [-0.005, -0.005, 1.01,  1.01],
+        bronze:  [-0.145, -0.080, 1.29,  1.16],
+        silver:  [-0.078, -0.050, 1.156, 1.10],
+        gold:    [-0.105, -0.072, 1.21,  1.144],
+        diamond: [-0.082, -0.054, 1.164, 1.108]
       }[card.tier] || [-0.005, -0.005, 1.01, 1.01];
       ctx.drawImage(frmImg, cx + cw * cfg[0], cy + ch * cfg[1], cw * cfg[2], ch * cfg[3]);
     }
     if (crnImg) {
-      const scale = { stone: 0.36, bronze: 0.45, silver: 0.55, gold: 0.64 }[card.tier] || 0.5;
+      const scale = { stone: 0.36, bronze: 0.45, silver: 0.55, gold: 0.64, diamond: 0.66 }[card.tier] || 0.5;
       const kw = cw * scale, kh = kw * (crnImg.height / crnImg.width);
       ctx.drawImage(crnImg, 450 - kw / 2, cy - kh * 0.64, kw, kh);
     }
@@ -586,20 +675,23 @@ const CastWorkspace = (() => {
       }));
     }
     const existing = Array.isArray(ws.dayItems) ? ws.dayItems : [];
-    // 真实 > 完善 > 丰富：不再塞入泛指空洞套话，也不按逗号粗暴拆句；仅保留已有条目或清空待玩家从「地点卡片篮子」拖入
-    const custom = (typeof CUSTOM_ITINERARIES !== 'undefined' && CUSTOM_ITINERARIES[card.id]) ? CUSTOM_ITINERARIES[card.id] : null;
+    // 真实 > 完善 > 丰富：不再把长叙事参考路线直接塞进日程锚点污染地图标点；仅保留用户已有条目或留空待从「地点卡片篮子」选入
     return Array.from({ length: targetDays }, (_, idx) => {
       if (existing[idx] && Array.isArray(existing[idx].anchors) && existing[idx].anchors.length) {
         return { day: idx + 1, anchors: [...existing[idx].anchors] };
       }
-      if (custom && custom[idx]) return { day: idx + 1, anchors: [custom[idx]] };
       return { day: idx + 1, anchors: [] };
     });
   }
 
   function buildPlaceNavUrl(card, query) {
-    const q = String(query || card.title).trim();
-    if (card.regionId === 'china') return `https://uri.amap.com/search?keyword=${encodeURIComponent(q)}&callnative=1`;
+    const raw = String(query || '').trim();
+    if (card.regionId === 'china') {
+      const q = raw || card.title;
+      return `https://uri.amap.com/search?keyword=${encodeURIComponent(q)}&callnative=1`;
+    }
+    const baseLocal = card.localName || card.title;
+    const q = raw ? (/[\u4e00-\u9fa5]/.test(raw) ? `${raw} ${baseLocal}` : raw) : baseLocal;
     return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
   }
 
@@ -909,11 +1001,9 @@ const CastWorkspace = (() => {
       const hasHotel = Boolean(ws.bookings && String(ws.bookings.hotel || '').trim());
       const bookTotal = ws.days >= 2 ? 2 : 1;
       const bookDone = (hasTrans ? 1 : 0) + (ws.days >= 2 && hasHotel ? 1 : 0);
-      const allDone = ms.length > 0 && doneCnt === ms.length && lockedDaysCnt === ws.days && bookDone === bookTotal;
-      const pct = Math.round(((doneCnt + lockedDaysCnt + bookDone) / Math.max(1, ms.length + ws.days + bookTotal)) * 100);
-      const nextMs = (!hasTrans ? { title: '填入往返大交通信息' } : null)
-        || (ws.days >= 2 && !hasHotel ? { title: '填入核心下榻住宿' } : null)
-        || ms.find(m => !m.done)
+      const allDone = ms.length > 0 && doneCnt === ms.length && lockedDaysCnt === ws.days;
+      const pct = Math.round(((doneCnt + lockedDaysCnt) / Math.max(1, ms.length + ws.days)) * 100);
+      const nextMs = ms.find(m => !m.done)
         || (lockedDaysCnt < ws.days ? { title: `敲定第 ${Array.from({ length: ws.days }, (_, i) => i + 1).find(d => !(ws.dayLocked[d] || ws.dayLocked[String(d)])) || 1} 天日程` } : null);
       const today = new Date(); today.setHours(0, 0, 0, 0);
       const daysUntil = Math.ceil((new Date(ws.startDate + 'T00:00:00').getTime() - today.getTime()) / 86400000);
@@ -1049,50 +1139,40 @@ const CastWorkspace = (() => {
       } else if (activeTab === 'timeline') {
         const shownUrls = new Set(ms.map(m => getMilestoneQuickLink(card, m.title)).filter(Boolean).map(q => q.url));
         const extraLinks = prepLinks.filter(lk => !shownUrls.has(lk.url));
+        const voucherCnt = ms.filter(m => m.voucherImg || m.voucherNote).length;
         tabBodyHtml = `
-          <div class="ws-sec-block is-step1">
-            <div class="ws-sec-block-hd">
-              <span class="ws-step-badge">1</span>
-              <div class="ws-sec-block-t">
-                <h3 class="serif">大交通与住宿（${bookDone}/${bookTotal}）</h3>
-              </div>
-              <div style="display:flex;gap:6px;flex-wrap:wrap;flex-shrink:0">
-                <button type="button" class="ws-btn-ghost" id="ws-rec-trans-btn">✈ 荐大交通</button>
-                <button type="button" class="ws-btn-ghost" id="ws-rec-hotel-btn">🏨 荐住宿</button>
-                <button type="button" class="ws-btn-secondary" id="ws-parse-sms">✦ 智能识别</button>
-              </div>
-            </div>
-            <div class="ws-book-grid">
-              <label class="pl-field">
-                <span class="ws-bk-lbl">✈ 航班 / 高铁车次 <em class="ws-bk-st ${hasTrans ? 'is-ok' : ''}">${hasTrans ? '✓ 已计入' : '待填写'}</em></span>
-                <input type="text" id="ws-bk-trans" value="${(ws.bookings.transport || '').replaceAll('"', '&quot;')}" placeholder="如：MU523 09:20 浦东T1 → 普吉"/>
-              </label>
-              <label class="pl-field">
-                <span class="ws-bk-lbl">🏨 核心住宿 / 民宿 <em class="ws-bk-st ${hasHotel ? 'is-ok' : ''}">${hasHotel ? '✓ 已计入' : (bookTotal === 2 ? '待填写' : '选填')}</em></span>
-                <input type="text" id="ws-bk-hotel" value="${(ws.bookings.hotel || '').replaceAll('"', '&quot;')}" placeholder="如：卡伦海滩度假村"/>
-              </label>
-            </div>
-          </div>
           <div class="ws-sec-block is-step2">
             <div class="ws-sec-block-hd">
-              <span class="ws-step-badge is-gold">2</span>
+              <span class="ws-step-badge is-gold">✓</span>
               <div class="ws-sec-block-t">
-                <h3 class="serif">行前筹备清单（${doneCnt}/${ms.length}）</h3>
+                <h3 class="serif">行前筹备清单（${doneCnt}/${ms.length}${voucherCnt ? ` · 凭证${voucherCnt}` : ''}）</h3>
+                ${ws.checklistSummary ? `<p style="margin:2px 0 0;font-size:12px;color:#9cf5df">${escHtml(ws.checklistSummary)}</p>` : `<p style="margin:2px 0 0;font-size:12px;color:#b8ae9a">规划页的机酒仅作方向参考，在此核验正式预订凭证、门票、向导与装备</p>`}
               </div>
-              <button type="button" class="ws-btn-ghost" id="ws-ics-btn">📅 导日历</button>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;flex-shrink:0">
+                <button type="button" class="ws-btn-primary" id="ws-smart-checklist" style="padding:6px 12px;font-size:12.5px">✦ 按行程智能匹配</button>
+                <button type="button" class="ws-btn-ghost" id="ws-ics-btn">📅 导日历</button>
+              </div>
             </div>
             <div class="ws-ms-list">
               ${ms.map((m, idx) => {
                 const targetDate = m.offsetDays > 0 ? formatCNDate(addDaysISO(ws.startDate, -m.offsetDays)) : formatCNDate(ws.startDate);
                 const qLink = getMilestoneQuickLink(card, m.title);
+                const hasVc = Boolean(m.voucherImg || m.voucherNote);
+                const showVcBtn = Boolean(hasVc || m.needVoucher || /机票|高铁|大交通|航班|车票|酒店|民宿|住宿|门票|预约|索道|餐厅|租车|包车|向导|船票/.test(m.title));
                 return `
                   <div class="ws-ms-row ${m.done ? 'is-done' : ''}">
                     <label class="ws-ms-check">
                       <input type="checkbox" data-ms-toggle="${idx}" ${m.done ? 'checked' : ''}/>
+                      ${m.cat ? `<span class="ws-ms-cat">${escHtml(m.cat)}</span>` : ''}
                       <span class="ws-ms-tag">${m.offsetDays > 0 ? `T-${m.offsetDays}天` : '出发日'} · ${targetDate}</span>
-                      <span class="ws-ms-title">${escHtml(m.title)}</span>
+                      <span class="ws-ms-title-wrap">
+                        <span class="ws-ms-title">${escHtml(m.title)}</span>
+                        ${m.hint ? `<em class="ws-ms-hint">${escHtml(m.hint)}</em>` : ''}
+                        ${m.voucherNote ? `<em class="ws-ms-vnote">🔖 ${escHtml(m.voucherNote)}</em>` : ''}
+                      </span>
                     </label>
                     <div class="ws-ms-right">
+                      ${showVcBtn ? `<button type="button" class="ws-vc-btn ${hasVc ? 'is-has' : ''}" data-ms-voucher="${idx}" title="${hasVc ? '查看或修改凭证' : '上传预订截图或填写订单号'}">${hasVc ? (m.voucherImg ? '🖼 查凭证' : '🔖 已记单号') : '📎 传凭证'}</button>` : ''}
                       ${qLink ? `<a class="ws-ms-link" href="${qLink.url}" target="_blank" rel="noopener">${qLink.label}</a>` : ''}
                       <select class="ws-owner-sel" data-ms-owner="${idx}" title="指派负责人">
                         ${members.map(mb => `<option value="${mb.replaceAll('"', '')}" ${m.owner === mb ? 'selected' : ''}>${mb}</option>`).join('')}
@@ -1104,7 +1184,7 @@ const CastWorkspace = (() => {
             </div>
             <div class="ws-add-row">
               <input type="number" id="ws-new-off" min="0" max="180" value="7" class="ws-inp-sm" title="提前几天提醒"/>
-              <input type="text" id="ws-new-txt" maxlength="40" placeholder="新增待办（如：换外币 / 买保险 / 租设备）..." class="ws-inp-flex"/>
+              <input type="text" id="ws-new-txt" maxlength="40" placeholder="新增待办（如：预约餐厅 / 氧气瓶 / 租车联系）..." class="ws-inp-flex"/>
               <button type="button" class="ws-btn-secondary" id="ws-add-ms">＋ 添加</button>
             </div>
             ${extraLinks.length ? `
@@ -1129,8 +1209,7 @@ const CastWorkspace = (() => {
             <button type="button" class="ws-ready-banner" id="ws-ready-btn">
               <div class="ws-ready-title serif">✦ 万事俱备，只待出行 ✦</div>
               <div class="ws-ready-sub">${ws.readyToDepart ? '图纸已定稿 · 点击导出规划地图及日程提醒 →' : '点击完成图纸定稿，导出规划地图及日程提醒 →'}</div>
-            </button>` : (doneCnt === ms.length && lockedDaysCnt === ws.days && bookDone < bookTotal ? `
-            <div class="ws-bk-hint-bar">✦ 日程与待办已全部完成，补填上方「${!hasTrans ? '大交通' : ''}${!hasTrans && !hasHotel && bookTotal === 2 ? '与' : ''}${bookTotal === 2 && !hasHotel ? '住宿' : ''}」即可达成 100% 图纸定稿！</div>` : '')}`;
+            </button>` : ''}`;
       } else {
         const curProf = AtlasEngine.getProfileStats().profile;
         const isJMode = (curProf.planStyle || 'P') === 'J';
@@ -1179,6 +1258,29 @@ const CastWorkspace = (() => {
         };
         const deckEmpty = ws.placeDeck.length === 0;
         const isCompactList = ws.placeDeck.length > 6 && !forceFullCards;
+        const stayCands = Array.isArray(ws.stayCandidates) ? ws.stayCandidates : [];
+        const stayCandStripHtml = stayCands.length ? `
+          <div class="ws-stay-cand-bar">
+            <div class="ws-stay-cand-hd">
+              <span>🟣 <strong>地图已标注 ${stayCands.length} 处推荐住宿</strong>${ws.stayRecSummary ? ` · ${escHtml(ws.stayRecSummary)}` : '（点击地图标点或下方按钮直接敲定）'}</span>
+              <button type="button" class="ws-compact-btn" id="ws-clear-stay-cands">收起推荐</button>
+            </div>
+            <div class="ws-stay-cand-chips">
+              ${stayCands.map((sc, si) => {
+                const recDays = Array.isArray(sc.dayNums) ? sc.dayNums.map(Number).filter(n => n >= 1 && n <= ws.days) : [];
+                return `
+                  <div class="ws-stay-cand-chip">
+                    <span class="ws-scc-badge">荐${si + 1}</span>
+                    <div class="ws-scc-info">
+                      <strong>${escHtml(sc.area)}</strong>
+                      <em>${escHtml(sc.days || '全程')}${sc.budgetTip ? ` · ${escHtml(sc.budgetTip)}` : ''}</em>
+                    </div>
+                    ${recDays.length ? `<button type="button" class="ws-scc-pick" data-pick-stay="${si}:days:${recDays.join(',')}">设 ${recDays.map(n => `D${n}`).join('/')}</button>` : ''}
+                    <button type="button" class="ws-scc-pick is-main" data-pick-stay="${si}:main:">设主宿</button>
+                  </div>`;
+              }).join('')}
+            </div>
+          </div>` : '';
         const deckHtml = `
           <div class="ws-sec-block is-step1 ws-deck-col ${deckCollapsed ? 'is-collapsed' : ''}">
             <div class="ws-sec-block-hd">
@@ -1199,6 +1301,7 @@ const CastWorkspace = (() => {
                 <button type="button" class="ws-btn-primary ws-deck-main-btn" id="ws-deck-ai-btn" style="flex:1">✦ 星图推荐</button>
                 <button type="button" class="ws-btn-gold-outline ws-deck-main-btn" id="ws-import-guide-btn" style="flex:1">📥 手动导入</button>
               </div>
+              ${stayCandStripHtml}
               ${deckViewMode === 'map' ? `
                 <div class="ws-edit-map-box is-inline"><div id="ws-route-map-host"></div></div>` : `
                 ${ws.placeDeck.length > 6 ? `
@@ -1379,7 +1482,38 @@ const CastWorkspace = (() => {
             })();
 
         const allDaysLocked = lockedDaysCnt >= ws.days;
+        const day1FlowTop = (ws.tripPrefs && ws.tripPrefs.day1Flow) || '';
+        const logisticsTopHtml = `
+          <div class="ws-sec-block ws-logistics-top">
+            <div class="ws-sec-block-hd">
+              <span class="ws-step-badge is-gold">✈</span>
+              <div class="ws-sec-block-t">
+                <h3 class="serif">大交通与住宿方向</h3>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;flex-shrink:0">
+                <button type="button" class="ws-btn-ghost" id="ws-rec-trans-btn">✈ 荐大交通</button>
+                <button type="button" class="ws-btn-ghost" id="ws-rec-hotel-btn">🏨 荐住宿(上地图)</button>
+                <button type="button" class="ws-btn-secondary" id="ws-parse-sms">✦ 识别短信</button>
+              </div>
+            </div>
+            <div class="ws-book-grid">
+              <label class="pl-field">
+                <span class="ws-bk-lbl">✈ 往返大交通方向 <em class="ws-bk-st ${hasTrans ? 'is-ok' : ''}">${hasTrans ? '已定方向' : '先定或后荐'}</em></span>
+                <input type="text" id="ws-bk-trans" value="${(ws.bookings.transport || '').replaceAll('"', '&quot;')}" placeholder="如：上海浦东 → 丽江三义机场 / MU523"/>
+              </label>
+              <label class="pl-field">
+                <span class="ws-bk-lbl">🏨 主住宿片区 / 酒店 <em class="ws-bk-st ${hasHotel ? 'is-ok' : ''}">${hasHotel ? '已定片区' : '可点荐住宿上地图选'}</em></span>
+                <input type="text" id="ws-bk-hotel" value="${(ws.bookings.hotel || '').replaceAll('"', '&quot;')}" placeholder="如：丽江古城南门 / 独克宗古城"/>
+              </label>
+            </div>
+            <div class="ws-d1-flow-strip">
+              <span>首日落地动线：</span>
+              <button type="button" class="ws-d1-flow-btn ${day1FlowTop === 'hotel_first' ? 'on' : ''}" data-day1-flow="hotel_first">🏨 先去酒店放行李 → 游玩</button>
+              <button type="button" class="ws-d1-flow-btn ${day1FlowTop === 'play_first' ? 'on' : ''}" data-day1-flow="play_first">🗺 落地直接开玩 → 晚间入住</button>
+            </div>
+          </div>`;
         tabBodyHtml = `
+          ${logisticsTopHtml}
           <div class="ws-planner-split ${deckViewMode === 'map' && !deckCollapsed ? 'is-map-split' : ''}">
             ${deckHtml}
             ${daysColumnHtml}
@@ -1513,7 +1647,7 @@ const CastWorkspace = (() => {
                 </div>
                 <nav class="ws-seg-tabs" role="tablist">
                   <button type="button" class="ws-seg-tab ${activeTab === 'route' ? 'on' : ''}" data-ws-tab="route">行程规划 <em>${lockedDaysCnt}/${ws.days}</em></button>
-                  <button type="button" class="ws-seg-tab ${activeTab === 'timeline' ? 'on' : ''}" data-ws-tab="timeline">机酒与清单 <em>${doneCnt + bookDone}/${ms.length + bookTotal}</em></button>
+                  <button type="button" class="ws-seg-tab ${activeTab === 'timeline' ? 'on' : ''}" data-ws-tab="timeline">筹备清单 <em>${doneCnt}/${ms.length}</em></button>
                 </nav>` : ''}
               ${!isInActive ? `<button type="button" class="ws-btn-primary" id="ws-lock-card" style="width:100%">✦ 选定此卡加入在途浇筑</button>` : ''}
               <div class="ws-tab-panel">${tabBodyHtml}</div>
@@ -1536,6 +1670,30 @@ const CastWorkspace = (() => {
               }).join('')}
             </div>
           </div>` : ''}`;
+
+      const applyStayCandidate = (sc, mode, dayNums) => {
+        if (!sc || !sc.area) return;
+        const label = sc.area.endsWith('酒店') || sc.area.endsWith('民宿') ? sc.area : `${sc.area}附近酒店`;
+        ws.geoCache = ws.geoCache || {};
+        if (sc.lat != null && sc.lng != null && typeof RouteMap !== 'undefined' && RouteMap.isReasonableCoord(Number(sc.lat), Number(sc.lng), card)) {
+          const clArea = RouteMap.cleanPlaceName(sc.area);
+          const clLbl = RouteMap.cleanPlaceName(label);
+          const cached = ws.geoCache[clArea] || { lat: Number(sc.lat), lng: Number(sc.lng), localName: sc.localName || '', coordSys: 'wgs84', src: 'ai' };
+          if (clLbl && !ws.geoCache[clLbl]) ws.geoCache[clLbl] = Object.assign({}, cached);
+        }
+        if (mode === 'days' && Array.isArray(dayNums) && dayNums.length) {
+          ws.dayHotels = ws.dayHotels || {};
+          dayNums.forEach(dn => { ws.dayHotels[dn] = label; });
+          if (!ws.bookings.hotel) ws.bookings.hotel = label;
+          showToast(`✓ 已敲定 ${dayNums.map(n => `D${n}`).join('/')} 住宿：${sc.area}`);
+        } else {
+          ws.bookings = ws.bookings || {};
+          ws.bookings.hotel = label;
+          showToast(`✓ 已敲定全程主住宿：${sc.area}`);
+        }
+        persist();
+        render(false, true);
+      };
 
       const scrollPane = ov.querySelector('.ws-scroll-pane');
       const mapHost = ov.querySelector('#ws-route-map-host');
@@ -1614,7 +1772,8 @@ const CastWorkspace = (() => {
               render(false, true);
               showToast(`已将「${moved}」改至 Day ${toD}`);
             }
-          } : null
+          } : null,
+          onPickStayCandidate: !readyMode ? (sc, mode, dayNums) => applyStayCandidate(sc, mode, dayNums) : null
         });
       }
       ov.querySelectorAll('[data-map-focus]').forEach(row => {
@@ -1757,6 +1916,52 @@ const CastWorkspace = (() => {
       ov.querySelectorAll('[data-ms-del]').forEach(btn => {
         btn.onclick = () => { ws.milestones.splice(Number(btn.dataset.msDel), 1); persist(); render(); };
       });
+      ov.querySelectorAll('[data-ms-voucher]').forEach(btn => {
+        btn.onclick = () => {
+          const item = ws.milestones[Number(btn.dataset.msVoucher)];
+          if (!item) return;
+          openVoucherModal(item, () => {
+            persist();
+            render();
+            showToast('✓ 凭证信息已离线保存');
+          });
+        };
+      });
+      const smartChkBtn = ov.querySelector('#ws-smart-checklist');
+      if (smartChkBtn) smartChkBtn.onclick = async () => {
+        if (typeof AIPlanner === 'undefined' || !AIPlanner.fetchSmartChecklist) return;
+        const origTxt = smartChkBtn.textContent;
+        smartChkBtn.disabled = true;
+        smartChkBtn.textContent = '⏳ 匹配行程中…';
+        try {
+          const res = await AIPlanner.fetchSmartChecklist({ card, ws, weather: wxCached });
+          const kept = (ws.milestones || []).filter(m => m.voucherImg || m.voucherNote);
+          const fresh = (res.items || []).map((it, i) => ({
+            id: `ms_ai_${Date.now().toString(36)}_${i}`,
+            cat: String(it.cat || '').slice(0, 8),
+            offsetDays: Math.max(0, Math.min(180, Number(it.offsetDays) || 7)),
+            title: String(it.title || '').trim(),
+            hint: String(it.hint || '').trim(),
+            needVoucher: Boolean(it.needVoucher),
+            owner: members[0] || '我',
+            done: false
+          })).filter(x => x.title);
+          const merged = [...kept];
+          fresh.forEach(it => {
+            if (!merged.some(k => k.title === it.title)) merged.push(it);
+          });
+          merged.sort((a, b) => (b.offsetDays || 0) - (a.offsetDays || 0));
+          ws.milestones = merged;
+          ws.checklistSummary = res.summary || '';
+          persist();
+          render();
+          showToast(`✦ 已按当前行程智能匹配 ${fresh.length} 项筹备清单`);
+        } catch (err) {
+          smartChkBtn.disabled = false;
+          smartChkBtn.textContent = origTxt;
+          showToast(err.message || '智能匹配失败，请稍后重试');
+        }
+      };
       const addMs = ov.querySelector('#ws-add-ms');
       if (addMs) addMs.onclick = () => {
         const txt = (ov.querySelector('#ws-new-txt').value || '').trim();
@@ -1798,9 +2003,6 @@ const CastWorkspace = (() => {
       if (setupHotelIn) setupHotelIn.onchange = () => {
         ws.bookings = ws.bookings || {};
         ws.bookings.hotel = setupHotelIn.value.trim();
-        if (ws.bookings.hotel) {
-          (ws.milestones || []).forEach(m => { if (/酒店|民宿|特色宿|住宿/.test(m.title)) m.done = true; });
-        }
         persist();
       };
       ov.querySelectorAll('[data-hotel-mode]').forEach(btn => {
@@ -2265,13 +2467,30 @@ const CastWorkspace = (() => {
           persist(); render();
         };
       });
-      const syncBookingMilestones = () => {
-        const hasT = Boolean(ws.bookings && String(ws.bookings.transport || '').trim());
-        const hasH = Boolean(ws.bookings && String(ws.bookings.hotel || '').trim());
-        (ws.milestones || []).forEach(m => {
-          if (hasT && /机票|高铁|大交通|航班|车票/.test(m.title)) m.done = true;
-          if (hasH && /酒店|民宿|特色宿|住宿/.test(m.title)) m.done = true;
-        });
+      ov.querySelectorAll('[data-day1-flow]').forEach(btn => {
+        btn.onclick = () => {
+          ws.tripPrefs = ws.tripPrefs || {};
+          const v = btn.dataset.day1Flow;
+          ws.tripPrefs.day1Flow = ws.tripPrefs.day1Flow === v ? '' : v;
+          persist();
+          render(false, true);
+          showToast(ws.tripPrefs.day1Flow === 'hotel_first' ? '首日动线：落地先去酒店放行李 → 再游玩' : (ws.tripPrefs.day1Flow === 'play_first' ? '首日动线：落地直接开玩 → 晚间入住' : '已取消固定首日动线'));
+        };
+      });
+      ov.querySelectorAll('[data-pick-stay]').forEach(btn => {
+        btn.onclick = () => {
+          const [idxStr, mode, val] = btn.dataset.pickStay.split(':');
+          const sc = Array.isArray(ws.stayCandidates) ? ws.stayCandidates[Number(idxStr)] : null;
+          const dayNums = val ? val.split(',').map(Number).filter(Boolean) : [];
+          applyStayCandidate(sc, mode, dayNums);
+        };
+      });
+      const clrStayBtn = ov.querySelector('#ws-clear-stay-cands');
+      if (clrStayBtn) clrStayBtn.onclick = () => {
+        ws.stayCandidates = [];
+        ws.stayRecSummary = '';
+        persist();
+        render(false, true);
       };
       const recTransBtn = ov.querySelector('#ws-rec-trans-btn');
       if (recTransBtn) recTransBtn.onclick = () => {
@@ -2279,24 +2498,34 @@ const CastWorkspace = (() => {
           AIPlanner.openTransportRecommendModal({
             card, ws,
             onApplied: () => {
-              syncBookingMilestones();
               persist();
-              render();
+              render(false, true);
             }
           });
         }
       };
       const recHotelBtn = ov.querySelector('#ws-rec-hotel-btn');
-      if (recHotelBtn) recHotelBtn.onclick = () => {
-        if (typeof AIPlanner !== 'undefined' && AIPlanner.openStayRecommendModal) {
-          AIPlanner.openStayRecommendModal({
-            card, ws,
-            onApplied: () => {
-              syncBookingMilestones();
-              persist();
-              render();
-            }
-          });
+      if (recHotelBtn) recHotelBtn.onclick = async () => {
+        if (typeof AIPlanner !== 'undefined' && AIPlanner.fetchStayCandidates) {
+          const origTxt = recHotelBtn.textContent;
+          recHotelBtn.disabled = true;
+          recHotelBtn.textContent = '⏳ 选址中…';
+          try {
+            const stayRec = await AIPlanner.fetchStayCandidates({ card, ws });
+            ws.stayCandidates = Array.isArray(stayRec.options) ? stayRec.options : [];
+            ws.stayRecSummary = stayRec.summary || '';
+            deckViewMode = 'map';
+            deckCollapsed = false;
+            persist();
+            render(true);
+            showToast(`🟣 已在地图标出 ${ws.stayCandidates.length} 处推荐住宿，点标点即可敲定`);
+          } catch (err) {
+            recHotelBtn.disabled = false;
+            recHotelBtn.textContent = origTxt;
+            showToast(err.message || '住宿推荐失败');
+          }
+        } else if (typeof AIPlanner !== 'undefined' && AIPlanner.openStayRecommendModal) {
+          AIPlanner.openStayRecommendModal({ card, ws, onApplied: () => { persist(); render(false, true); } });
         }
       };
       const smsBtn = ov.querySelector('#ws-parse-sms');
@@ -2306,9 +2535,8 @@ const CastWorkspace = (() => {
             card, ws,
             onApplied: () => {
               ws.dayItems = ensureDayItems(card, ws);
-              syncBookingMilestones();
               persist();
-              render();
+              render(false, true);
             }
           });
         }
@@ -2316,15 +2544,13 @@ const CastWorkspace = (() => {
       const bkT = ov.querySelector('#ws-bk-trans'), bkH = ov.querySelector('#ws-bk-hotel');
       if (bkT) bkT.onchange = () => {
         ws.bookings.transport = bkT.value.trim();
-        syncBookingMilestones();
-        persist(); render();
-        if (ws.bookings.transport) showToast('✓ 大交通已保存并计入图纸进度');
+        persist(); render(false, true);
+        if (ws.bookings.transport) showToast('✓ 大交通方向已保存并同步地图枢纽');
       };
       if (bkH) bkH.onchange = () => {
         ws.bookings.hotel = bkH.value.trim();
-        syncBookingMilestones();
-        persist(); render();
-        if (ws.bookings.hotel) showToast('✓ 住宿已保存并计入图纸进度');
+        persist(); render(false, true);
+        if (ws.bookings.hotel) showToast('✓ 主住宿方向已保存并同步地图坐标');
       };
       ov.querySelectorAll('[data-day-hotel]').forEach(inp => {
         inp.onchange = () => {

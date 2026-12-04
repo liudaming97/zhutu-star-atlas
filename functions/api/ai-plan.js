@@ -444,24 +444,30 @@ function buildPlanPrompt(body) {
     ? body.weatherDays.map(d => `Day ${d.day}(${d.date}): ${d.text} ${d.tMin}~${d.tMax}°C${d.wet ? ' [有降水]' : ''}`).join('；')
     : (body.weatherSummary || '参考当季常年气候');
 
-  return `你是严谨的实地旅行规划师，请为【${body.destination}】制定可直接导航使用的每日候选行程。
+  const isOverseas = Boolean(body.isOverseas || body.localDest);
+  const localDest = String(body.localDest || '').trim();
+  const gateway = String(body.gateway || '').trim();
+  const destLabel = isOverseas && localDest ? `${localDest}（中文参考：${body.destination}）` : `${body.destination}`;
+
+  return `你是严谨的实地旅行规划师，请为【${destLabel}】制定可直接导航使用的每日候选行程。
 严格只输出合法 JSON，不要输出任何 Markdown 代码块标记或多余解释。
 
 【行程约束】
-- 目的地：${body.destination}（${body.subtitle || ''}）
+- 目的地：${destLabel}（${body.subtitle || ''}）${gateway ? `\n- 推荐落地枢纽：${gateway}` : ''}
 - 日期与天数：${body.startDate || '近期'} 出发，共 ${days} 天
 - 同行画像：${body.companions || '双人'} | 节奏：${paceDesc}
-- 已订交通：${body.transport || '上海常规往返'} | 已订住宿：${body.hotel || '尚未确定（请按路线推荐最佳住宿片区）'}
+- 已订交通：${body.transport || (gateway ? `上海飞抵 ${gateway}` : '上海常规往返')} | 已订住宿：${body.hotel || '尚未确定（请按路线推荐最佳住宿片区）'}
 - 住宿决策模式：${body.stayOrder === 'hotel_first' && body.hotel ? `先定住宿，围绕【${body.hotel}】辐射安排顺路动线，避免折返` : '先定行程，按最终景点分布推荐最省通勤的住宿片区'}
 - 天气：${wxLines} | 特别偏好：${body.userNote || '经典与小众兼顾'}
 
 【硬标准（真实 > 完善 > 丰富）】
-1. 每一个 title 必须是真实存在、高德/Google 地图直接可搜的具体专有名词（如“清水寺”“锦市场”），严禁出现“宗教殿堂”“顶级博物馆”“核心街区”“标志性地标”“自由漫步”“在地老店”等虚词！宁缺毋滥。
-2. 按地理片区顺路编排；降水日优先排具体真实室内场馆。
-3. 跨区/复合目的地换宿提醒：若行程跨越多城或每日景点跨度超 50km（如丽江+香格里拉+梅里、川西、环岛线），必须在 multiStayAlert 中明确提醒切勿全程只住一地，并给出逐晚推荐住宿区域；同时在每天（返程末日除外）的 stayArea 填写当晚建议住宿片区（如“香格里拉独克宗古城附近”）。单一紧凑城市则 multiStayAlert 留空。
+1. ${isOverseas ? '【海外当地语言优先铁律】请先用当地官方语言/通用英文精确地名（localName）定位和编排地理动线，中文 title 仅作为简洁展示译名！localName 必须必填且可直接搜到（如 "First Cliff Walk, Grindelwald"、"Gornergrat Bahn, Zermatt"）。' : '每一个 title 必须是真实存在、高德地图直接可搜的具体专有名词（如“清水寺”“锦市场”）。'}
+2. 【严格纯地名规范】title 必须是 ≤12 字的纯专有名词，严禁包含“清晨/上午/午后/傍晚/全天/乘/驱车/前往/俯瞰/打卡”等时间词、动词或长句描述，也严禁出现“宗教殿堂”“顶级博物馆”“核心街区”“自由漫步”等虚词！
+3. 按地理片区顺路编排；降水日优先排具体真实室内场馆。
+4. 跨区/复合目的地换宿提醒：若行程跨越多城或每日景点跨度超 50km，必须在 multiStayAlert 中明确提醒切勿全程只住一地，并给出逐晚推荐住宿区域；同时在每天（返程末日除外）的 stayArea 填写当晚建议住宿片区。单一紧凑城市则 multiStayAlert 留空。
 
 【严格 JSON 格式】
-{"summary":"一句凝练整体策略","multiStayAlert":"跨区换宿提醒(单城留空)","days":[{"day":1,"theme":"当日片区主题","stayArea":"当晚建议住宿片区(末日留空)","items":[{"time":"14:30","title":"具体真实地名(中文)","localName":"海外填当地外语/英文官方原名，国内留空","area":"具体片区","lat":35.01,"lng":135.76,"why":"客观实用提示","rainAlt":"具体室内备选地名"}]}]}`;
+{"summary":"一句凝练整体策略","multiStayAlert":"跨区换宿提醒(单城留空)","days":[{"day":1,"theme":"当日片区主题","stayArea":"当晚建议住宿片区(末日留空)","items":[{"time":"14:30","title":"纯地名(中文≤12字，禁用时间词与动词)","localName":"海外必填当地官方外语/英文精确地名，国内留空","area":"具体片区","lat":35.01,"lng":135.76,"why":"客观实用提示","rainAlt":"具体室内备选地名"}]}]}`;
 }
 
 export async function onRequestPost({ request, env }) {
@@ -512,21 +518,25 @@ export async function onRequestPost({ request, env }) {
   if (body.mode === 'place_deck') {
     const dest = String(body.destination || '').trim();
     if (!dest) return jsonResp({ ok: false, msg: '缺少目的地名称' }, 400);
+    const isOverseas = Boolean(body.isOverseas || body.localDest);
+    const localDest = String(body.localDest || '').trim();
+    const gateway = String(body.gateway || '').trim();
+    const destLabel = isOverseas && localDest ? `${localDest}（中文参考：${dest}）` : dest;
     const focusArea = String(body.focusArea || '').trim();
     const userNote = String(body.userNote || '').trim();
     const existing = Array.isArray(body.existingNames) ? body.existingNames.filter(Boolean).slice(0, 30) : [];
-    const deckPrompt = `你是严谨的实地旅行地理顾问。请为【${dest}】${focusArea ? `（聚焦片区/关键词：${focusArea}）` : ''}提供一批真实可导航的具体地点与非景点在地体验卡片。
+    const deckPrompt = `你是严谨的实地旅行地理顾问。请为【${destLabel}】${gateway ? `（标准落地枢纽：${gateway}）` : ''}${focusArea ? `（聚焦片区/关键词：${focusArea}）` : ''}提供一批真实可导航的具体地点与非景点在地体验卡片。
 
 【铁律】
-1. 真实 > 完善 > 丰富：每一个 name 必须是真实存在、能在高德地图或 Google Maps 直接搜到确切位置的具体专有名词（如“清水寺”“锦市场”“下北泽”“士林夜市”）。
-2. 严禁虚词与泛指：绝对禁止“顶级博物馆”“宗教殿堂”“老城中轴”“核心街区”“标志性地标”“在地老店”“网红餐厅”“自由漫步”等任何非专有名词！
+1. ${isOverseas ? '海外当地语言优先：请优先基于当地官方语言/通用英文检索真实 POI，localName 必填精确当地官方原名（带城镇名防重名，如 "First Cliff Walk, Grindelwald"、"Staubbach Falls, Lauterbrunnen"），mapQuery 必须直接填当地外语原名，中文 name 仅作简洁展示译名！' : '真实 > 完善 > 丰富：每一个 name 必须是真实存在、能在高德地图直接搜到确切位置的具体专有名词。'}
+2. 严禁病句与虚词：name 必须是 ≤12 字的纯专有名词，绝对禁止出现“清晨/上午/午后/傍晚/乘/驱车/前往/俯瞰/打卡”等时间词、动词或长句描述，禁止“顶级博物馆”“核心街区”“标志性地标”“网红餐厅”“自由漫步”等泛指词！
 3. 兼顾景点与非景点：请至少包含 30%–40% 当地真实的非景点生活体验（具体街区 Citywalk、具体夜市/早市、特色运动/温泉/酒吧/咖啡街等真实地名）。
 4. 精力分（stamina 1~6）：1=轻松咖啡/短逛；2=街区Citywalk/夜市；3=核心景点/大馆/运动；4=半日深度游；5~6=远郊、跳岛、跨市全日行程（此时 isRemote 必须为 true）。
 5. 宁缺毋滥：确定几个输出几个（常规 7–10 个，小众地 3–4 个也绝不凑数）。排除已存在：${existing.length ? existing.join('、') : '无'}
 6. 酒店=${body.hotel || '未定'}（${body.stayOrder === 'hotel_first' && body.hotel ? `用户已确定住【${body.hotel}】，请优先围绕该酒店周边与顺路通勤半径出卡` : '先定行程后定住宿，无需受单一酒店限制'}）；同行=${body.companions || '未定'}；偏好=${userNote || '经典地标与非景点体验兼顾'}。
 
 严格只输出合法 JSON（无 Markdown 代码块，字段值内禁用未转义双引号）：
-{"places":[{"name":"具体真实地名(中文≤15字)","localName":"若为海外目的地必填当地外语/英文官方原名(如Kiyomizu-dera/Улица Баумана)，国内留空","area":"具体片区/街道","mapQuery":"地图精确搜索词(海外优先用外语原名)","lat":35.01,"lng":135.76,"duration":"建议耗时","cat":"地标|Citywalk|夜市美食|运动休闲|展馆|远郊跳岛","stamina":2,"isRemote":false,"remoteTip":"若isRemote为true简述往返交通耗时否则留空","bookTip":"免预约|建议提前预约|需抢票"}]}`;
+{"places":[{"name":"纯地名(中文≤12字，禁用时间词与动词)","localName":"海外必填当地官方外语/英文精确名(含城镇名)，国内留空","area":"具体片区/街道","mapQuery":"地图精确搜索词(海外必填纯外语原名)","lat":35.01,"lng":135.76,"duration":"建议耗时","cat":"地标|Citywalk|夜市美食|运动休闲|展馆|远郊跳岛","stamina":2,"isRemote":false,"remoteTip":"若isRemote为true简述往返交通耗时否则留空","bookTip":"免预约|建议提前预约|需抢票"}]}`;
 
     const res = await callGeminiWithFallback(apiKey, models, deckPrompt, {
       expectJson: true,
@@ -580,19 +590,31 @@ export async function onRequestPost({ request, env }) {
     });
   }
 
-  // 3.6 批量地点经纬度解析模式（国内优先高德真实POI，海外先AI转外语原名再走服务端OSM/Photon真实GIS精校，LLM坐标仅作末级兜底）
+  // 3.6 批量地点经纬度解析模式（国内优先高德真实POI；海外优先用当地语言/英文原名直查 OSM/Photon 真实GIS，缺失原名再由AI补全并二次精校）
   if (body.mode === 'geocode_batch') {
     const dest = String(body.destination || '').trim();
-    const places = Array.isArray(body.places) ? body.places.map(x => String(x || '').trim()).filter(Boolean).slice(0, 24) : [];
+    const localDest = String(body.localDest || '').trim();
+    const rawItems = Array.isArray(body.items) && body.items.length
+      ? body.items.map(x => ({
+          name: String((x && x.name) || '').trim(),
+          localName: String((x && x.localName) || '').trim(),
+          mapQuery: String((x && x.mapQuery) || '').trim()
+        })).filter(x => x.name).slice(0, 24)
+      : (Array.isArray(body.places) ? body.places.map(x => ({ name: String(x || '').trim(), localName: '', mapQuery: '' })).filter(x => x.name).slice(0, 24) : []);
+    const places = rawItems.map(x => x.name);
+    const itemByName = new Map(rawItems.map(x => [x.name, x]));
     if (!places.length) return jsonResp({ ok: false, msg: '缺少地点列表' }, 400);
     const cLat = Number(body.centerLat), cLng = Number(body.centerLng);
     const hasCenter = Number.isFinite(cLat) && Number.isFinite(cLng);
-    const centerHint = hasCenter ? `（目的地中心参考坐标：${cLat.toFixed(3)}, ${cLng.toFixed(3)}）` : '';
-    const isOverseas = Boolean(body.isOverseas);
+    const baseRadius = Math.max(2.2, Math.min(8.5, Number(body.geoRadiusDeg) || 2.8));
+    const maxBoundDeg = Math.max(3.8, baseRadius * 1.45);
+    const centerHint = hasCenter ? `（中心参考坐标：${cLat.toFixed(3)}, ${cLng.toFixed(3)}）` : '';
+    const isOverseas = Boolean(body.isOverseas || localDest);
     const amapKey = String((env && env.AMAP_KEY) || '').trim();
     const cityHint = dest.split(/[、与和·\-/ ]/)[0].replace(/(黄海湿地|古城|古镇|景区|环线|海岛|雪山|草原)$/g, '').trim() || dest;
+    const countryHint = localDest ? localDest.split(',').slice(-1)[0].trim() : '';
 
-    const withinBounds = (lat, lng, maxDeg = 3.8) => {
+    const withinBounds = (lat, lng, maxDeg = maxBoundDeg) => {
       if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
       if (Math.abs(lat) < 0.001 && Math.abs(lng) < 0.001) return false;
       if (Math.abs(lat) > 85 || Math.abs(lng) > 180) return false;
@@ -623,44 +645,53 @@ export async function onRequestPost({ request, env }) {
       return (await tryQ(name, true)) || (await tryQ(`${cityHint} ${name}`, false));
     };
 
-    const lookupOsm = async query => {
-      const q = String(query || '').trim();
-      if (!q) return null;
+    const lookupOsmOnce = async (q, useBounded) => {
       // 1. Photon（快速、带中心偏置）
       try {
         const ctrl = new AbortController();
         const t = setTimeout(() => ctrl.abort(), 4500);
         const bias = hasCenter ? `&lat=${cLat.toFixed(3)}&lon=${cLng.toFixed(3)}` : '';
-        const r = await fetch(`https://photon.komoot.io/api/?limit=2${bias}&q=${encodeURIComponent(q)}`, { signal: ctrl.signal }).finally(() => clearTimeout(t));
+        const r = await fetch(`https://photon.komoot.io/api/?limit=3${bias}&q=${encodeURIComponent(q)}`, { signal: ctrl.signal }).finally(() => clearTimeout(t));
         if (r.ok) {
           const j = await r.json().catch(() => null);
           for (const f of (Array.isArray(j && j.features) ? j.features : [])) {
             const c = f && f.geometry && f.geometry.coordinates;
-            if (c && c.length >= 2 && withinBounds(Number(c[1]), Number(c[0]), 3.5)) {
+            if (c && c.length >= 2 && withinBounds(Number(c[1]), Number(c[0]), maxBoundDeg)) {
               return { lat: Number(c[1]), lng: Number(c[0]), coordSys: 'wgs84', src: 'osm' };
             }
           }
         }
       } catch (_) {}
-      // 2. Nominatim（限定视口防跨省/跨国跑偏）
+      // 2. Nominatim（动态视口防跨洲跑偏，海外使用 en,* 优先当地官方语言）
       try {
         const ctrl = new AbortController();
         const t = setTimeout(() => ctrl.abort(), 5000);
-        const vb = hasCenter ? `&bounded=1&viewbox=${(cLng - 2.2).toFixed(3)},${(cLat + 2.2).toFixed(3)},${(cLng + 2.2).toFixed(3)},${(cLat - 2.2).toFixed(3)}` : '';
-        const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=2${vb}&q=${encodeURIComponent(q)}`, {
-          headers: { 'User-Agent': 'ZhutuStarAtlas/1.0', 'Accept-Language': 'zh-CN,zh,en' },
+        const vbDeg = Math.max(2.4, baseRadius * 1.15);
+        const vb = hasCenter ? `&${useBounded ? 'bounded=1&' : ''}viewbox=${(cLng - vbDeg).toFixed(3)},${(cLat + vbDeg).toFixed(3)},${(cLng + vbDeg).toFixed(3)},${(cLat - vbDeg).toFixed(3)}` : '';
+        const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=3${vb}&q=${encodeURIComponent(q)}`, {
+          headers: { 'User-Agent': 'ZhutuStarAtlas/1.2', 'Accept-Language': isOverseas ? 'en,*' : 'zh-CN,zh,en' },
           signal: ctrl.signal
         }).finally(() => clearTimeout(t));
         if (r.ok) {
           const arr = await r.json().catch(() => []);
           for (const it of (Array.isArray(arr) ? arr : [])) {
-            if (withinBounds(Number(it.lat), Number(it.lon), 3.5)) {
+            if (withinBounds(Number(it.lat), Number(it.lon), maxBoundDeg)) {
               return { lat: Number(it.lat), lng: Number(it.lon), coordSys: 'wgs84', src: 'osm' };
             }
           }
         }
       } catch (_) {}
       return null;
+    };
+
+    const lookupOsm = async query => {
+      const q = String(query || '').trim();
+      if (!q) return null;
+      if (isOverseas && countryHint && !q.toLowerCase().includes(countryHint.toLowerCase())) {
+        const hitWithCountry = await lookupOsmOnce(`${q}, ${countryHint}`, false);
+        if (hitWithCountry) return hitWithCountry;
+      }
+      return await lookupOsmOnce(q, !isOverseas);
     };
 
     const resultMap = new Map(); // name -> { name, localName, lat, lng, coordSys, src }
@@ -673,10 +704,19 @@ export async function onRequestPost({ request, env }) {
       }));
     }
 
-    // 路径 B：海外（需 AI 翻外语原名）或国内高德未命中的余项
+    // 路径 A2：海外若前端已带有当地语言/英文原名（localName 或纯外语 mapQuery），第一时间直查真实 OSM/Photon，跳过 AI 估算！
+    if (isOverseas) {
+      await Promise.all(rawItems.map(async it => {
+        const loc = it.localName || (!/[\u4e00-\u9fa5]/.test(it.mapQuery) ? it.mapQuery : '') || (!/[\u4e00-\u9fa5]/.test(it.name) ? it.name : '');
+        if (!loc) return;
+        const hit = await lookupOsm(loc);
+        if (hit) resultMap.set(it.name, { name: it.name, localName: loc, ...hit });
+      }));
+    }
+
+    // 路径 B：海外缺当地原名或未命中的余项 / 国内未命中的余项
     const needAi = places.filter(nm => !resultMap.has(nm));
     if (needAi.length) {
-      // 国内未配高德时，先用限定视口的 OSM 尝试命中大型地标/车站
       if (!isOverseas) {
         await Promise.all(needAi.slice(0, 12).map(async nm => {
           const hit = await lookupOsm(`${cityHint} ${nm}`);
@@ -685,14 +725,14 @@ export async function onRequestPost({ request, env }) {
       }
       const stillNeedAi = places.filter(nm => !resultMap.has(nm));
       if (stillNeedAi.length) {
-        const geoPrompt = `你是严谨的地理坐标检索助手。请为【${dest}】${centerHint}的以下具体地点/车站/街道/酒店返回其真实 WGS-84 经纬度坐标${isOverseas ? '以及当地官方外语/英文原名（便于海外地图搜索与问路）' : ''}。
+        const destForGeo = isOverseas && localDest ? `${localDest}（中文参考：${dest}）` : dest;
+        const geoPrompt = `你是严谨的地理坐标检索助手。请为【${destForGeo}】${centerHint}的以下具体地点返回其真实 WGS-84 经纬度坐标${isOverseas ? '以及当地官方语言/通用英文精确地名（用于 OpenStreetMap/Google 地图直接检索）' : ''}。
 地点列表：${JSON.stringify(stillNeedAi)}
 要求：
-1. 尽量给出精确到小数点后 4 位的真实陆地 WGS-84 坐标（沿海景区务必落在陆地/景区大门上，切勿偏移至海中）；
-2. 若某项是“躺平休息/自由活动”等非具体地点，或你无法确认其大致位置，则 lat 和 lng 填 null，绝不瞎编远离该城市的坐标。
-3. name 字段必须与输入地点列表中的原字符串一字不差。${isOverseas ? '\n4. localName 填写当地官方外语或通行英文原名（如 Улица Баумана / Bauman Street、Kiyomizu-dera），非具体地点留空字符串。' : ''}
+1. 若某项夹杂“清晨/上午/乘/俯瞰”等多余修饰词，请提取其中的真实核心地名进行定位，但返回 JSON 的 name 字段必须与输入原字符串一字不差。
+2. 尽量给出精确到小数点后 4 位的真实陆地 WGS-84 坐标；若是非具体地点（如“自由活动/休息”），lat 和 lng 填 null。${isOverseas ? '\n3. 【海外铁律】localName 必须填当地官方语言或通行英文精确专有名词+所在城镇名（如 "Gornergrat Bahn, Zermatt"、"First Cliff Walk, Grindelwald"、"Lavaux Vineyard Terraces, Switzerland"），严禁残留中文或时间动词！' : ''}
 严格只输出合法 JSON（无 Markdown 代码块）：
-{"coords":[{"name":"原地点名","localName":"外语原名(国内留空)","lat":55.7905,"lng":49.1135}]}`;
+{"coords":[{"name":"原地点名","localName":"当地官方外语/英文精确名(国内留空)","lat":46.6863,"lng":7.8632}]}`;
 
         const res = await callGeminiWithFallback(apiKey, models, geoPrompt, {
           expectJson: true,
@@ -703,11 +743,11 @@ export async function onRequestPost({ request, env }) {
         });
         if (res.ok && res.parsed && Array.isArray(res.parsed.coords)) {
           const aiRows = res.parsed.coords;
-          // 海外拿到 localName 后，立刻并发走真实 OSM/Photon 精校覆盖 AI 估算坐标！
+          // 海外拿到标准 localName 后，立刻并发走真实 OSM/Photon 精校覆盖 AI 估算坐标！
           await Promise.all(aiRows.map(async it => {
             if (!it || !it.name) return;
             const nm = String(it.name).trim();
-            const locNm = String(it.localName || '').trim();
+            const locNm = String(it.localName || (itemByName.get(nm) && itemByName.get(nm).localName) || '').trim();
             if (isOverseas && locNm) {
               const realHit = await lookupOsm(locNm);
               if (realHit) {
@@ -716,7 +756,7 @@ export async function onRequestPost({ request, env }) {
               }
             }
             const lat = Number(it.lat), lng = Number(it.lng);
-            if (withinBounds(lat, lng, 4.5)) {
+            if (withinBounds(lat, lng, maxBoundDeg)) {
               resultMap.set(nm, { name: nm, localName: locNm, lat, lng, coordSys: 'wgs84', src: 'ai_geo' });
             }
           }));
@@ -730,20 +770,25 @@ export async function onRequestPost({ request, env }) {
     return jsonResp({ ok: true, hasAmap: Boolean(amapKey), coords: list });
   }
 
-  // 3.7 根据已排逐日行程反推最佳住宿位置模式
+  // 3.7 根据已排逐日行程反推最佳住宿位置模式（返回带坐标与适用天数的候选片区，支持直接投射到地图敲定）
   if (body.mode === 'recommend_stay') {
     const dest = String(body.destination || '').trim();
+    const localDest = String(body.localDest || '').trim();
+    const gateway = String(body.gateway || '').trim();
+    const isOverseas = Boolean(body.isOverseas || localDest);
+    const destLabel = isOverseas && localDest ? `${localDest}（中文参考：${dest}）` : dest;
     const dayPlan = String(body.dayPlan || '').trim();
     if (!dest) return jsonResp({ ok: false, msg: '缺少目的地' }, 400);
-    const stayPrompt = `你是严谨的实地旅行住宿选址顾问。用户已为【${dest}】（共 ${Number(body.days) || 3} 天）排好以下逐日行程，请反推最省通勤的真实住宿片区方案。
+    const stayPrompt = `你是严谨的实地旅行住宿选址顾问。用户已为【${destLabel}】${gateway ? `（落地枢纽：${gateway}）` : ''}（共 ${Number(body.days) || 3} 天）排好以下逐日行程，请反推最省通勤的真实住宿片区方案。
 【已排行程】
 ${dayPlan || '尚未填入具体地点，请按该目的地常规核心动线推荐'}
 【约束】换宿偏好：${body.hotelMode || '适度'}；预算档：${body.budgetTier || '舒适品质'}；同行：${body.companions || '双人'}。
 要求：
 1. 每个 area 必须是真实可搜索的具体商圈/片区/古镇/海滩名（如“四条河原町”“丽江古城南门”“卡伦海滩”），严禁写“市中心便利区”等虚词。
-2. 若跨度过大需要换宿，请按天数拆出分地住宿建议；若单地即可覆盖，给出 2–3 个不同侧重的片区选项。
+2. 若跨度过大需要换宿，请按天数拆出分地住宿建议，并在 dayNums 填入对应天数数组（如 [1] 或 [2,3]）；若为全程主住宿选项，dayNums 填空数组 []。
+3. 每个选项必须提供精确的 WGS-84 经纬度 (lat, lng)；${isOverseas ? '海外目的地 localName 必填当地官方外语或英文地名，方便地图精确校准。' : '国内目的地 localName 留空字符串。'}
 严格只输出合法 JSON（无 Markdown 代码块）：
-{"summary":"一句整体选址结论（含是否需要换宿）","options":[{"area":"具体片区名","days":"适用天数如全程或D1-D2","why":"结合用户已排景点的通勤优势(≤35字)","budgetTip":"对应档位每晚参考价"}]}`;
+{"summary":"一句整体选址结论（含是否需要换宿）","options":[{"area":"具体片区名","localName":"海外外语地名或空","days":"适用天数如全程或D1-D2","dayNums":[],"lat":26.87,"lng":100.23,"why":"结合用户已排景点的通勤优势(≤35字)","budgetTip":"对应档位每晚参考价"}]}`;
 
     const res = await callGeminiWithFallback(apiKey, models, stayPrompt, {
       expectJson: true,
@@ -756,12 +801,52 @@ ${dayPlan || '尚未填入具体地点，请按该目的地常规核心动线推
     return jsonResp({ ok: true, model: res.model, stayRec: res.parsed });
   }
 
+  // 3.72 根据已敲定行程智能匹配行前筹备清单（机酒凭证、门票餐厅预约、交通向导、户外装备物资）
+  if (body.mode === 'generate_checklist') {
+    const dest = String(body.destination || '').trim();
+    const localDest = String(body.localDest || '').trim();
+    const isOverseas = Boolean(body.isOverseas || localDest);
+    const destLabel = isOverseas && localDest ? `${localDest}（中文参考：${dest}）` : dest;
+    if (!dest) return jsonResp({ ok: false, msg: '缺少目的地' }, 400);
+    const prepPrompt = `你是资深私人旅行统筹师。请根据用户【已敲定的真实行程与机酒意向】，量身生成一份“可直接逐条打钩执行”的行前筹备清单。
+【目的地】${destLabel}（${isOverseas ? '出境游' : '国内游'}）
+【档期与同行】${body.startDate || '近期'} 出发 · 共 ${Number(body.days) || 3} 天 · ${body.companions || '双人'}
+【大交通意向】${String(body.transport || '未填').slice(0, 140)}
+【住宿意向】主住宿：${String(body.hotel || '未填').slice(0, 120)}${body.dayHotels ? `；分日换宿：${String(body.dayHotels).slice(0, 260)}` : ''}
+【气象/气候参考】${String(body.weatherSummary || '按季节常规气候').slice(0, 160)}
+【已排逐日行程】
+${String(body.dayPlan || '尚未排具体景点，请按该目的地经典核心玩法生成').slice(0, 1800)}
+
+规则：
+1. 行程规划阶段填写的机酒只是意向方向，清单中必须生成对应的正式预订核验项（大交通正式出票、每段不同住宿的正式订房确认），并标记 needVoucher: true。
+2. 逐条扫描【已排逐日行程】：
+   - 凡涉及热门需实名预约/限流抢票的景区、索道、博物馆、演出、热门餐厅，必须列出具体预约项（needVoucher: true）；
+   - 凡涉及跨城/山区/岛屿/环线，列出租车/包车/船票/当地向导或接送机确认（needVoucher: true）；
+   - 结合目的地海拔/气候/玩法（高反、徒步、海岛、极寒、出境签证/外币/流量卡/转换插头等），列出真正用得上的装备与物资（needVoucher: false）。
+3. 精准去重，控制在 8–14 条，严禁空泛套话（如“保持好心情”）。cat 仅限：机酒凭证、门票预约、交通向导、装备物资、证件通讯。
+严格只输出合法 JSON（无 Markdown 代码块）：
+{"summary":"一句筹备重点提示","items":[{"cat":"机酒凭证","offsetDays":14,"title":"正式预订往返大交通并保存电子客票凭证","needVoucher":true,"hint":"核对起降航站楼与行李额"}]}`;
+
+    const res = await callGeminiWithFallback(apiKey, models, prepPrompt, {
+      expectJson: true,
+      arrayKey: 'items',
+      validate: d => Boolean(d && Array.isArray(d.items) && d.items.length > 0),
+      temperature: 0.25,
+      maxTokens: 2048
+    });
+    if (!res.ok) return jsonResp({ ok: false, msg: `智能清单生成失败：${res.err}` }, res.authError ? 401 : 502);
+    return jsonResp({ ok: true, model: res.model, checklist: res.parsed });
+  }
+
   // 3.75 航班/高铁大交通推荐模式（提供真实航线/车站方案，一键填入行程并同步地图枢纽）
   if (body.mode === 'recommend_transport') {
     const dest = String(body.destination || '').trim();
+    const localDest = String(body.localDest || '').trim();
+    const gateway = String(body.gateway || '').trim();
+    const destLabel = body.isOverseas && localDest ? `${localDest}（中文参考：${dest}）` : dest;
     const origin = String(body.originCity || '上海').trim();
     if (!dest) return jsonResp({ ok: false, msg: '缺少目的地' }, 400);
-    const transPrompt = `你是严谨的实地旅行大交通顾问。请为从【${origin}】前往【${dest}】（出发日：${body.startDate || '近期'}，共 ${Number(body.days) || 3} 天，同行：${body.companions || '双人'}，预算档：${body.budgetTier || '舒适品质'}，${body.isOverseas ? '出境航线' : '国内航线/高铁'}）推荐 2–3 套最实用、真实存在的大交通往返方案。
+    const transPrompt = `你是严谨的实地旅行大交通顾问。请为从【${origin}】前往【${destLabel}】${gateway ? `（标准推荐落地枢纽：${gateway}）` : ''}（出发日：${body.startDate || '近期'}，共 ${Number(body.days) || 3} 天，同行：${body.companions || '双人'}，预算档：${body.budgetTier || '舒适品质'}，${body.isOverseas ? '出境航线' : '国内航线/高铁'}）推荐 2–3 套最实用、真实存在的大交通往返方案。
 要求：
 1. 必须使用真实机场/高铁站名称（如“上海浦东T2 → 关西国际机场”“上海虹桥站 → 杭州东站”“上海浦东 → 丽江三义机场”），禁止虚构具体航班号或车次号（可写常规航司/直飞或高铁时段建议，如“东航/南航直飞 早去晚回”）。
 2. 若目的地为复合多地（如丽江+香格里拉），可包含“异地开口（进A出B）”或“机场+城际动车/包车衔接”等更省折返的真实方案。
@@ -827,25 +912,27 @@ ${dayPlan || '尚未填入具体地点，请按该目的地常规核心动线推
     }
 
     const existing = Array.isArray(body.existingNames) ? body.existingNames.filter(Boolean).slice(0, 40) : [];
-    const isOverseas = Boolean(body.isOverseas);
+    const localDest = String(body.localDest || '').trim();
+    const isOverseas = Boolean(body.isOverseas || localDest);
+    const destLabel = isOverseas && localDest ? `${localDest}（中文参考：${dest}）` : dest;
     const sourceBlocks = [
       textWithoutUrl ? `【用户粘贴的攻略文本/口令】\n${textWithoutUrl.slice(0, 4000)}` : '',
       urlInfo.text ? `【从链接读取到的公开网页内容】\n${urlInfo.text.slice(0, 4000)}` : '',
       cleanImgs.length ? `【附带 ${cleanImgs.length} 张攻略截图】请完整识别截图中的所有文字、路线清单与地图标注地名。` : ''
     ].filter(Boolean).join('\n\n');
 
-    const guidePrompt = `你是严谨的实地旅行地理提取助手。用户正在规划【${dest}】行程，请从下方攻略材料（文本/网页/截图）中提取所有真实存在、可在高德或 Google 地图定位的具体地点、景点、餐厅、街区、咖啡馆或体验点。
+    const guidePrompt = `你是严谨的实地旅行地理提取助手。用户正在规划【${destLabel}】行程，请从下方攻略材料（文本/网页/截图）中提取所有真实存在、可在高德或 Google 地图定位的具体地点、景点、餐厅、街区、咖啡馆或体验点。
 
 ${sourceBlocks}
 
 【严格要求】
-1. 只提取材料中明确提及的具体真实地点（专有名词），剔除情绪词、泛指词（如“某网红店”“回酒店休息”“逛街”），严禁凭空编造材料中未提及的地点。
+1. 只提取材料中明确提及的具体真实地点（纯专有名词，≤12字），必须彻底剥离“清晨/上午/午后/傍晚/乘/驱车/前往/俯瞰/打卡”等时间词、动词和整句描述，剔除泛指词，严禁凭空编造未提及地点。
 2. 尽量按材料中的先后出现顺序排列（最多 16 处），并补全每个地点的真实 WGS-84 经纬度（lat/lng，不确定填 null，绝不瞎编）、片区（area）与合理精力分（stamina 1–6；远郊/跨市/跳岛填 5–6 且 isRemote=true）。
-3. ${isOverseas ? '由于是海外目的地，localName 必填当地官方外语或通行英文原名，mapQuery 优先用外语原名。' : '国内目的地 localName 留空字符串。'}
+3. ${isOverseas ? '【海外当地语言优先】localName 必填当地官方语言或通行英文精确地名+城镇名，mapQuery 必须直接填纯外语原名，中文 name 仅作简洁译名。' : '国内目的地 localName 留空字符串。'}
 4. 已有地点可跳过避免重复：${existing.length ? existing.join('、') : '无'}。
 
 严格只输出合法 JSON（无 Markdown 代码块，字段值内禁用未转义双引号）：
-{"sourceNote":"一句话概括识别来源或提示","places":[{"name":"具体真实地名(中文≤15字)","localName":"海外外语原名，国内留空","area":"具体片区/街道","mapQuery":"地图精确搜索词","lat":35.01,"lng":135.76,"duration":"建议耗时","cat":"地标|Citywalk|夜市美食|运动休闲|展馆|远郊跳岛","stamina":2,"isRemote":false,"remoteTip":"远郊简述交通耗时否则留空","bookTip":"免预约|建议提前预约|需抢票"}]}`;
+{"sourceNote":"一句话概括识别来源或提示","places":[{"name":"纯地名(中文≤12字，禁用时间词与动词)","localName":"海外必填当地官方外语/英文精确名，国内留空","area":"具体片区/街道","mapQuery":"地图精确搜索词(海外必填外语原名)","lat":35.01,"lng":135.76,"duration":"建议耗时","cat":"地标|Citywalk|夜市美食|运动休闲|展馆|远郊跳岛","stamina":2,"isRemote":false,"remoteTip":"远郊简述交通耗时否则留空","bookTip":"免预约|建议提前预约|需抢票"}]}`;
 
     const res = await callGeminiWithFallback(apiKey, models, guidePrompt, {
       expectJson: true,

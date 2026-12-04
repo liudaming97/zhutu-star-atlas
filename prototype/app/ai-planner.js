@@ -65,6 +65,9 @@ const AIPlanner = (() => {
     const personaLine = buildPersonaSummary(ws);
     return {
       destination: card.title,
+      localDest: card.localName || '',
+      gateway: card.gateway || '',
+      isOverseas: card.regionId !== 'china',
       subtitle: card.subtitle || '',
       startDate: ws.startDate || '',
       days: ws.days || card.minDays || 3,
@@ -568,8 +571,13 @@ const AIPlanner = (() => {
 
   /* 必去真实地点卡片篮子生成（真实 > 完善 > 丰富，彻底禁绝泛指修饰词，支持按片区/关键词按需补卡，0 跳顶） */
   function buildMapSearchUrl(card, query) {
-    const q = String(query || card.title).trim();
-    if (card.regionId === 'china') return `https://uri.amap.com/search?keyword=${encodeURIComponent(q)}&callnative=1`;
+    const raw = String(query || '').trim();
+    if (card.regionId === 'china') return `https://uri.amap.com/search?keyword=${encodeURIComponent(raw || card.title)}&callnative=1`;
+    const localDest = String(card.localName || '').trim();
+    const regionTail = localDest ? localDest.split(',').slice(-1)[0].trim() : '';
+    const q = raw
+      ? (regionTail && !raw.toLowerCase().includes(regionTail.toLowerCase()) ? `${raw}, ${regionTail}` : raw)
+      : (localDest || card.title);
     return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
   }
 
@@ -654,6 +662,9 @@ const AIPlanner = (() => {
       const body = {
         mode: 'place_deck',
         destination: card.title,
+        localDest: card.localName || '',
+        gateway: card.gateway || '',
+        isOverseas: card.regionId !== 'china',
         focusArea: areaInput.trim(),
         userNote: [buildPersonaSummary(ws), noteInput.trim()].filter(Boolean).join(' | '),
         hotel: (ws.bookings && ws.bookings.hotel) || '',
@@ -674,14 +685,17 @@ const AIPlanner = (() => {
           if (j.code === 'NO_API_KEY') showKeyBox = true;
         } else {
           modelUsed = j.model || 'gemini-flash';
+          const isOv = card.regionId !== 'china';
           places = j.places.filter(p => p && p.name).map(p => {
             const isRem = !!p.isRemote || /远郊|跳岛|跨市|出海|全日/.test(`${p.cat || ''} ${p.duration || ''} ${p.remoteTip || ''}`);
+            const cleanNm = (typeof RouteMap !== 'undefined' && RouteMap.cleanPlaceName) ? (RouteMap.cleanPlaceName(p.name) || String(p.name).trim()) : String(p.name).trim();
+            const locNm = String(p.localName || '').trim();
             return {
               id: 'pl_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
-              name: String(p.name).trim(),
-              localName: String(p.localName || '').trim(),
+              name: cleanNm,
+              localName: locNm,
               area: String(p.area || '').trim(),
-              mapQuery: String(p.mapQuery || `${card.title} ${p.name}`).trim(),
+              mapQuery: isOv ? (locNm || String(p.mapQuery || '').trim() || cleanNm) : String(p.mapQuery || `${card.title} ${cleanNm}`).trim(),
               lat: Number.isFinite(Number(p.lat)) ? Number(p.lat) : null,
               lng: Number.isFinite(Number(p.lng)) ? Number(p.lng) : null,
               duration: String(p.duration || '').trim(),
@@ -975,6 +989,9 @@ const AIPlanner = (() => {
       body: JSON.stringify({
         mode: 'recommend_stay',
         destination: card.title,
+        localDest: card.localName || '',
+        gateway: card.gateway || '',
+        isOverseas: card.regionId !== 'china',
         days: ws.days || 3,
         dayPlan: dayLines,
         hotelMode: hmMap[(ws.tripPrefs && ws.tripPrefs.hotelMode) || 'flex'] || '适度',
@@ -1070,6 +1087,8 @@ const AIPlanner = (() => {
         mode: 'recommend_transport',
         originCity: pf.originCity || '上海',
         destination: card.title,
+        localDest: card.localName || '',
+        gateway: card.gateway || '',
         startDate: ws.startDate || '',
         days: ws.days || 3,
         isOverseas: card.regionId !== 'china',
@@ -1149,6 +1168,8 @@ const AIPlanner = (() => {
           body: JSON.stringify({
             mode: 'import_guide',
             destination: card.title,
+            localDest: card.localName || '',
+            gateway: card.gateway || '',
             isOverseas: card.regionId !== 'china',
             rawText: txt,
             images: images.map(x => ({ base64: x.base64, mime: 'image/jpeg' })),
@@ -1321,5 +1342,79 @@ const AIPlanner = (() => {
     render();
   }
 
-  return { openModal, openBookingParserModal, openPlaceDeckModal, openStayRecommendModal, openTransportRecommendModal, openGuideImportModal, buildMapSearchUrl };
+  async function fetchStayCandidates({ card, ws }) {
+    const pf = AtlasEngine.getProfileStats().profile || {};
+    const curIsJ = (pf.planStyle || 'P') === 'J';
+    const dayLines = Array.from({ length: ws.days || 3 }, (_, i) => {
+      const d = i + 1;
+      const items = curIsJ
+        ? (ws.jSchedule || []).filter(x => Number(x.day) === d).map(x => x.title).filter(Boolean)
+        : (((ws.dayItems || []).find(x => Number(x.day) === d) || {}).anchors || []).filter(Boolean);
+      return `Day ${d}: ${items.length ? items.join(' → ') : '待定'}`;
+    }).join('\n');
+    const hmMap = { single: '全程住一家', flex: '可换1-2次酒店', loop: '接受跨城多地换宿' };
+    const bdMap = { B2: '经济实用', B3: '舒适品质', B4: '奢华不设限' };
+    const resp = await fetchWithTimeout('/api/ai-plan', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        mode: 'recommend_stay',
+        destination: card.title,
+        localDest: card.localName || '',
+        gateway: card.gateway || '',
+        isOverseas: card.regionId !== 'china',
+        days: ws.days || 3,
+        dayPlan: dayLines,
+        hotelMode: hmMap[(ws.tripPrefs && ws.tripPrefs.hotelMode) || 'flex'] || '适度',
+        budgetTier: bdMap[pf.budgetTier || 'B3'] || '舒适品质',
+        companions: `${(ws.companions && ws.companions.mode) || '双人'} ${(ws.companions && ws.companions.count) || 2}人`,
+        apiKey: getSavedKey() || undefined
+      })
+    }, 35000);
+    const j = await resp.json().catch(() => ({}));
+    if (!resp.ok || !j.ok || !j.stayRec) throw new Error((j && j.msg) || '住宿选址推荐请求失败');
+    return j.stayRec;
+  }
+
+  async function fetchSmartChecklist({ card, ws, weather = null }) {
+    const pf = AtlasEngine.getProfileStats().profile || {};
+    const curIsJ = (pf.planStyle || 'P') === 'J';
+    const dayLines = Array.from({ length: ws.days || 3 }, (_, i) => {
+      const d = i + 1;
+      const items = curIsJ
+        ? (ws.jSchedule || []).filter(x => Number(x.day) === d).map(x => x.title).filter(Boolean)
+        : (((ws.dayItems || []).find(x => Number(x.day) === d) || {}).anchors || []).filter(Boolean);
+      return `Day ${d}: ${items.length ? items.join(' → ') : '自由活动'}`;
+    }).join('\n');
+    const dayHotelsTxt = Object.entries(ws.dayHotels || {})
+      .filter(([, v]) => String(v || '').trim())
+      .map(([k, v]) => `D${k}:${v}`).join('；');
+    const wxSum = (weather && Array.isArray(weather.days) && weather.days.length)
+      ? weather.days.map(x => `D${x.day} ${x.tMin}~${x.tMax}° ${x.text}`).join('，')
+      : '';
+    const resp = await fetchWithTimeout('/api/ai-plan', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        mode: 'generate_checklist',
+        destination: card.title,
+        localDest: card.localName || '',
+        isOverseas: card.regionId !== 'china',
+        startDate: ws.startDate || '',
+        days: ws.days || 3,
+        companions: `${(ws.companions && ws.companions.mode) || '双人'} ${(ws.companions && ws.companions.count) || 2}人`,
+        transport: (ws.bookings && ws.bookings.transport) || '',
+        hotel: (ws.bookings && ws.bookings.hotel) || '',
+        dayHotels: dayHotelsTxt,
+        weatherSummary: wxSum,
+        dayPlan: dayLines,
+        apiKey: getSavedKey() || undefined
+      })
+    }, 35000);
+    const j = await resp.json().catch(() => ({}));
+    if (!resp.ok || !j.ok || !j.checklist) throw new Error((j && j.msg) || '智能清单生成失败');
+    return j.checklist;
+  }
+
+  return { openModal, openBookingParserModal, openPlaceDeckModal, openStayRecommendModal, openTransportRecommendModal, openGuideImportModal, fetchStayCandidates, fetchSmartChecklist, buildMapSearchUrl };
 })();
