@@ -593,11 +593,26 @@ const AIPlanner = (() => {
     return 2;
   }
 
-  function openPlaceDeckModal({ card, ws, weather = null, focusArea = '', targetDay = null, onAddPlaces = null, onApplyPlan = null }) {
+  function openPlaceDeckModal({ card, ws, weather = null, focusArea = '', targetDay = null, presetCat = '', autoFetch = false, onAddPlaces = null, onApplyPlan = null }) {
     const old = document.getElementById('ai-planner-overlay');
     if (old) old.remove();
 
+    const CAT_LIST = (typeof RouteMap !== 'undefined' && Array.isArray(RouteMap.PLACE_CATS))
+      ? RouteMap.PLACE_CATS
+      : [
+          { key: 'scenery', ico: '🏔', label: '风景', full: '风景地标', promptHint: '自然风光与经典地标' },
+          { key: 'outdoor', ico: '🥾', label: '户外', full: '户外徒步', promptHint: '徒步步道或出海户外' },
+          { key: 'food',    ico: '🍜', label: '美食', full: '地道美食', promptHint: '地道老字号餐厅与夜市' },
+          { key: 'cafe',    ico: '☕', label: '咖啡微醺', full: '咖啡与微醺', promptHint: '独立咖啡馆、茶室或酒吧' },
+          { key: 'museum',  ico: '🏛', label: '博物馆', full: '博物馆展馆', promptHint: '博物馆、美术馆与展馆' },
+          { key: 'citywalk',ico: '🚶', label: '漫步', full: '城市漫步', promptHint: '老街古镇与 Citywalk 街区' },
+          { key: 'shopping',ico: '🛍', label: '购物', full: '逛街购物', promptHint: '商圈百货、买手店与市集' },
+          { key: 'sport',   ico: '🎾', label: '运动', full: '运动体验', promptHint: '网球/滑雪/潜水/骑行等运动场馆' },
+          { key: 'relax',   ico: '💆', label: '按摩SPA', full: '休闲按摩', promptHint: '温泉私汤、SPA 按摩与足浴' },
+          { key: 'fun',     ico: '🎡', label: '娱乐', full: '娱乐演艺', promptHint: '乐园、剧场演出与夜游' }
+        ];
     let withSchedule = false; // false=仅推荐地点池 | true=一并安排逐日排期
+    let selectedCatKey = presetCat || '';
     let areaInput = focusArea || '';
     let noteInput = '';
     let userKey = getSavedKey();
@@ -607,7 +622,6 @@ const AIPlanner = (() => {
     let modelUsed = '';
     let places = [];
     let planState = null;
-    const DECK_CHIPS = ['Citywalk街区', '夜市与地道美食', '运动/温泉/休闲场馆', '必去经典地标', '远郊/跳岛一日游'];
 
     const ov = document.createElement('div');
     ov.id = 'ai-planner-overlay';
@@ -659,6 +673,7 @@ const AIPlanner = (() => {
         ...(ws.placeDeck || []).map(p => p.name),
         ...(ws.dayItems || []).flatMap(d => d.anchors || [])
       ].filter(Boolean);
+      const selCatObj = CAT_LIST.find(x => x.key === selectedCatKey) || null;
       const body = {
         mode: 'place_deck',
         destination: card.title,
@@ -666,6 +681,8 @@ const AIPlanner = (() => {
         gateway: card.gateway || '',
         isOverseas: card.regionId !== 'china',
         focusArea: areaInput.trim(),
+        focusCat: selCatObj ? `${selCatObj.full}（${selCatObj.promptHint}）` : '',
+        focusCatKey: selCatObj ? selCatObj.key : '',
         userNote: [buildPersonaSummary(ws), noteInput.trim()].filter(Boolean).join(' | '),
         hotel: (ws.bookings && ws.bookings.hotel) || '',
         stayOrder: (ws.tripPrefs && ws.tripPrefs.stayOrder) || ((ws.bookings && ws.bookings.hotel) ? 'hotel_first' : 'itinerary_first'),
@@ -733,11 +750,12 @@ const AIPlanner = (() => {
 
           <div class="ai-pref-box">
             <div class="ai-chip-row" style="margin-bottom:8px">
-              ${DECK_CHIPS.map(ch => `<button type="button" class="mini-btn ${noteInput.includes(ch) ? 'on' : ''}" data-pd-chip="${ch}">＋ ${ch}</button>`).join('')}
+              <button type="button" class="mini-btn ${!selectedCatKey ? 'on' : ''}" data-pd-cat="">✦ 综合推荐</button>
+              ${CAT_LIST.map(c => `<button type="button" class="mini-btn ${selectedCatKey === c.key ? 'on' : ''}" data-pd-cat="${c.key}">${c.ico} ${c.label}</button>`).join('')}
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap">
-              <input type="text" id="pd-area" class="arc-input" style="flex:1;min-width:150px" value="${escHtml(areaInput)}" placeholder="限定片区/关键词（选填）"/>
-              <input type="text" id="pd-note" class="arc-input" style="flex:1;min-width:150px" value="${escHtml(noteInput)}" placeholder="偏好（如：夜市 / 少爬坡 / 温泉）"/>
+              <input type="text" id="pd-area" class="arc-input" style="flex:1;min-width:150px" value="${escHtml(areaInput)}" placeholder="限定片区/商圈（选填）"/>
+              <input type="text" id="pd-note" class="arc-input" style="flex:1;min-width:150px" value="${escHtml(noteInput)}" placeholder="细分要求（如：室外红土网球场 / 泰式SPA / 深夜拉面）"/>
             </div>
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:8px">
               <label class="ai-sched-chk ${withSchedule ? 'is-on' : ''}">
@@ -836,13 +854,11 @@ const AIPlanner = (() => {
       };
       ov.querySelector('#pd-area').oninput = e => { areaInput = e.target.value; };
       ov.querySelector('#pd-note').oninput = e => { noteInput = e.target.value; };
-      ov.querySelectorAll('[data-pd-chip]').forEach(btn => {
+      ov.querySelectorAll('[data-pd-cat]').forEach(btn => {
         btn.onclick = () => {
-          const ch = btn.dataset.pdChip;
-          if (noteInput.includes(ch)) noteInput = noteInput.replace(ch, '').replace(/[、，\s]{2,}/g, '、').replace(/^[、，\s]+|[、，\s]+$/g, '');
-          else noteInput = noteInput ? `${noteInput}、${ch}` : ch;
-          const ni = ov.querySelector('#pd-note'); if (ni) ni.value = noteInput;
-          btn.classList.toggle('on', noteInput.includes(ch));
+          const k = btn.dataset.pdCat || '';
+          selectedCatKey = (selectedCatKey === k && k) ? '' : k;
+          ov.querySelectorAll('[data-pd-cat]').forEach(b => b.classList.toggle('on', (b.dataset.pdCat || '') === selectedCatKey));
         };
       });
       ov.querySelector('#pd-run').onclick = fetchDeck;
@@ -906,6 +922,9 @@ const AIPlanner = (() => {
     }
 
     render();
+    if (autoFetch && selectedCatKey) {
+      fetchDeck();
+    }
   }
 
   function openStayRecommendModal({ card, ws, onApplied = null }) {

@@ -3,6 +3,42 @@
  */
 const RouteMap = (() => {
   const DAY_COLORS = ['#2dd4bf', '#f59e0b', '#38bdf8', '#a78bfa', '#fb7185', '#4ade80', '#fb923c', '#e879f9'];
+  const PLACE_CATS = [
+    { key: 'scenery',  ico: '🏔', label: '风景',     full: '风景地标',   color: '#22c55e', promptHint: '自然风光、公园湿地、观景台或经典地标' },
+    { key: 'outdoor',  ico: '🥾', label: '户外',     full: '户外徒步',   color: '#10b981', promptHint: '徒步步道、国家公园、出海跳岛或荒野探险' },
+    { key: 'food',     ico: '🍜', label: '美食',     full: '地道美食',   color: '#f97316', promptHint: '口碑老字号餐厅、地道夜市早市或本地特色小吃' },
+    { key: 'cafe',     ico: '☕', label: '咖啡微醺', full: '咖啡与微醺', color: '#d97706', promptHint: '精品独立咖啡馆、茶室甜品店或特色酒吧酒庄' },
+    { key: 'museum',   ico: '🏛', label: '博物馆',   full: '博物馆展馆', color: '#8b5cf6', promptHint: '博物馆、美术馆、纪念馆、艺术中心或历史宫殿' },
+    { key: 'citywalk', ico: '🚶', label: '漫步',     full: '城市漫步',   color: '#06b6d4', promptHint: '老街古镇、文艺街区、滨水步道或历史巷弄 Citywalk' },
+    { key: 'shopping', ico: '🛍', label: '购物',     full: '逛街购物',   color: '#ec4899', promptHint: '潮流商圈、设计师买手店、百货奥莱、市集或独立书店' },
+    { key: 'sport',    ico: '🎾', label: '运动',     full: '运动体验',   color: '#eab308', promptHint: '网球场/羽毛球/滑雪/潜水/冲浪/骑行/高尔夫等运动场馆或俱乐部' },
+    { key: 'relax',    ico: '💆', label: '按摩SPA',  full: '休闲按摩',   color: '#14b8a6', promptHint: '温泉私汤、高口碑 SPA 按摩馆、足浴汗蒸或疗愈茶宿' },
+    { key: 'fun',      ico: '🎡', label: '娱乐',     full: '娱乐演艺',   color: '#f43f5e', promptHint: '主题乐园、剧院演出、Livehouse、夜游船或城市地标观景娱乐' }
+  ];
+  const PLACE_CAT_MAP = Object.fromEntries(PLACE_CATS.map(x => [x.key, x]));
+
+  function inferPlaceCategory(rawObjOrText, extraText = '') {
+    const rawCat = (rawObjOrText && typeof rawObjOrText === 'object') ? String(rawObjOrText.cat || '') : '';
+    const txt = (rawObjOrText && typeof rawObjOrText === 'object')
+      ? `${rawCat} ${rawObjOrText.name || rawObjOrText.title || ''} ${rawObjOrText.area || ''} ${rawObjOrText.note || ''} ${extraText}`
+      : `${String(rawObjOrText || '')} ${extraText}`;
+    if (PLACE_CAT_MAP[rawCat]) return PLACE_CAT_MAP[rawCat];
+    const direct = [
+      [/按摩|SPA|温泉|私汤|泡汤|足浴|桑拿|洗浴|水疗|汗蒸|推拿|理疗|休闲按摩/i, 'relax'],
+      [/网球|羽毛球|滑雪|潜水|浮潜|冲浪|骑行|攀岩|高尔夫|帆船|滑翔伞|皮划艇|健身|运动|球场|球馆/i, 'sport'],
+      [/购物|百货|商圈|商场|买手店|奥莱|免税|商业街|步行街|市集|书店|潮牌|商场|Mall|Outlet|Shopping/i, 'shopping'],
+      [/咖啡|茶馆|茶室|酒吧|清吧|酒庄|微醺|甜品|烘焙|爵士吧|精酿|Cafe|Coffee|Bar|Pub|Winery/i, 'cafe'],
+      [/美食|餐厅|夜市|早市|小吃|拉面|烤肉|火锅|海鲜|老字号|食堂|菜馆|早茶|酒楼|大排档|Food|Market|Restaurant/i, 'food'],
+      [/博物馆|美术馆|纪念馆|艺术馆|画廊|展馆|展览|宫殿|皇宫|故宫|大教堂|修道院|Museum|Gallery|Palace/i, 'museum'],
+      [/乐园|迪士尼|环球影城|剧场|剧院|音乐厅|Livehouse|摩天轮|海洋馆|动物园|演艺|马戏|游船|娱乐/i, 'fun'],
+      [/徒步|步道|登山|国家公园|峡谷|冰川|火山|跳岛|出海|越野|露营|保护区|荒野|远郊|户外|Trail|Hike|Trek/i, 'outdoor'],
+      [/Citywalk|漫步|老街|古镇|古村|水街|老城|巷弄|街区|胡同|河畔|滨江|外滩|广场|Old Town|Street/i, 'citywalk']
+    ];
+    for (const [re, key] of direct) {
+      if (re.test(txt)) return PLACE_CAT_MAP[key];
+    }
+    return PLACE_CAT_MAP.scenery;
+  }
   const SKIP_RE = /^(躺平|休息|放空|随机应变|留白|自由活动|自由漫步|周边街区\s*Citywalk|本地夜市\s*\/\s*深夜食堂|上海出发|上海直飞|上海飞|上海转机|机场还车|乘机返沪|乘国际|提前\s*\d)/i;
   const TIME_PREFIX_RE = /^(?:\d{1,2}:\d{2}\s*)*(?:核心高光|全天高光|深度延展|必去核心|核心体验|高海拔挑战|清晨|黎明|早起|一早|早上|上午|正午|中午|午后|下午|傍晚|黄昏|入夜|夜晚|晚间|深夜|全天|全日|首日|次日|末日)[：:\s·\-]*/;
   const ACTION_PREFIX_RE = /^(?:首批|再次|二次|专程|顺路|随后|立即|继续|沿途|自驾|包车|骑行|步行|徒步)?(?:乘坐|搭乘|乘船|乘车|乘|驱车深入|驱车前往|驱车北上|驱车南下|驱车赴|驱车|直奔|直抵|前往|赴|深入|进入|探访|参观|游览|打卡|漫步|独步|守候|仰望|俯瞰|体验|欣赏|逛逛|逛|寻访|品尝|享用|入住|入驻|飞抵|飞赴|飞返|抵|登|上|看|去)\s*/;
@@ -608,12 +644,14 @@ const RouteMap = (() => {
         const dm = findDeckMeta(it.raw);
         const lat = Number.isFinite(Number(it.lat)) ? Number(it.lat) : (dm && Number.isFinite(Number(dm.lat)) ? Number(dm.lat) : null);
         const lng = Number.isFinite(Number(it.lng)) ? Number(it.lng) : (dm && Number.isFinite(Number(dm.lng)) ? Number(dm.lng) : null);
+        const catObj = inferPlaceCategory(dm || it.raw, it.raw);
         out.push({
           key: `${d}:${idx}`,
           day: d,
           idx,
           label: it.raw,
           clean,
+          cat: catObj,
           localName: (dm && dm.localName) || '',
           time: it.time || '',
           mapQuery: (dm && (dm.localName || dm.mapQuery)) || clean,
@@ -660,7 +698,7 @@ const RouteMap = (() => {
   }
 
   /* 挂载交互式逐日规划地图到指定容器（编辑态支持 showDeck=true 在地图上直接查看未分配活动池并点击/顺序多选分入日期，以及查看 AI 推荐住宿片区并敲定） */
-  function mount(hostEl, { card, ws, isJMode = false, showDeck = false, onPersist = null, onDayFilter = null, onAssignPlace = null, onAssignBatch = null, onMoveStop = null, onPickStayCandidate = null }) {
+  function mount(hostEl, { card, ws, isJMode = false, showDeck = false, onPersist = null, onDayFilter = null, onAssignPlace = null, onAssignBatch = null, onMoveStop = null, onPickStayCandidate = null, onQuickRecommendCat = null }) {
     if (!hostEl || typeof L === 'undefined') return null;
     if (!ws.geoCache || typeof ws.geoCache !== 'object') ws.geoCache = {};
 
@@ -671,6 +709,7 @@ const RouteMap = (() => {
     let hubInfo = extractHubInfo(card, ws, stops);
 
     let activeDay = 0; // 0 = 全部, -1 = 仅看未分配活动池, 1..N = 指定天
+    let activeCat = 'all'; // 'all' 或 PLACE_CATS 中的 key
     let multiMode = Boolean(showDeck);
     let selectedPoolIdx = [];
     let isFullscreen = false;
@@ -696,6 +735,10 @@ const RouteMap = (() => {
             <button type="button" class="rm-expand-btn" id="rm-expand">⤢ 放大</button>
           </div>
         </div>
+        <div class="rm-cat-bar" id="rm-cat-bar">
+          <div class="rm-cat-pills" id="rm-cat-pills"></div>
+          ${showDeck && onQuickRecommendCat ? `<button type="button" class="rm-cat-ai-btn" id="rm-cat-ai-btn" title="按所选品类让 AI 快速推荐真实地点加入地图">✦ AI补点</button>` : ''}
+        </div>
         <div class="rm-canvas"></div>
         <div class="rm-batch-bar" id="rm-batch-bar" hidden></div>
         <div class="rm-stay-alert" id="rm-stay-alert" hidden></div>
@@ -703,6 +746,8 @@ const RouteMap = (() => {
       </div>`;
 
     const wrapEl = hostEl.querySelector('.rm-wrap');
+    const catPillsEl = hostEl.querySelector('#rm-cat-pills');
+    const catAiBtn = hostEl.querySelector('#rm-cat-ai-btn');
     const batchBarEl = hostEl.querySelector('#rm-batch-bar');
     const stayAlertEl = hostEl.querySelector('#rm-stay-alert');
     const mapDiv = hostEl.querySelector('.rm-canvas');
@@ -897,15 +942,17 @@ const RouteMap = (() => {
           if (!c) { unlocatedCnt++; return; }
           locatedCnt++;
           if (c.src === 'ai' || c.src === 'ai_geo') approxCnt++;
+          const cat = s.cat || inferPlaceCategory(s.clean);
+          const isCatDim = activeCat !== 'all' && cat.key !== activeCat;
           const pt = toDisplayCoord(c.lat, c.lng, useGcj02, c.coordSys);
-          const shortNm = formatMapLabel(s.clean, 11);
+          const shortNm = formatMapLabel(s.clean, 10);
           lineNodes.push({ pt, rawLat: c.lat, rawLng: c.lng, name: s.clean });
-          boundsPts.push(pt);
+          if (!isCatDim) boundsPts.push(pt);
           const pinIcon = L.divIcon({
             className: 'rm-pin-host',
-            html: `<div class="rm-pin-wrap"><div class="rm-pin" style="background:${color}">D${d}</div><span class="rm-pin-lbl">${escHtml(shortNm)}</span></div>`,
-            iconSize: [30, 22],
-            iconAnchor: [15, 11]
+            html: `<div class="rm-pin-wrap ${isCatDim ? 'is-cat-dim' : ''}"><div class="rm-pin is-day-cat" style="background:${color};box-shadow:0 0 0 2px ${cat.color}">D${d}<em>${cat.ico}</em></div><span class="rm-pin-lbl">${cat.ico} ${escHtml(shortNm)}</span></div>`,
+            iconSize: [38, 24],
+            iconAnchor: [19, 12]
           });
           const locNm = (c && c.localName) || '';
           const navQ = (card.regionId !== 'china' && locNm) ? locNm : (s.mapQuery || s.clean);
@@ -920,8 +967,8 @@ const RouteMap = (() => {
                 return `<button type="button" class="rm-pop-day-btn ${lk ? 'is-lk' : 'is-fill'}" data-rm-move="${d}:${s.idx}:${dn}" style="border-color:${dc};background:${lk ? '' : dc}" ${lk ? 'disabled' : ''}>${lk ? '🔒' : ''}D${dn}</button>`;
               }).join('')}
             </div>` : '';
-          const mk = L.marker(pt, { icon: pinIcon })
-            .bindPopup(`<div class="rm-pop"><strong style="color:${color}">Day ${d}${s.time ? ` · ${escHtml(s.time)}` : ''}</strong><span>${escHtml(s.label)}</span>${locNm ? `<div class="rm-pop-local">${escHtml(locNm)}</div>` : ''}${moveBarHtml}<a href="${buildNavUrl(card, navQ)}" target="_blank" rel="noopener">📍 打开导航</a></div>`);
+          const mk = L.marker(pt, { icon: pinIcon, zIndexOffset: isCatDim ? 20 : 180 })
+            .bindPopup(`<div class="rm-pop"><strong style="color:${color}">Day ${d}${s.time ? ` · ${escHtml(s.time)}` : ''} · <em style="font-style:normal;color:${cat.color}">${cat.ico} ${cat.full}</em></strong><span>${escHtml(s.label)}</span>${locNm ? `<div class="rm-pop-local">${escHtml(locNm)}</div>` : ''}${moveBarHtml}<a href="${buildNavUrl(card, navQ)}" target="_blank" rel="noopener">📍 打开导航</a></div>`);
           mk.addTo(layerGroup);
           markersByKey.set(s.key, { marker: mk, pt });
           labelEntries.push({ marker: mk, pt, nameLen: shortNm.length });
@@ -1006,19 +1053,21 @@ const RouteMap = (() => {
           if (!c) { unlocatedCnt++; return; }
           locatedCnt++;
           if (c.src === 'ai' || c.src === 'ai_geo') approxCnt++;
+          const cat = inferPlaceCategory(p, cl);
+          const isCatDim = activeCat !== 'all' && cat.key !== activeCat;
           const pt = toDisplayCoord(c.lat, c.lng, useGcj02, c.coordSys);
           poolPtByIdx.set(pi, pt);
-          const shortNm = formatMapLabel(cl, 11);
-          boundsPts.push(pt);
+          const shortNm = formatMapLabel(cl, 10);
+          if (!isCatDim) boundsPts.push(pt);
           const selOrder = selectedPoolIdx.indexOf(pi);
           const isSel = selOrder >= 0;
           const poolIcon = L.divIcon({
             className: 'rm-pin-host',
-            html: `<div class="rm-pin-wrap"><div class="rm-pin ${isSel ? 'is-pool-sel' : 'is-pool'}">${isSel ? (selOrder + 1) : '＋'}</div><span class="rm-pin-lbl ${isSel ? 'is-pool-sel' : 'is-pool'}">${escHtml(shortNm)}</span></div>`,
-            iconSize: [26, 26],
-            iconAnchor: [13, 13]
+            html: `<div class="rm-pin-wrap ${isCatDim ? 'is-cat-dim' : ''}"><div class="rm-pin ${isSel ? 'is-pool-sel' : 'is-pool-cat'}" style="${isSel ? '' : `border-color:${cat.color};box-shadow:0 2px 8px rgba(0,0,0,.55),0 0 0 1.5px ${cat.color}55`}">${isSel ? (selOrder + 1) : cat.ico}</div><span class="rm-pin-lbl ${isSel ? 'is-pool-sel' : 'is-pool-cat'}" style="${isSel ? '' : `border-left:3px solid ${cat.color}`}">${escHtml(shortNm)}</span></div>`,
+            iconSize: [28, 28],
+            iconAnchor: [14, 14]
           });
-          const pmk = L.marker(pt, { icon: poolIcon, zIndexOffset: isSel ? 340 : 220 });
+          const pmk = L.marker(pt, { icon: poolIcon, zIndexOffset: isSel ? 340 : (isCatDim ? 40 : 230) });
           if (multiMode) {
             pmk.on('click', () => { togglePoolSelect(pi); });
           } else {
@@ -1035,7 +1084,7 @@ const RouteMap = (() => {
                 }).join('')}
                 <button type="button" class="rm-pop-day-btn is-multi-add" data-rm-addsel="${pi}">☑ 连选</button>
               </div>` : '';
-            pmk.bindPopup(`<div class="rm-pop"><strong>○ 活动池${Number.isFinite(Number(p.stamina)) ? ` · ⚡${p.stamina}` : ''}${p.isRemote ? ' · ⚠远郊' : ''}</strong><span>${escHtml(p.name)}</span>${locNm ? `<div class="rm-pop-local">${escHtml(locNm)}</div>` : ''}${p.area ? `<div style="font-size:11.5px;color:#475569">📍 ${escHtml(p.area)}</div>` : ''}${assignBtns}<a href="${buildNavUrl(card, navQ)}" target="_blank" rel="noopener">📍 地图核实</a></div>`);
+            pmk.bindPopup(`<div class="rm-pop"><strong style="color:${cat.color}">${cat.ico} ${cat.full}${Number.isFinite(Number(p.stamina)) ? ` · ⚡${p.stamina}` : ''}${p.isRemote ? ' · ⚠远郊' : ''}</strong><span>${escHtml(p.name)}</span>${locNm ? `<div class="rm-pop-local">${escHtml(locNm)}</div>` : ''}${p.area ? `<div style="font-size:11.5px;color:#475569">📍 ${escHtml(p.area)}</div>` : ''}${assignBtns}<a href="${buildNavUrl(card, navQ)}" target="_blank" rel="noopener">📍 地图核实</a></div>`);
           }
           pmk.addTo(layerGroup);
           labelEntries.push({ marker: pmk, pt, nameLen: shortNm.length });
@@ -1120,7 +1169,51 @@ const RouteMap = (() => {
       redrawLayers(false);
     }
 
+    function renderCatBar() {
+      if (!catPillsEl) return;
+      const counts = {};
+      const placedNames = new Set(stops.map(s => s.clean));
+      stops.forEach(s => {
+        if (s.skipGeo) return;
+        const k = (s.cat && s.cat.key) || inferPlaceCategory(s.clean).key;
+        counts[k] = (counts[k] || 0) + 1;
+      });
+      if (showDeck && Array.isArray(ws.placeDeck)) {
+        ws.placeDeck.forEach(p => {
+          if (!p || !p.name || p.isBuiltin) return;
+          const cl = cleanPlaceName(p.name);
+          if (!cl || SKIP_RE.test(cl) || placedNames.has(cl)) return;
+          const k = inferPlaceCategory(p, cl).key;
+          counts[k] = (counts[k] || 0) + 1;
+        });
+      }
+      catPillsEl.innerHTML = [
+        `<button type="button" class="rm-cat-pill ${activeCat === 'all' ? 'on' : ''}" data-rm-cat="all">全部分类</button>`,
+        ...PLACE_CATS.map(c => {
+          const n = counts[c.key] || 0;
+          const isOn = activeCat === c.key;
+          return `<button type="button" class="rm-cat-pill ${isOn ? 'on' : ''} ${n > 0 ? 'has-n' : ''}" data-rm-cat="${c.key}" style="${isOn ? `border-color:${c.color};background:${c.color}28;color:#fff` : ''}">${c.ico} ${c.label}${n > 0 ? ` <b>${n}</b>` : ''}</button>`;
+        })
+      ].join('');
+      catPillsEl.querySelectorAll('[data-rm-cat]').forEach(btn => {
+        btn.onclick = () => {
+          const k = btn.dataset.rmCat;
+          activeCat = (activeCat === k && k !== 'all') ? 'all' : k;
+          redrawLayers(false);
+        };
+      });
+      if (catAiBtn) {
+        const curObj = PLACE_CAT_MAP[activeCat];
+        catAiBtn.textContent = curObj ? `✦ AI补${curObj.ico}${curObj.label}` : '✦ AI按类补点';
+        catAiBtn.classList.toggle('is-active', Boolean(curObj));
+        catAiBtn.onclick = () => {
+          if (onQuickRecommendCat) onQuickRecommendCat(curObj || null);
+        };
+      }
+    }
+
     function renderBatchBar() {
+      renderCatBar();
       if (!batchBarEl || !showDeck) return;
       if (multiBtn) {
         multiBtn.classList.toggle('on', multiMode);
@@ -1136,7 +1229,7 @@ const RouteMap = (() => {
       const deck = Array.isArray(ws.placeDeck) ? ws.placeDeck : [];
       const seqNames = selectedPoolIdx.map((pi, k) => {
         const p = deck[pi];
-        return p ? `${k + 1}.${escHtml(cleanPlaceName(p.name).slice(0, 8))}` : '';
+        return p ? `${k + 1}.${escHtml(formatMapLabel(p.name, 10))}` : '';
       }).filter(Boolean);
       batchBarEl.innerHTML = `
         <div class="rm-batch-top">
@@ -1443,6 +1536,8 @@ const RouteMap = (() => {
     openNativeNav,
     openRideHailing,
     getNavPrefLabel,
+    PLACE_CATS,
+    inferPlaceCategory,
     isReasonableCoord
   };
 })();

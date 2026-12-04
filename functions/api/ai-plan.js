@@ -523,20 +523,21 @@ export async function onRequestPost({ request, env }) {
     const gateway = String(body.gateway || '').trim();
     const destLabel = isOverseas && localDest ? `${localDest}（中文参考：${dest}）` : dest;
     const focusArea = String(body.focusArea || '').trim();
+    const focusCat = String(body.focusCat || '').trim();
     const userNote = String(body.userNote || '').trim();
     const existing = Array.isArray(body.existingNames) ? body.existingNames.filter(Boolean).slice(0, 30) : [];
-    const deckPrompt = `你是严谨的实地旅行地理顾问。请为【${destLabel}】${gateway ? `（标准落地枢纽：${gateway}）` : ''}${focusArea ? `（聚焦片区/关键词：${focusArea}）` : ''}提供一批真实可导航的具体地点与非景点在地体验卡片。
+    const deckPrompt = `你是严谨的实地旅行地理顾问。请为【${destLabel}】${gateway ? `（标准落地枢纽：${gateway}）` : ''}${focusArea ? `（聚焦片区/关键词：${focusArea}）` : ''}${focusCat ? `【定向品类需求：请全部只推荐“${focusCat}”类别下的真实地点/场馆/店铺！】` : ''}提供一批真实可导航的具体地点卡片。
 
 【铁律】
 1. ${isOverseas ? '海外当地语言优先：请优先基于当地官方语言/通用英文检索真实 POI，localName 必填精确当地官方原名（带城镇名防重名，如 "First Cliff Walk, Grindelwald"、"Staubbach Falls, Lauterbrunnen"），mapQuery 必须直接填当地外语原名，中文 name 仅作简洁展示译名！' : '真实 > 完善 > 丰富：每一个 name 必须是真实存在、能在高德地图直接搜到确切位置的具体专有名词。'}
 2. 严禁病句与虚词：name 必须是 ≤12 字的纯专有名词，绝对禁止出现“清晨/上午/午后/傍晚/乘/驱车/前往/俯瞰/打卡”等时间词、动词或长句描述，禁止“顶级博物馆”“核心街区”“标志性地标”“网红餐厅”“自由漫步”等泛指词！
-3. 兼顾景点与非景点：请至少包含 30%–40% 当地真实的非景点生活体验（具体街区 Citywalk、具体夜市/早市、特色运动/温泉/酒吧/咖啡街等真实地名）。
-4. 精力分（stamina 1~6）：1=轻松咖啡/短逛；2=街区Citywalk/夜市；3=核心景点/大馆/运动；4=半日深度游；5~6=远郊、跳岛、跨市全日行程（此时 isRemote 必须为 true）。
+3. ${focusCat ? `定向精准：全部结果必须严格属于【${focusCat}】品类（4–7 个真实口碑地点即可，宁缺毋滥，绝不塞入其他品类凑数）。` : '多元品类均衡：请覆盖风景、户外、地道美食、咖啡微醺、博物馆、城市漫步、购物、运动、休闲按摩、娱乐演艺中的多类真实地点（至少 35% 非传统景区生活体验）。'}
+4. 精力分（stamina 1~6）：1=轻松咖啡/按摩/短逛；2=街区Citywalk/美食/购物；3=核心景点/博物馆/运动场馆；4=半日深度游；5~6=远郊、跳岛、跨市全日行程（此时 isRemote 必须为 true）。
 5. 宁缺毋滥：确定几个输出几个（常规 7–10 个，小众地 3–4 个也绝不凑数）。排除已存在：${existing.length ? existing.join('、') : '无'}
 6. 酒店=${body.hotel || '未定'}（${body.stayOrder === 'hotel_first' && body.hotel ? `用户已确定住【${body.hotel}】，请优先围绕该酒店周边与顺路通勤半径出卡` : '先定行程后定住宿，无需受单一酒店限制'}）；同行=${body.companions || '未定'}；偏好=${userNote || '经典地标与非景点体验兼顾'}。
 
 严格只输出合法 JSON（无 Markdown 代码块，字段值内禁用未转义双引号）：
-{"places":[{"name":"纯地名(中文≤12字，禁用时间词与动词)","localName":"海外必填当地官方外语/英文精确名(含城镇名)，国内留空","area":"具体片区/街道","mapQuery":"地图精确搜索词(海外必填纯外语原名)","lat":35.01,"lng":135.76,"duration":"建议耗时","cat":"地标|Citywalk|夜市美食|运动休闲|展馆|远郊跳岛","stamina":2,"isRemote":false,"remoteTip":"若isRemote为true简述往返交通耗时否则留空","bookTip":"免预约|建议提前预约|需抢票"}]}`;
+{"places":[{"name":"纯地名(中文≤12字，禁用时间词与动词)","localName":"海外必填当地官方外语/英文精确名(含城镇名)，国内留空","area":"具体片区/街道","mapQuery":"地图精确搜索词(海外必填纯外语原名)","lat":35.01,"lng":135.76,"duration":"建议耗时","cat":"风景|户外|美食|咖啡微醺|博物馆|城市漫步|购物|运动|休闲按摩|娱乐演艺","stamina":2,"isRemote":false,"remoteTip":"若isRemote为true简述往返交通耗时否则留空","bookTip":"免预约|建议提前预约|需抢票"}]}`;
 
     const res = await callGeminiWithFallback(apiKey, models, deckPrompt, {
       expectJson: true,

@@ -1835,7 +1835,36 @@ const CastWorkspace = (() => {
               showToast(`已将「${moved}」改至 Day ${toD}`);
             }
           } : null,
-          onPickStayCandidate: !readyMode ? (sc, mode, dayNums) => applyStayCandidate(sc, mode, dayNums) : null
+          onPickStayCandidate: !readyMode ? (sc, mode, dayNums) => applyStayCandidate(sc, mode, dayNums) : null,
+          onQuickRecommendCat: !readyMode ? catObj => {
+            if (typeof AIPlanner !== 'undefined' && AIPlanner.openPlaceDeckModal) {
+              AIPlanner.openPlaceDeckModal({
+                card, ws, weather: wxCached,
+                presetCat: catObj ? catObj.key : '',
+                autoFetch: Boolean(catObj),
+                onAddPlaces: (newPlaces, targetDay) => {
+                  ws.placeDeck = ws.placeDeck || [];
+                  ws.geoCache = ws.geoCache || {};
+                  const existingNames = new Set(ws.placeDeck.map(x => x.name));
+                  newPlaces.forEach(p => {
+                    if (!existingNames.has(p.name)) { ws.placeDeck.push(p); existingNames.add(p.name); }
+                    if (p.lat != null && p.lng != null && RouteMap.isReasonableCoord(Number(p.lat), Number(p.lng), card)) {
+                      const cl = RouteMap.cleanPlaceName(p.name);
+                      const oldGeo = cl && ws.geoCache[cl];
+                      if (cl && !(oldGeo && (oldGeo.src === 'amap' || oldGeo.src === 'osm'))) {
+                        ws.geoCache[cl] = { lat: Number(p.lat), lng: Number(p.lng), localName: p.localName || '', localChecked: Boolean(p.localName), coordSys: 'wgs84', src: 'ai' };
+                      }
+                    }
+                    if (targetDay) addPlaceToDay(ws, p, targetDay);
+                  });
+                  persist();
+                  render(false, false);
+                  showToast(`已定向加入 ${newPlaces.length} 处${catObj ? `【${catObj.full}】` : ''}地点到地图`);
+                },
+                onApplyPlan: () => { deckViewMode = 'map'; deckCollapsed = false; persist(); render(true); }
+              });
+            }
+          } : null
         });
       }
       ov.querySelectorAll('[data-native-nav]').forEach(a => {
