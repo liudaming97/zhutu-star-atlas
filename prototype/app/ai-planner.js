@@ -602,9 +602,9 @@ const AIPlanner = (() => {
       : [
           { key: 'sight', ico: '📷', label: '观光参观', full: '观光与参观', promptHint: '自然风光、景区地标、博物馆古迹或老街游览' },
           { key: 'food',  ico: '🍽', label: '美食饮品', full: '美食与饮品', promptHint: '地道老字号餐厅、夜市小吃、咖啡或酒吧' },
-          { key: 'sport', ico: '⚡', label: '运动户外', full: '运动与户外', promptHint: '潜水/滑雪/网球/高尔夫/攀岩/徒步等运动户外' },
+          { key: 'sport', ico: '🏃', label: '运动户外', full: '运动与户外', promptHint: '潜水/滑雪/网球/高尔夫/攀岩/徒步等运动户外' },
           { key: 'shop',  ico: '🛍', label: '购物娱乐', full: '购物与娱乐', promptHint: '商圈百货、买手店、市集、乐园或剧场演出' },
-          { key: 'relax', ico: '🌿', label: '休闲放松', full: '休闲与放松', promptHint: '温泉私汤、SPA 按摩、足浴或疗愈放空' }
+          { key: 'relax', ico: '⛱️', label: '休闲放松', full: '休闲与放松', promptHint: '温泉私汤、SPA 按摩、足浴或疗愈放空' }
         ];
     let withSchedule = false; // false=仅推荐地点池 | true=一并安排逐日排期
     let selectedCatKey = presetCat || '';

@@ -6,9 +6,9 @@ const RouteMap = (() => {
   const PLACE_CATS = [
     { key: 'sight', ico: '📷', label: '观光参观', full: '观光与参观', color: '#22c55e', promptHint: '自然风光、景区地标、博物馆/美术馆/古迹或老街 Citywalk 游览' },
     { key: 'food',  ico: '🍽', label: '美食饮品', full: '美食与饮品', color: '#f97316', promptHint: '口碑老字号餐厅、地道夜市早市、特色小吃、咖啡馆或微醺酒吧' },
-    { key: 'sport', ico: '⚡', label: '运动户外', full: '运动与户外', color: '#eab308', promptHint: '潜水/冲浪/滑雪/网球/高尔夫/攀岩/徒步/骑行/出海等户外与运动场馆' },
+    { key: 'sport', ico: '🏃', label: '运动户外', full: '运动与户外', color: '#eab308', promptHint: '潜水/冲浪/滑雪/网球/高尔夫/攀岩/徒步/骑行/出海等户外与运动场馆' },
     { key: 'shop',  ico: '🛍', label: '购物娱乐', full: '购物与娱乐', color: '#ec4899', promptHint: '商圈百货、买手店、奥莱市集、主题乐园、剧场演出或夜游娱乐' },
-    { key: 'relax', ico: '🌿', label: '休闲放松', full: '休闲与放松', color: '#14b8a6', promptHint: '温泉私汤、SPA 按摩馆、足浴汗蒸、疗愈茶室或海滩放空' }
+    { key: 'relax', ico: '⛱️', label: '休闲放松', full: '休闲与放松', color: '#14b8a6', promptHint: '温泉私汤、SPA 按摩馆、足浴汗蒸、疗愈茶室或海滩放空' }
   ];
   const PLACE_CAT_MAP = Object.fromEntries(PLACE_CATS.map(x => [x.key, x]));
 
