@@ -224,15 +224,61 @@ const RouteMap = (() => {
       }
       return;
     }
+    if (appId === 'didi') {
+      const didiUrl = hasCoord
+        ? `https://common.diditaxi.com.cn/general/webEntry?tolat=${gcjLat.toFixed(6)}&tolng=${gcjLng.toFixed(6)}&toname=${enc(displayName)}`
+        : `https://common.diditaxi.com.cn/general/webEntry?toname=${enc(`${card.title} ${searchQuery}`)}`;
+      window.location.href = didiUrl;
+      return;
+    }
+    if (appId === 'amap_taxi') {
+      const latUse = isOverseas ? wgsLat : gcjLat;
+      const lngUse = isOverseas ? wgsLng : gcjLng;
+      const amapWeb = hasCoord
+        ? `https://uri.amap.com/navigation?to=${lngUse.toFixed(6)},${latUse.toFixed(6)},${enc(displayName)}&mode=car&callnative=1`
+        : `https://uri.amap.com/search?keyword=${enc(isOverseas ? ovQ : `${card.title} ${searchQuery}`)}&callnative=1`;
+      const scheme = env.isIOS
+        ? (hasCoord ? `iosamap://openFeature?featureName=Taxi&sourceApplication=zhutu&dlat=${latUse.toFixed(6)}&dlon=${lngUse.toFixed(6)}&dname=${enc(displayName)}&dev=0` : `iosamap://openFeature?featureName=Taxi&sourceApplication=zhutu`)
+        : (hasCoord ? `androidamap://openFeature?featureName=Taxi&sourceApplication=zhutu&dlat=${latUse.toFixed(6)}&dlon=${lngUse.toFixed(6)}&dname=${enc(displayName)}&dev=0` : `androidamap://openFeature?featureName=Taxi&sourceApplication=zhutu`);
+      launchAppWithFallback(scheme, amapWeb);
+      return;
+    }
+    if (appId === 'uber') {
+      const uberUrl = hasCoord
+        ? `https://m.uber.com/ul/?action=setPickup&pickup=my_location&dropoff[latitude]=${wgsLat.toFixed(6)}&dropoff[longitude]=${wgsLng.toFixed(6)}&dropoff[nickname]=${enc(displayName)}`
+        : `https://m.uber.com/ul/?action=setPickup&pickup=my_location&dropoff[formatted_address]=${enc(ovQ)}`;
+      window.location.href = uberUrl;
+      return;
+    }
+    if (appId === 'grab') {
+      const grabScheme = hasCoord
+        ? `grab://open?screenType=BOOKING&dropOffLatitude=${wgsLat.toFixed(6)}&dropOffLongitude=${wgsLng.toFixed(6)}&dropOffAddress=${enc(displayName)}`
+        : `grab://open?screenType=BOOKING&dropOffAddress=${enc(ovQ)}`;
+      const grabFallback = hasCoord
+        ? `https://m.uber.com/ul/?action=setPickup&pickup=my_location&dropoff[latitude]=${wgsLat.toFixed(6)}&dropoff[longitude]=${wgsLng.toFixed(6)}&dropoff[nickname]=${enc(displayName)}`
+        : webUrl;
+      launchAppWithFallback(grabScheme, grabFallback);
+      return;
+    }
+    if (appId === 'copy_addr') {
+      const copyTxt = isOverseas ? ovQ : `${card.title} ${displayName}`;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(copyTxt).then(() => {
+          if (typeof showToast === 'function') showToast(`已复制终点：${copyTxt}`);
+        }).catch(() => {});
+      }
+      return;
+    }
     window.open(webUrl, '_blank', 'noopener');
   }
 
-  function openNavChooser({ card, target, env, onPicked }) {
+  function openNavChooser({ card, target, env, mode = 'all', onPicked }) {
     const old = document.getElementById('rm-nav-sheet-ov');
     if (old) old.remove();
     const isOv = target.isOverseas;
+    const isSEA = card && card.regionId === 'sea';
     const curPref = getNavPref(isOv);
-    const opts = isOv ? [
+    const navOpts = isOv ? [
       { id: 'google', ico: '🗺', name: 'Google Maps App', sub: '海外推荐 · 原生路线导航' },
       { id: 'amap',   ico: '🧭', name: '高德地图 App',     sub: '中文界面 · 支持境外导航' },
       ...(env.isIOS ? [{ id: 'apple', ico: '🍎', name: 'Apple 地图', sub: 'iOS 系统原生秒开' }] : []),
@@ -243,6 +289,22 @@ const RouteMap = (() => {
       ...(env.isIOS ? [{ id: 'apple', ico: '🍎', name: 'Apple 地图', sub: 'iOS 系统原生秒开' }] : []),
       { id: 'web',    ico: '🌐', name: '浏览器打开网页版', sub: '不唤起第三方 App' }
     ];
+    const rideOpts = isOv ? [
+      { id: 'uber',      ico: '🚕', name: 'Uber 一键叫车',   sub: '自动预填终点坐标与当地原名' },
+      ...(isSEA ? [{ id: 'grab', ico: '🟢', name: 'Grab 打车', sub: '东南亚主力网约车 · 预填终点' }] : []),
+      { id: 'copy_addr', ico: '📋', name: '复制当地标准地址', sub: '直接粘贴到 GO / Kakao T / Yandex 等本地打车 App' }
+    ] : [
+      { id: 'didi',      ico: '🚕', name: '滴滴出行打车',     sub: '自动预填终点坐标 · 支持网页兜底' },
+      { id: 'amap_taxi', ico: '🚖', name: '高德打车（聚合）', sub: '拉起高德 App 一键比价叫车' },
+      { id: 'copy_addr', ico: '📋', name: '复制终点地址',     sub: '粘贴到任意打车软件' }
+    ];
+    const onlyRide = mode === 'ride';
+    const renderBtn = (o, isNav) => `
+      <button type="button" class="rm-ns-item ${isNav && curPref === o.id ? 'is-cur' : ''}" data-nav-pick="${o.id}" data-is-nav="${isNav ? '1' : '0'}">
+        <span class="rm-ns-ico">${o.ico}</span>
+        <span class="rm-ns-txt"><b>${o.name}</b><small>${o.sub}</small></span>
+        ${isNav && curPref === o.id ? '<em class="rm-ns-cur">当前默认</em>' : '<span class="rm-ns-arr">→</span>'}
+      </button>`;
     const ov = document.createElement('div');
     ov.id = 'rm-nav-sheet-ov';
     ov.className = 'rm-nav-sheet-ov';
@@ -250,37 +312,47 @@ const RouteMap = (() => {
       <div class="rm-nav-sheet">
         <div class="rm-ns-hd">
           <div>
-            <strong>选择导航地图 App（${isOv ? '海外' : '国内'}）</strong>
+            <strong>${onlyRide ? `一键打车前往（${isOv ? '海外' : '国内'}）` : `导航与打车（${isOv ? '海外' : '国内'}）`}</strong>
             <div class="rm-ns-sub">${escHtml(target.displayName)}${target.hasCoord ? ' · ✓ 精确坐标直达' : ''}</div>
           </div>
           <button type="button" class="rm-ns-x" id="rm-ns-x">×</button>
         </div>
-        ${env.isWeChat ? `<div class="rm-ns-wx">⚠ 当前在微信内打开，微信会拦截地图 App 唤起；如需直达 App 请点右上角「在浏览器中打开」。</div>` : ''}
-        <div class="rm-ns-list">
-          ${opts.map(o => `
-            <button type="button" class="rm-ns-item ${curPref === o.id ? 'is-cur' : ''}" data-nav-pick="${o.id}">
-              <span class="rm-ns-ico">${o.ico}</span>
-              <span class="rm-ns-txt"><b>${o.name}</b><small>${o.sub}</small></span>
-              ${curPref === o.id ? '<em class="rm-ns-cur">当前默认</em>' : '<span class="rm-ns-arr">→</span>'}
-            </button>`).join('')}
-        </div>
-        <label class="rm-ns-rem">
-          <input type="checkbox" id="rm-ns-save" checked />
-          <span>记住我的默认选择（下次点导航直接唤起，不再询问）</span>
-        </label>
+        ${env.isWeChat ? `<div class="rm-ns-wx">⚠ 当前在微信内打开，微信会拦截部分 App 唤起；如需直达 App 请点右上角「在浏览器中打开」。</div>` : ''}
+        ${!onlyRide ? `
+          <div class="rm-ns-sec">🗺 路线导航</div>
+          <div class="rm-ns-list">${navOpts.map(o => renderBtn(o, true)).join('')}</div>
+        ` : ''}
+        <div class="rm-ns-sec">🚕 一键打车</div>
+        <div class="rm-ns-list">${rideOpts.map(o => renderBtn(o, false)).join('')}</div>
+        ${!onlyRide ? `
+          <label class="rm-ns-rem">
+            <input type="checkbox" id="rm-ns-save" />
+            <span>记住我选的导航 App（下次点「导航」直接拉起，不再弹窗）</span>
+          </label>
+        ` : ''}
       </div>`;
     ov.onclick = e => { if (e.target === ov) ov.remove(); };
     ov.querySelector('#rm-ns-x').onclick = () => ov.remove();
     ov.querySelectorAll('[data-nav-pick]').forEach(btn => {
       btn.onclick = () => {
         const appId = btn.dataset.navPick;
-        const saveIt = ov.querySelector('#rm-ns-save') && ov.querySelector('#rm-ns-save').checked;
+        const isNav = btn.dataset.isNav === '1';
+        const saveIt = isNav && ov.querySelector('#rm-ns-save') && ov.querySelector('#rm-ns-save').checked;
         if (saveIt) setNavPref(isOv, appId);
         ov.remove();
-        if (onPicked) onPicked(appId);
+        if (onPicked) onPicked(appId, isNav);
       };
     });
     document.body.appendChild(ov);
+  }
+
+  function openRideHailing({ card, ws = null, query = '', localName = '', lat = null, lng = null }) {
+    const env = detectNavEnv();
+    const target = resolveNavTarget({ card, ws, query, localName, lat, lng });
+    openNavChooser({
+      card, target, env, mode: 'ride',
+      onPicked: appId => executeNavApp(appId, card, target, env)
+    });
   }
 
   function openNativeNav({ card, ws = null, query = '', localName = '', lat = null, lng = null, forceChoose = false, onPrefChanged = null }) {
@@ -1342,6 +1414,7 @@ const RouteMap = (() => {
     formatMapLabel,
     buildNavUrl,
     openNativeNav,
+    openRideHailing,
     getNavPrefLabel,
     isReasonableCoord
   };

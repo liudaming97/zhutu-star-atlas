@@ -215,6 +215,7 @@ const OnTripToday = (() => {
                 <div style="display:flex;gap:6px">
                   <button type="button" class="mini-btn" id="ot-copy-hotel">复制</button>
                   <a class="ws-ms-link" href="${buildNavUrl(card, hotel)}" data-ot-nav="${escHtml(hotel)}" target="_blank" rel="noopener">📍 回酒店导航</a>
+                  <button type="button" class="ws-ms-link" data-ot-ride="${escHtml(hotel)}" title="打车回酒店">🚕</button>
                 </div>
               </div>` : ''}
             ${transport && (curDayIdx === 0 || curDayIdx === ws.days - 1) ? `
@@ -241,7 +242,10 @@ const OnTripToday = (() => {
                         ${it.note ? `<em>${escHtml(it.note)}</em>` : ''}
                       </div>
                     </label>
-                    <a class="ws-ms-link" href="${buildNavUrl(card, it.title)}" data-ot-nav="${escHtml(it.title)}" target="_blank" rel="noopener">📍 导航</a>
+                    <div style="display:flex;gap:5px;flex-shrink:0">
+                      <a class="ws-ms-link" href="${buildNavUrl(card, it.title)}" data-ot-nav="${escHtml(it.title)}" target="_blank" rel="noopener">📍 导航</a>
+                      <button type="button" class="ws-ms-link" data-ot-ride="${escHtml(it.title)}" title="一键打车">🚕</button>
+                    </div>
                   </div>`;
               }).join('')}
             </div>
@@ -348,6 +352,15 @@ const OnTripToday = (() => {
             e.preventDefault();
             e.stopPropagation();
             RouteMap.openNativeNav({ card, ws, query: a.dataset.otNav || '' });
+          }
+        };
+      });
+      ov.querySelectorAll('[data-ot-ride]').forEach(btn => {
+        btn.onclick = e => {
+          if (typeof RouteMap !== 'undefined' && RouteMap.openRideHailing) {
+            e.preventDefault();
+            e.stopPropagation();
+            RouteMap.openRideHailing({ card, ws, query: btn.dataset.otRide || '' });
           }
         };
       });

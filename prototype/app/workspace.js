@@ -1455,6 +1455,7 @@ const CastWorkspace = (() => {
                             <span class="ws-locked-txt">${escHtml(a)}</span>
                             <span class="ws-pc-st ${im.stamina === 0 ? 'is-zero' : (im.stamina >= 5 ? 'is-high' : '')}">⚡${im.stamina}</span>
                             <a class="ws-ms-link" href="${buildPlaceNavUrl(card, a)}" data-native-nav="${escHtml(a)}" target="_blank" rel="noopener">📍 导航</a>
+                            <button type="button" class="ws-ms-link" data-ride-nav="${escHtml(a)}" title="一键打车前往">🚕</button>
                           </div>`;
                         }).join('') : `<div style="font-size:12.5px;color:#9cf5df;padding:4px 2px">✓ 本日已敲定为自由休整日</div>`}
                       </div>` : `
@@ -1528,6 +1529,7 @@ const CastWorkspace = (() => {
                                   <span class="ws-locked-txt"><strong>${escHtml(r.title)}</strong>${r.note ? ` <em style="color:#a79e8d;font-style:normal;font-size:11.5px">· ${escHtml(r.note)}</em>` : ''}</span>
                                   <span class="ws-pc-st ${im.stamina === 0 ? 'is-zero' : (im.stamina >= 5 ? 'is-high' : '')}">⚡${im.stamina}</span>
                                   <a class="ws-ms-link" href="${buildPlaceNavUrl(card, r.title)}" data-native-nav="${escHtml(r.title)}" target="_blank" rel="noopener">📍 导航</a>
+                                  <button type="button" class="ws-ms-link" data-ride-nav="${escHtml(r.title)}" title="一键打车前往">🚕</button>
                                 </div>`;
                               }).join('') : `<div style="font-size:12.5px;color:#9cf5df;padding:4px 2px">✓ 本日已敲定为自由休整日</div>`}
                             </div>` : `
@@ -1676,6 +1678,7 @@ const CastWorkspace = (() => {
                     </div>
                     <span class="ws-pc-st ${st.meta.stamina === 0 ? 'is-zero' : (st.meta.stamina >= 5 ? 'is-high' : '')}">⚡${st.meta.stamina}</span>
                     <a class="ws-ms-link" href="${buildPlaceNavUrl(card, navQ)}" data-native-nav="${escHtml(st.title)}" data-native-loc="${escHtml(locNm)}" target="_blank" rel="noopener">📍 导航</a>
+                    <button type="button" class="ws-ms-link" data-ride-nav="${escHtml(st.title)}" data-ride-loc="${escHtml(locNm)}" title="一键打车前往">🚕</button>
                   </div>`;
                 }).join('') : `<div class="ws-ready-rest">自由休整 / 随性漫步</div>`}
               </div>
@@ -1887,6 +1890,18 @@ const CastWorkspace = (() => {
               card, ws,
               query: a.dataset.nativeNav || '',
               localName: a.dataset.nativeLoc || ''
+            });
+          }
+        };
+      });
+      ov.querySelectorAll('[data-ride-nav]').forEach(btn => {
+        btn.onclick = ev => {
+          ev.stopPropagation();
+          if (typeof RouteMap !== 'undefined' && RouteMap.openRideHailing) {
+            RouteMap.openRideHailing({
+              card, ws,
+              query: btn.dataset.rideNav || '',
+              localName: btn.dataset.rideLoc || ''
             });
           }
         };
