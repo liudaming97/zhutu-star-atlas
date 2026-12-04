@@ -1835,6 +1835,38 @@ const CastWorkspace = (() => {
               showToast(`已将「${moved}」改至 Day ${toD}`);
             }
           } : null,
+          onToggleStopDay: !readyMode ? (stopInfo, targetDay, shouldAdd) => {
+            if (ws.dayLocked[targetDay] || ws.dayLocked[String(targetDay)]) {
+              showToast(`Day ${targetDay} 已敲定，请先解锁`);
+              return;
+            }
+            const cl = stopInfo.clean;
+            const deck = Array.isArray(ws.placeDeck) ? ws.placeDeck : [];
+            const dm = deck.find(p => p && (p.name === cl || RouteMap.cleanPlaceName(p.name) === cl));
+            if (shouldAdd) {
+              const targetObj = (ws.dayItems || []).find(x => Number(x.day) === targetDay) || ws.dayItems[targetDay - 1];
+              const alreadyIn = targetObj && (targetObj.anchors || []).some(a => RouteMap.cleanPlaceName(a) === cl);
+              if (alreadyIn) {
+                showToast(`「${cl}」已在 Day ${targetDay} 中`);
+                return;
+              }
+              addPlaceToDay(ws, dm || { name: cl, area: '', stamina: 2 }, targetDay);
+              persist();
+              render(false, true);
+              showToast(`已同时加入 Day ${targetDay}（多天同玩）：${cl}`);
+            } else {
+              const targetObj = (ws.dayItems || []).find(x => Number(x.day) === targetDay) || ws.dayItems[targetDay - 1];
+              if (targetObj && Array.isArray(targetObj.anchors)) {
+                targetObj.anchors = targetObj.anchors.filter(a => RouteMap.cleanPlaceName(a) !== cl);
+              }
+              if (Array.isArray(ws.jSchedule)) {
+                ws.jSchedule = ws.jSchedule.filter(r => !(Number(r.day) === targetDay && RouteMap.cleanPlaceName(r.title) === cl));
+              }
+              persist();
+              render(false, true);
+              showToast(`已从 Day ${targetDay} 移出：${cl}`);
+            }
+          } : null,
           onPickStayCandidate: !readyMode ? (sc, mode, dayNums) => applyStayCandidate(sc, mode, dayNums) : null,
           onQuickRecommendCat: !readyMode ? catObj => {
             if (typeof AIPlanner !== 'undefined' && AIPlanner.openPlaceDeckModal) {

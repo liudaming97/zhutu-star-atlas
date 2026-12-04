@@ -698,7 +698,7 @@ const RouteMap = (() => {
   }
 
   /* 挂载交互式逐日规划地图到指定容器（编辑态支持 showDeck=true 在地图上直接查看未分配活动池并点击/顺序多选分入日期，以及查看 AI 推荐住宿片区并敲定） */
-  function mount(hostEl, { card, ws, isJMode = false, showDeck = false, onPersist = null, onDayFilter = null, onAssignPlace = null, onAssignBatch = null, onMoveStop = null, onPickStayCandidate = null, onQuickRecommendCat = null }) {
+  function mount(hostEl, { card, ws, isJMode = false, showDeck = false, onPersist = null, onDayFilter = null, onAssignPlace = null, onAssignBatch = null, onMoveStop = null, onToggleStopDay = null, onPickStayCandidate = null, onQuickRecommendCat = null }) {
     if (!hostEl || typeof L === 'undefined') return null;
     if (!ws.geoCache || typeof ws.geoCache !== 'object') ws.geoCache = {};
 
@@ -903,6 +903,23 @@ const RouteMap = (() => {
 
       const nearPt = (a, b) => a && b && Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.0025;
 
+      // 预统计每个地点已排入的所有天数（支持同一地点跨多天同玩，全部视图自动聚合为多日标点防遮挡）
+      const daysByClean = new Map();
+      stops.forEach(s => {
+        if (s.skipGeo || !s.clean) return;
+        if (!daysByClean.has(s.clean)) daysByClean.set(s.clean, []);
+        const arr = daysByClean.get(s.clean);
+        if (!arr.includes(s.day)) arr.push(s.day);
+      });
+      daysByClean.forEach(arr => arr.sort((a, b) => a - b));
+      const renderedMultiClean = new Map();
+      const fmtDaySpan = arr => {
+        if (arr.length <= 1) return `D${arr[0] || 1}`;
+        const isContig = arr.every((v, i) => i === 0 || v === arr[i - 1] + 1);
+        if (isContig && arr.length >= 3) return `D${arr[0]}–D${arr[arr.length - 1]}`;
+        return arr.map(n => `D${n}`).join('·');
+      };
+
       // 2. 按天绘制标点（D1/D2… + 清洗后的地名）并检测跨区远距换宿需求
       for (let d = 1; d <= days; d++) {
         const color = DAY_COLORS[(d - 1) % DAY_COLORS.length];
@@ -948,15 +965,37 @@ const RouteMap = (() => {
           const shortNm = formatMapLabel(s.clean, 10);
           lineNodes.push({ pt, rawLat: c.lat, rawLng: c.lng, name: s.clean });
           if (!isCatDim) boundsPts.push(pt);
+
+          const assignedDays = daysByClean.get(s.clean) || [d];
+          const isMultiDay = activeDay === 0 && assignedDays.length > 1;
+          if (isMultiDay && renderedMultiClean.has(s.clean)) {
+            markersByKey.set(s.key, { marker: renderedMultiClean.get(s.clean), pt });
+            return;
+          }
+          const badgeTxt = isMultiDay ? fmtDaySpan(assignedDays) : `D${d}`;
+          const firstColor = DAY_COLORS[(assignedDays[0] - 1) % DAY_COLORS.length];
+          const lastColor = DAY_COLORS[(assignedDays[assignedDays.length - 1] - 1) % DAY_COLORS.length];
+          const pinBg = isMultiDay ? `linear-gradient(135deg,${firstColor},${lastColor})` : color;
           const pinIcon = L.divIcon({
             className: 'rm-pin-host',
-            html: `<div class="rm-pin-wrap ${isCatDim ? 'is-cat-dim' : ''}"><div class="rm-pin is-day-cat" style="background:${color};box-shadow:0 0 0 2px ${cat.color}">D${d}<em>${cat.ico}</em></div><span class="rm-pin-lbl">${cat.ico} ${escHtml(shortNm)}</span></div>`,
-            iconSize: [38, 24],
-            iconAnchor: [19, 12]
+            html: `<div class="rm-pin-wrap ${isCatDim ? 'is-cat-dim' : ''}"><div class="rm-pin is-day-cat ${isMultiDay ? 'is-multi-day' : ''}" style="background:${pinBg};box-shadow:0 0 0 2px ${cat.color}">${badgeTxt}<em>${cat.ico}</em></div><span class="rm-pin-lbl">${cat.ico} ${escHtml(shortNm)}</span></div>`,
+            iconSize: [isMultiDay ? 56 : 38, 24],
+            iconAnchor: [isMultiDay ? 28 : 19, 12]
           });
           const locNm = (c && c.localName) || '';
           const navQ = (card.regionId !== 'china' && locNm) ? locNm : (s.mapQuery || s.clean);
-          const moveBarHtml = onMoveStop ? `
+          const dayHeadTxt = assignedDays.length > 1 ? `Day ${assignedDays.join(' · ')}（多天游玩）` : `Day ${d}${s.time ? ` · ${escHtml(s.time)}` : ''}`;
+          const dayBarHtml = onToggleStopDay ? `
+            <div class="rm-pop-assign">
+              <span>排入天数（可多选）：</span>
+              ${Array.from({ length: days }, (_, di) => {
+                const dn = di + 1;
+                const isIn = assignedDays.includes(dn);
+                const lk = !!(ws.dayLocked && (ws.dayLocked[dn] || ws.dayLocked[String(dn)]));
+                const dc = DAY_COLORS[di % DAY_COLORS.length];
+                return `<button type="button" class="rm-pop-day-btn ${lk ? 'is-lk' : (isIn ? 'is-checked' : 'is-add')}" data-rm-toggle-day="${encodeURIComponent(s.clean)}|${encodeURIComponent(s.label)}|${dn}|${isIn ? '0' : '1'}" style="border-color:${dc};${isIn && !lk ? `background:${dc};color:#08101b` : ''}" ${lk ? 'disabled' : ''}>${lk ? '🔒' : (isIn ? '✓' : '＋')}D${dn}</button>`;
+              }).join('')}
+            </div>` : (onMoveStop ? `
             <div class="rm-pop-assign">
               <span>改到：</span>
               ${Array.from({ length: days }, (_, di) => {
@@ -966,10 +1005,11 @@ const RouteMap = (() => {
                 const dc = DAY_COLORS[di % DAY_COLORS.length];
                 return `<button type="button" class="rm-pop-day-btn ${lk ? 'is-lk' : 'is-fill'}" data-rm-move="${d}:${s.idx}:${dn}" style="border-color:${dc};background:${lk ? '' : dc}" ${lk ? 'disabled' : ''}>${lk ? '🔒' : ''}D${dn}</button>`;
               }).join('')}
-            </div>` : '';
-          const mk = L.marker(pt, { icon: pinIcon, zIndexOffset: isCatDim ? 20 : 180 })
-            .bindPopup(`<div class="rm-pop"><strong style="color:${color}">Day ${d}${s.time ? ` · ${escHtml(s.time)}` : ''} · <em style="font-style:normal;color:${cat.color}">${cat.ico} ${cat.full}</em></strong><span>${escHtml(s.label)}</span>${locNm ? `<div class="rm-pop-local">${escHtml(locNm)}</div>` : ''}${moveBarHtml}<a href="${buildNavUrl(card, navQ)}" target="_blank" rel="noopener">📍 打开导航</a></div>`);
+            </div>` : '');
+          const mk = L.marker(pt, { icon: pinIcon, zIndexOffset: isCatDim ? 20 : (isMultiDay ? 210 : 180) })
+            .bindPopup(`<div class="rm-pop"><strong style="color:${color}">${dayHeadTxt} · <em style="font-style:normal;color:${cat.color}">${cat.ico} ${cat.full}</em></strong><span>${escHtml(s.label)}</span>${locNm ? `<div class="rm-pop-local">${escHtml(locNm)}</div>` : ''}${dayBarHtml}<a href="${buildNavUrl(card, navQ)}" target="_blank" rel="noopener">📍 打开导航</a></div>`);
           mk.addTo(layerGroup);
+          if (isMultiDay) renderedMultiClean.set(s.clean, mk);
           markersByKey.set(s.key, { marker: mk, pt });
           labelEntries.push({ marker: mk, pt, nameLen: shortNm.length });
         });
@@ -1301,6 +1341,20 @@ const RouteMap = (() => {
           multiMode = true;
           if (!selectedPoolIdx.includes(pi)) selectedPoolIdx.push(pi);
           redrawLayers(false);
+        };
+      });
+      popEl.querySelectorAll('[data-rm-toggle-day]').forEach(btn => {
+        btn.onclick = ev => {
+          ev.stopPropagation();
+          const [encCl, encLbl, dnStr, addFlag] = String(btn.dataset.rmToggleDay || '').split('|');
+          const cl = decodeURIComponent(encCl || '');
+          const lbl = decodeURIComponent(encLbl || '');
+          const dn = Number(dnStr);
+          const shouldAdd = addFlag === '1';
+          if (onToggleStopDay && cl && dn >= 1) {
+            map.closePopup();
+            onToggleStopDay({ clean: cl, label: lbl }, dn, shouldAdd);
+          }
         };
       });
       popEl.querySelectorAll('[data-rm-move]').forEach(btn => {

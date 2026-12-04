@@ -2132,3 +2132,8 @@ body.ws-open #map-bg-wrap { visibility: hidden !important; }
   position: absolute; top: 2px; right: 2px; width: 18px; height: 18px; border-radius: 50%; border: none;
   background: rgba(6, 10, 20, 0.78); color: #fda4af; font-size: 12px; line-height: 1; cursor: pointer;
 }
+
+/* 多天同玩聚合标点与多选天数按钮 */
+.rm-pin.is-multi-day { min-width: 52px; padding: 0 7px; letter-spacing: -0.02em; }
+.rm-pop-day-btn.is-checked { font-weight: 800; box-shadow: 0 0 0 1px rgba(255,255,255,0.28); }
+.rm-pop-day-btn.is-add { background: rgba(15, 23, 42, 0.72); color: #e2e8f0; border-style: dashed; }
