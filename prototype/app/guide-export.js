@@ -63,11 +63,16 @@ const TripGuideExport = (() => {
       let seqNo = 0;
       const dStops = stops.filter(s => s.day === d).map(s => {
         const meta = s.skipGeo ? { coord: null, localName: '' } : lookupMeta(s.clean, s.seedLat, s.seedLng);
-        const c = meta.coord;
+        const ent = (RM && RM.getNavEntry) ? RM.getNavEntry(ws, s.clean) : null;
+        const entDisp = ent ? (isOverseas ? (ent.entryLocalName || ent.entryQuery) : ent.entryQuery) : '';
+        const c = (ent && ent.lat != null && ent.lng != null && RM && RM.isReasonableCoord(Number(ent.lat), Number(ent.lng), card, true))
+          ? { lat: Number(ent.lat), lng: Number(ent.lng), coordSys: ent.coordSys || 'wgs84' }
+          : meta.coord;
         const seq = c ? (++seqNo) : 0;
-        const navQ = (isOverseas && meta.localName) ? meta.localName : (s.mapQuery || s.clean);
+        const navQ = entDisp || ((isOverseas && meta.localName) ? meta.localName : (s.mapQuery || s.clean));
         return {
           seq, title: s.label, clean: s.clean, localName: meta.localName,
+          entryQuery: entDisp,
           time: s.time || '', coord: c, skipGeo: Boolean(s.skipGeo),
           navUrl: RM ? RM.buildNavUrl(card, navQ) : ''
         };
@@ -493,7 +498,10 @@ const TripGuideExport = (() => {
         ctx.font = '600 19px "PingFang SC","Microsoft YaHei",sans-serif';
         const titleLines = wrapTextLines(ctx, st.title, availW, 3);
         let localLines = [];
-        if (st.localName) {
+        if (st.entryQuery) {
+          ctx.font = '500 14.5px "PingFang SC","Microsoft YaHei",sans-serif';
+          localLines = wrapTextLines(ctx, `🚪 打车定位：${st.entryQuery}`, availW, 2);
+        } else if (st.localName) {
           ctx.font = '500 14.5px -apple-system,"Segoe UI",sans-serif';
           localLines = wrapTextLines(ctx, st.localName, availW, 2);
         }
@@ -660,8 +668,8 @@ const TripGuideExport = (() => {
           ry += titleLines.length * 26;
 
           if (localLines.length) {
-            ctx.fillStyle = '#7dd3fc';
-            ctx.font = '500 14.5px -apple-system,"Segoe UI",sans-serif';
+            ctx.fillStyle = st.entryQuery ? '#5eead4' : '#7dd3fc';
+            ctx.font = st.entryQuery ? '500 14.5px "PingFang SC","Microsoft YaHei",sans-serif' : '500 14.5px -apple-system,"Segoe UI",sans-serif';
             localLines.forEach((line, li) => {
               ctx.fillText(line, txStart, ry + li * 20 - 2);
             });
@@ -714,6 +722,7 @@ const TripGuideExport = (() => {
       dl.stops.forEach((st, i) => {
         const prefix = st.seq > 0 ? `${st.seq}. ` : '· ';
         lines.push(`  ${prefix}${st.time ? `${st.time} ` : ''}${st.localName ? `${st.localName}（${st.title}）` : st.title}`);
+        if (st.entryQuery) lines.push(`    🚪 打车定位：${st.entryQuery}`);
         if (dl.legs[i]) lines.push(`    ↓ 直线约 ${dl.legs[i].distTxt}（建议${dl.legs[i].mode}）`);
       });
       if (dl.farStayNote) lines.push(`  🏨 换宿提示：${dl.farStayNote}`);
@@ -744,7 +753,8 @@ const TripGuideExport = (() => {
                     ${st.seq > 0 ? `<span class="st-seq" style="background:${dl.color}">${st.seq}</span>` : `<span class="st-dot" style="border-color:${dl.color}"></span>`}
                     <div>
                       <strong>${st.time ? `<em>${escHtml(st.time)}</em> ` : ''}${escHtml(st.title)}</strong>
-                      ${st.localName ? `<div class="st-loc">${escHtml(st.localName)}</div>` : ''}
+                      ${st.entryQuery ? `<div class="st-loc" style="color:#0f766e;font-weight:600">🚪 打车定位：${escHtml(st.entryQuery)}</div>` : ''}
+                      ${st.localName && st.localName !== st.entryQuery ? `<div class="st-loc">${escHtml(st.localName)}</div>` : ''}
                     </div>
                   </div>
                   ${st.navUrl ? `<a href="${st.navUrl}" target="_blank" rel="noopener">📍导航</a>` : ''}

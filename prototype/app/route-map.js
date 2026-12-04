@@ -162,22 +162,39 @@ const RouteMap = (() => {
     } catch (_) {}
   }
 
+  function getNavEntry(ws, rawName) {
+    if (!ws || !ws.navEntries || typeof ws.navEntries !== 'object') return null;
+    const raw = String(rawName || '').trim();
+    const cl = cleanPlaceName(raw) || raw;
+    return ws.navEntries[cl] || ws.navEntries[raw] || null;
+  }
+
   function resolveNavTarget({ card, ws, query, localName, lat, lng }) {
     const isOverseas = card.regionId !== 'china';
     const raw = String(query || '').trim();
     const cl = cleanPlaceName(raw) || raw;
+    const ent = getNavEntry(ws, raw);
     const gc = (ws && ws.geoCache && (ws.geoCache[cl] || ws.geoCache[raw])) || null;
     const dm = (ws && Array.isArray(ws.placeDeck))
       ? ws.placeDeck.find(p => p && (p.name === cl || cleanPlaceName(p.name) === cl || raw.includes(p.name))) : null;
-    const locNm = String(localName || (gc && gc.localName) || (dm && dm.localName) || '').trim();
-    const rLat = Number.isFinite(Number(lat)) ? Number(lat) : (gc && Number.isFinite(Number(gc.lat)) ? Number(gc.lat) : (dm && Number.isFinite(Number(dm.lat)) ? Number(dm.lat) : null));
-    const rLng = Number.isFinite(Number(lng)) ? Number(lng) : (gc && Number.isFinite(Number(gc.lng)) ? Number(gc.lng) : (dm && Number.isFinite(Number(dm.lng)) ? Number(dm.lng) : null));
-    const hasCoord = rLat != null && rLng != null && isReasonableCoord(rLat, rLng, card);
-    const coordSys = (gc && gc.coordSys) || 'wgs84';
+    const locNm = String((ent && ent.entryLocalName) || localName || (gc && gc.localName) || (dm && dm.localName) || '').trim();
+    const useManualGc = Boolean(gc && gc.src === 'manual' && Number.isFinite(Number(gc.lat)) && Number.isFinite(Number(gc.lng)));
+    const useEntCoord = !useManualGc && Boolean(ent && ent.lat != null && ent.lng != null && Number.isFinite(Number(ent.lat)) && Number.isFinite(Number(ent.lng)));
+    const rLat = useEntCoord ? Number(ent.lat)
+      : (lat != null && Number.isFinite(Number(lat)) ? Number(lat)
+        : (gc && Number.isFinite(Number(gc.lat)) ? Number(gc.lat)
+          : (dm && dm.lat != null && Number.isFinite(Number(dm.lat)) ? Number(dm.lat) : null)));
+    const rLng = useEntCoord ? Number(ent.lng)
+      : (lng != null && Number.isFinite(Number(lng)) ? Number(lng)
+        : (gc && Number.isFinite(Number(gc.lng)) ? Number(gc.lng)
+          : (dm && dm.lng != null && Number.isFinite(Number(dm.lng)) ? Number(dm.lng) : null)));
+    const hasCoord = rLat != null && rLng != null && isReasonableCoord(rLat, rLng, card, true);
+    const coordSys = useEntCoord ? (ent.coordSys || 'wgs84') : ((gc && gc.coordSys) || (dm && dm.coordSys) || 'wgs84');
     const gcj = hasCoord ? toDisplayCoord(rLat, rLng, !isOverseas, coordSys) : null;
-    const displayName = isOverseas ? (locNm || cl || raw) : (cl || raw);
-    const searchQuery = isOverseas ? (locNm || (dm && dm.mapQuery) || cl || raw) : (cl || raw);
-    return { isOverseas, raw, cl, locNm, displayName, searchQuery, hasCoord, wgsLat: rLat, wgsLng: rLng, gcjLat: gcj ? gcj[0] : null, gcjLng: gcj ? gcj[1] : null };
+    const entQ = ent && String(ent.entryQuery || '').trim();
+    const displayName = isOverseas ? (locNm || entQ || cl || raw) : (entQ || cl || raw);
+    const searchQuery = isOverseas ? (locNm || entQ || (dm && dm.mapQuery) || cl || raw) : (entQ || cl || raw);
+    return { isOverseas, raw, cl, locNm, entryQuery: entQ || '', displayName, searchQuery, hasCoord, wgsLat: rLat, wgsLng: rLng, gcjLat: gcj ? gcj[0] : null, gcjLng: gcj ? gcj[1] : null };
   }
 
   function launchAppWithFallback(schemeUrl, fallbackUrl) {
@@ -988,7 +1005,6 @@ const RouteMap = (() => {
             iconAnchor: [isMultiDay ? 28 : 19, 12]
           });
           const locNm = (c && c.localName) || '';
-          const navQ = (card.regionId !== 'china' && locNm) ? locNm : (s.mapQuery || s.clean);
           const dayHeadTxt = assignedDays.length > 1 ? `Day ${assignedDays.join(' · ')}（多天游玩）` : `Day ${d}${s.time ? ` · ${escHtml(s.time)}` : ''}`;
           const dayBarHtml = onToggleStopDay ? `
             <div class="rm-pop-assign">
@@ -1011,9 +1027,13 @@ const RouteMap = (() => {
                 return `<button type="button" class="rm-pop-day-btn ${lk ? 'is-lk' : 'is-fill'}" data-rm-move="${d}:${s.idx}:${dn}" style="border-color:${dc};background:${lk ? '' : dc}" ${lk ? 'disabled' : ''}>${lk ? '🔒' : ''}D${dn}</button>`;
               }).join('')}
             </div>` : '');
+          const ent = getNavEntry(ws, s.clean);
+          const entTxt = ent ? (card.regionId !== 'china' ? (ent.entryLocalName || ent.entryQuery) : ent.entryQuery) : '';
+          const navQ = entTxt || ((card.regionId !== 'china' && locNm) ? locNm : (s.mapQuery || s.clean));
+          const entHtml = entTxt ? `<div style="font-size:11.5px;color:#0f766e;font-weight:600">🚪 打车定位：${escHtml(entTxt)}</div>` : '';
           const approxTip = isApprox ? `<div style="font-size:11px;color:#d97706">⚠ 估算位置（可点下方手动校准）</div>` : '';
           const mk = L.marker(pt, { icon: pinIcon, zIndexOffset: isCatDim ? 20 : (isMultiDay ? 210 : 180) })
-            .bindPopup(`<div class="rm-pop"><strong style="color:${color}">${dayHeadTxt} · <em style="font-style:normal;color:${cat.color}">${cat.ico} ${cat.full}</em></strong><span>${escHtml(s.label)}</span>${locNm ? `<div class="rm-pop-local">${escHtml(locNm)}</div>` : ''}${approxTip}${dayBarHtml}<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><a href="${buildNavUrl(card, navQ)}" target="_blank" rel="noopener">📍 打开导航</a><button type="button" class="rm-pop-day-btn" data-rm-pick-coord="${encodeURIComponent(s.clean)}|${encodeURIComponent(s.label)}" style="font-size:11px;padding:2px 7px;border-color:#94a3b8;color:#334155">🎯 点图校准</button></div></div>`);
+            .bindPopup(`<div class="rm-pop"><strong style="color:${color}">${dayHeadTxt} · <em style="font-style:normal;color:${cat.color}">${cat.ico} ${cat.full}</em></strong><span>${escHtml(s.label)}</span>${locNm ? `<div class="rm-pop-local">${escHtml(locNm)}</div>` : ''}${entHtml}${approxTip}${dayBarHtml}<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><a href="${buildNavUrl(card, navQ)}" target="_blank" rel="noopener">📍 打开导航</a><button type="button" class="rm-pop-day-btn" data-rm-pick-coord="${encodeURIComponent(s.clean)}|${encodeURIComponent(s.label)}" style="font-size:11px;padding:2px 7px;border-color:#94a3b8;color:#334155">🎯 点图校准</button></div></div>`);
           mk.addTo(layerGroup);
           if (isMultiDay) renderedMultiClean.set(s.clean, mk);
           markersByKey.set(s.key, { marker: mk, pt });
@@ -1655,6 +1675,7 @@ const RouteMap = (() => {
     buildNavUrl,
     openNativeNav,
     openRideHailing,
+    getNavEntry,
     getNavPrefLabel,
     PLACE_CATS,
     inferPlaceCategory,

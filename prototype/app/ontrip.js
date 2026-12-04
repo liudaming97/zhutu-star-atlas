@@ -263,6 +263,8 @@ const OnTripToday = (() => {
             <div class="ot-item-list">
               ${items.map(it => {
                 const cl = (typeof RouteMap !== 'undefined' && RouteMap.cleanPlaceName) ? (RouteMap.cleanPlaceName(it.title) || it.title) : it.title;
+                const ent = (typeof RouteMap !== 'undefined' && RouteMap.getNavEntry) ? RouteMap.getNavEntry(ws, it.title) : null;
+                const entDisp = ent ? (card.regionId !== 'china' ? (ent.entryLocalName || ent.entryQuery) : ent.entryQuery) : '';
                 const actShort = summarizeActivity(it);
                 const spotPhs = getSpotPhotos(it);
                 const hasPh = spotPhs.length > 0;
@@ -272,10 +274,11 @@ const OnTripToday = (() => {
                     <div class="ot-spot-left">
                       <strong class="ot-spot-name">${escHtml(cl)}</strong>
                       <span class="ot-spot-act">✦ ${escHtml(actShort)}</span>
+                      ${entDisp ? `<span style="font-size:11px;color:#7ef2d6;line-height:1.35">🚪 打车定位：${escHtml(entDisp)}</span>` : ''}
                     </div>
                     <div class="ot-spot-right">
                       <div class="ot-spot-mini-row">
-                        <a class="ot-mini-act" href="${buildNavUrl(card, cl)}" data-ot-nav="${escHtml(cl)}" target="_blank" rel="noopener">📍 导航</a>
+                        <a class="ot-mini-act" href="${buildNavUrl(card, entDisp || cl)}" data-ot-nav="${escHtml(cl)}" target="_blank" rel="noopener">📍 导航</a>
                         <button type="button" class="ot-mini-act is-ride" data-ot-ride="${escHtml(cl)}" title="一键打车">🚕 打车</button>
                       </div>
                       <label class="ot-spot-upload ${hasPh ? 'is-filled' : ''}" title="上传该景点照片（自动带地名标识进档案）">

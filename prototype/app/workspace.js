@@ -407,12 +407,14 @@ const CastWorkspace = (() => {
     const cleanName = raw => (RM && RM.cleanPlaceName) ? (RM.cleanPlaceName(raw) || String(raw || '').trim()) : String(raw || '').trim();
     const resolveCopyName = raw => {
       const cl = cleanName(raw);
+      const ent = (RM && RM.getNavEntry) ? RM.getNavEntry(ws, raw) : null;
       const dm = deck.find(p => p && (p.name === cl || cleanName(p.name) === cl || String(raw || '').includes(p.name))) || null;
       const gc = geoCache[cl] || geoCache[String(raw || '').trim()] || null;
-      const locNm = String((gc && gc.localName) || (dm && dm.localName) || '').trim();
+      const locNm = String((ent && ent.entryLocalName) || (gc && gc.localName) || (dm && dm.localName) || '').trim();
+      const entQ = ent && String(ent.entryQuery || '').trim();
       const navCopy = isOverseas
-        ? (locNm || (dm && dm.mapQuery) || cl)
-        : (cl.includes(card.title) ? cl : `${card.title} ${cl}`);
+        ? (locNm || entQ || (dm && dm.mapQuery) || cl)
+        : (entQ ? (entQ.includes(card.title) ? entQ : `${card.title} ${entQ}`) : (cl.includes(card.title) ? cl : `${card.title} ${cl}`));
       return { cl, navCopy };
     };
 
@@ -1710,17 +1712,20 @@ const CastWorkspace = (() => {
               <div class="ws-ready-stops">
                 ${stopsList.length ? stopsList.map((st, si) => {
                   const cl = (typeof RouteMap !== 'undefined' && RouteMap.cleanPlaceName) ? RouteMap.cleanPlaceName(st.title) : st.title;
+                  const ent = (typeof RouteMap !== 'undefined' && RouteMap.getNavEntry) ? RouteMap.getNavEntry(ws, st.title) : null;
                   const gc = ws.geoCache && ws.geoCache[cl];
                   const dm = (ws.placeDeck || []).find(p => p && (p.name === cl || st.title.includes(p.name)));
-                  const locNm = card.regionId !== 'china' ? String((gc && gc.localName) || (dm && dm.localName) || '').trim() : '';
-                  const navQ = locNm ? locNm : `${card.title} ${st.title}`;
+                  const locNm = card.regionId !== 'china' ? String((ent && ent.entryLocalName) || (gc && gc.localName) || (dm && dm.localName) || '').trim() : '';
+                  const entDisp = ent ? (card.regionId !== 'china' ? (ent.entryLocalName || ent.entryQuery) : ent.entryQuery) : '';
+                  const navQ = entDisp || (locNm ? locNm : `${card.title} ${st.title}`);
                   return `
                   <div class="ws-ready-stop" data-map-focus="${dayNum}:${si}" title="点击在地图上定位该地点">
                     <i class="ws-ready-dot" style="background:${dc}"></i>
                     ${st.time ? `<span class="tut-time-tag">${st.time}</span>` : ''}
                     <div class="ws-ready-stop-txt">
                       <strong>${escHtml(st.title)}</strong>
-                      ${locNm ? `<span class="ws-ready-local">${escHtml(locNm)}</span>` : ''}
+                      ${entDisp ? `<span style="display:block;font-size:11.5px;color:#7ef2d6;margin-top:2px">🚪 打车定位：${escHtml(entDisp)}</span>` : ''}
+                      ${locNm && locNm !== entDisp ? `<span class="ws-ready-local">${escHtml(locNm)}</span>` : ''}
                       ${st.note ? `<em>${escHtml(st.note)}</em>` : ''}
                     </div>
                     <span class="ws-pc-st ${st.meta.stamina === 0 ? 'is-zero' : (st.meta.stamina >= 5 ? 'is-high' : '')}">⚡${st.meta.stamina}</span>
@@ -1737,6 +1742,7 @@ const CastWorkspace = (() => {
             <span>📅 ${formatCNDate(ws.startDate)}–${endDateShort} · ${ws.days}天${Math.max(1, ws.days - 1)}晚 · ${ws.companions.mode}${ws.companions.count}人</span>
             <span>✈ ${escHtml(inferOriginRoute(card, ws))}</span>
             ${hotelTxt ? `<span>🏨 ${escHtml(hotelTxt)} <a class="ws-ms-link" href="${buildPlaceNavUrl(card, hotelTxt)}" data-native-nav="${escHtml(hotelTxt)}" target="_blank" rel="noopener">导航</a></span>` : ''}
+            <button type="button" class="ws-btn-secondary ws-export-inline" id="ws-refine-entry-btn" title="AI 精修大型景区具体打车与导航入口">🚪 ${ws.navEntries && Object.keys(ws.navEntries).length ? `入口已精修(${Object.keys(ws.navEntries).length})` : '精修景区入口'}</button>
             <button type="button" class="ws-btn-secondary ws-export-inline" id="ws-nav-pref-btn" title="切换手机端默认拉起的地图 App">🧭 ${typeof RouteMap !== 'undefined' && RouteMap.getNavPrefLabel ? RouteMap.getNavPrefLabel(card) : '选地图App'}</button>
             <button type="button" class="ws-btn-secondary ws-export-inline" id="ws-ready-export">📄 导出攻略</button>
           </div>
@@ -2072,15 +2078,43 @@ const CastWorkspace = (() => {
       const mLit = ov.querySelector('#ws-menu-lit');
       if (mLit) mLit.onclick = triggerLightUp;
 
+      const refineEntryBtn = ov.querySelector('#ws-refine-entry-btn');
+      if (refineEntryBtn) refineEntryBtn.onclick = () => {
+        if (typeof AIPlanner !== 'undefined' && AIPlanner.openEntryRefineModal) {
+          AIPlanner.openEntryRefineModal({
+            card, ws,
+            confirmLabel: '✓ 保存入口定位',
+            onApplied: cnt => {
+              persist();
+              render(false);
+              showToast(cnt > 0 ? `✓ 已精修 ${cnt} 处景区打车入口` : '✓ 入口核验完成');
+            }
+          });
+        }
+      };
       const finAllBtn = ov.querySelector('#ws-finalize-all-btn');
       if (finAllBtn) finAllBtn.onclick = () => {
-        ws.dayLocked = ws.dayLocked || {};
-        for (let d = 1; d <= ws.days; d++) ws.dayLocked[d] = true;
-        pickedPlace = null;
-        activeTab = 'timeline';
-        persist();
-        render(true);
-        showToast(`✓ 已敲定全部 ${ws.days} 天行程，进入筹备清单`);
+        const goTimeline = (refinedCnt = 0) => {
+          ws.dayLocked = ws.dayLocked || {};
+          for (let d = 1; d <= ws.days; d++) ws.dayLocked[d] = true;
+          pickedPlace = null;
+          activeTab = 'timeline';
+          persist();
+          render(true);
+          showToast(refinedCnt > 0
+            ? `✓ 已敲定全部 ${ws.days} 天行程并精修 ${refinedCnt} 处景区入口`
+            : `✓ 已敲定全部 ${ws.days} 天行程，进入筹备清单`);
+        };
+        if (typeof AIPlanner !== 'undefined' && AIPlanner.openEntryRefineModal) {
+          AIPlanner.openEntryRefineModal({
+            card, ws,
+            confirmLabel: '✓ 应用入口并进入筹备清单',
+            onApplied: cnt => goTimeline(cnt),
+            onSkip: () => goTimeline(0)
+          });
+        } else {
+          goTimeline(0);
+        }
       };
 
       const editSetupBtn = ov.querySelector('#ws-edit-setup');

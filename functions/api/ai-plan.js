@@ -483,7 +483,7 @@ function normGeoText(s) {
   return String(s || '').toLowerCase().replace(/[\s\-_·,，。()（）【】'"`]+/g, '');
 }
 
-function scoreGeoCandidate(targetName, candName, distKm, maxKm, cityBlock = []) {
+function scoreGeoCandidate(targetName, candName, distKm, maxKm, cityBlock = [], allowEntrance = false) {
   const a = normGeoText(targetName);
   const b = normGeoText(candName);
   if (!a || !b) return { nameScore: 0, total: 0 };
@@ -505,7 +505,13 @@ function scoreGeoCandidate(targetName, candName, distKm, maxKm, cityBlock = []) 
       if (bgHit > 0 && bgHit / totalBg >= 0.4) nameScore = Math.round((bgHit / totalBg) * 36);
     }
   }
-  if (/停车场|洗手间|卫生间|公厕|售票处|公交站|地铁口|出入口|入口|出口|ATM|快递|加油站|Parking|Toilet|Bus Stop/i.test(String(candName || ''))) {
+  const rawCand = String(candName || '');
+  if (allowEntrance) {
+    if (/洗手间|卫生间|公厕|ATM|快递|加油站|Toilet/i.test(rawCand)) nameScore -= 28;
+    if (/大门|南门|北门|东门|西门|正门|入口|游客中心|游客服务中心|换乘中心|集散中心|售票处|索道|缆车站|码头|Entrance|Gate|Visitor Center|Terminal/i.test(rawCand)) {
+      nameScore += 12;
+    }
+  } else if (/停车场|洗手间|卫生间|公厕|售票处|公交站|地铁口|出入口|入口|出口|ATM|快递|加油站|Parking|Toilet|Bus Stop/i.test(rawCand)) {
     nameScore -= 28;
   }
   const distScore = (Number.isFinite(distKm) && maxKm > 0) ? Math.max(0, Math.round((1 - Math.min(distKm, maxKm) / maxKm) * 18)) : 0;
@@ -516,6 +522,7 @@ async function verifyPlacesGeoBatch(rawItems, ctx, env) {
   const dest = String(ctx.dest || '').trim();
   const localDest = String(ctx.localDest || '').trim();
   const isOverseas = Boolean(ctx.isOverseas || localDest);
+  const allowEntrance = Boolean(ctx.allowEntrance);
   const cLat = Number(ctx.centerLat), cLng = Number(ctx.centerLng);
   const hasCenter = Number.isFinite(cLat) && Number.isFinite(cLng);
   const rawRadDeg = Number(ctx.geoRadiusDeg);
@@ -557,10 +564,10 @@ async function verifyPlacesGeoBatch(rawItems, ctx, env) {
           const lat = Number(latStr), lng = Number(lngStr);
           const chk = checkCoord(lat, lng, isRemote);
           if (!chk.ok) continue;
-          const { nameScore, total } = scoreGeoCandidate(name, p.name || '', chk.km, chk.maxKm, cityBlock);
-          if (nameScore >= 20 && (!best || total > best.sc)) best = { lat, lng, coordSys: 'gcj02', src: 'amap', sc: total };
+          const { nameScore, total } = scoreGeoCandidate(name, p.name || '', chk.km, chk.maxKm, cityBlock, allowEntrance);
+          if (nameScore >= 20 && (!best || total > best.sc)) best = { lat, lng, coordSys: 'gcj02', src: 'amap', sc: total, matchedName: p.name || '' };
         }
-        return best ? { lat: best.lat, lng: best.lng, coordSys: 'gcj02', src: 'amap' } : null;
+        return best ? { lat: best.lat, lng: best.lng, coordSys: 'gcj02', src: 'amap', matchedName: best.matchedName } : null;
       } catch (_) { return null; }
     };
     return (await runSearch(name, true)) || (await runSearch(`${cityHint} ${name}`, false));
@@ -609,7 +616,7 @@ async function verifyPlacesGeoBatch(rawItems, ctx, env) {
           if (!chk.ok) continue;
           const props = f.properties || {};
           const nm = props.name || props.street || '';
-          const { nameScore, total } = scoreGeoCandidate(targetName, nm, chk.km, chk.maxKm, cityBlock);
+          const { nameScore, total } = scoreGeoCandidate(targetName, nm, chk.km, chk.maxKm, cityBlock, allowEntrance);
           if (nameScore >= 20) cands.push({ lat, lng, coordSys: 'wgs84', src: 'osm', sc: total });
         }
       }
@@ -637,7 +644,7 @@ async function verifyPlacesGeoBatch(rawItems, ctx, env) {
           const chk = checkCoord(lat, lng, isRemote);
           if (!chk.ok) continue;
           const nm = String(it.name || (it.display_name || '').split(',')[0] || '');
-          const { nameScore, total } = scoreGeoCandidate(targetName, nm, chk.km, chk.maxKm, cityBlock);
+          const { nameScore, total } = scoreGeoCandidate(targetName, nm, chk.km, chk.maxKm, cityBlock, allowEntrance);
           if (nameScore >= 20) cands.push({ lat, lng, coordSys: 'wgs84', src: 'osm', sc: total });
         }
       }
@@ -907,6 +914,91 @@ export async function onRequestPost({ request, env }) {
 
     const list = places.map(nm => resultMap.get(nm)).filter(Boolean);
     return jsonResp({ ok: true, hasAmap: firstPass.hasAmap, coords: list });
+  }
+
+  // 3.65 景区/目的地真实打车入口精修模式（区分大型景区与单体建筑，AI 给出精确入园/落客关键词后，立即走高德/OSM 入口加权真坐标校验）
+  if (body.mode === 'refine_entries') {
+    const dest = String(body.destination || '').trim();
+    const localDest = String(body.localDest || '').trim();
+    const isOverseas = Boolean(body.isOverseas || localDest);
+    const destLabel = isOverseas && localDest ? `${localDest}（中文参考：${dest}）` : dest;
+    const hotel = String(body.hotel || '').trim();
+    const stops = Array.isArray(body.stops)
+      ? body.stops.map(s => ({
+          name: String((typeof s === 'string' ? s : s && s.name) || '').trim(),
+          localName: String((typeof s === 'object' && s && s.localName) || '').trim(),
+          day: Number((typeof s === 'object' && s && s.day) || 0),
+          isRemote: Boolean(typeof s === 'object' && s && s.isRemote)
+        })).filter(x => x.name).slice(0, 24)
+      : [];
+    if (!dest || !stops.length) return jsonResp({ ok: false, msg: '缺少目的地或日程地点' }, 400);
+
+    const stopLines = stops.map((s, i) => `${i + 1}. ${s.name}${s.localName ? ` (${s.localName})` : ''}${s.day ? ` [Day ${s.day}]` : ''}`).join('\n');
+    const entryPrompt = `你是精通实地打车与入园动线的旅行交通顾问。用户已敲定【${destLabel}】行程${hotel ? `（下榻酒店/片区：${hotel}）` : ''}，请检查以下日程地点，识别出哪些是「大型景区/公园/古镇/保护区/山岳/大博物馆/度假区」（地图直接搜景区名容易定到景区中心或荒野），并给出**打车/导航软件应搜索的最准确具体入口/落客点关键词**。
+
+【已敲定日程地点】
+${stopLines}
+
+【严格规则】
+1. 精准区分，绝不强凑：
+   - **需要精修（needsRefine: true）**：大型自然景区、湿地/保护区、古镇古城、大型公园、山岳峡谷、多入口大型博物馆/宫殿/乐园等。请给出游客最常打车/检票入园的真实入口名称（如：拙政园 → 拙政园游客中心、黄山 → 黄山风景区南大门换乘中心、大丰麋鹿保护区 → 中华麋鹿园游客中心、西湖灵隐 → 灵隐飞来峰景区售票处、卢浮宫 → 卢浮宫金字塔主入口）。
+   - **无需精修（needsRefine: false）**：具体单体餐厅、咖啡馆、商场、独立小店、酒店、明确街道/夜市等本身就是精确门牌或单入口的地点，保持原名即可。
+2. 关键词必须是能在${isOverseas ? 'Google Maps / Uber / Grab' : '高德地图 / 滴滴出行'}直接精准搜到的真实 POI 名称（国内如「XX景区游客中心」「XX南门」「XX东门换乘中心」；${isOverseas ? '海外 entryLocalName 必填当地官方语言或通用英文精确入口名+城镇名，如 "Louvre Pyramid Entrance, Paris"、"Fushimi Inari Taisha Main Gate, Kyoto"' : '国内 entryLocalName 留空'}）。
+3. 返回数组每项的 name 字段必须与输入地点名一字不差。tip 用 ≤20 字说明为什么选这个入口（如“正门检票口，打车直达免绕行”）。
+
+严格只输出合法 JSON（无 Markdown 代码块）：
+{"entries":[{"name":"输入原地点名","needsRefine":true,"entryQuery":"打车/导航精确入口关键词","entryLocalName":"海外精确外语入口名(国内留空)","tip":"≤20字简短理由"}]}`;
+
+    const res = await callGeminiWithFallback(apiKey, models, entryPrompt, {
+      expectJson: true,
+      arrayKey: 'entries',
+      validate: d => Boolean(d && Array.isArray(d.entries)),
+      temperature: 0.15,
+      maxTokens: 3072
+    });
+    if (!res.ok) return jsonResp({ ok: false, msg: `入口精修分析失败：${res.err}` }, res.authError ? 401 : 502);
+
+    const stopMap = new Map(stops.map(s => [s.name, s]));
+    const rawEntries = res.parsed.entries.filter(e => e && e.name);
+    const toVerify = rawEntries
+      .filter(e => Boolean(e.needsRefine) && String(e.entryQuery || e.entryLocalName || '').trim())
+      .map(e => {
+        const orig = stopMap.get(String(e.name).trim()) || {};
+        const qName = String(e.entryQuery || e.name).trim();
+        const qLoc = String(e.entryLocalName || '').trim();
+        return { origName: String(e.name).trim(), name: qName, localName: qLoc, mapQuery: qLoc || qName, isRemote: Boolean(orig.isRemote) };
+      });
+
+    const geoRes = toVerify.length
+      ? await verifyPlacesGeoBatch(
+          toVerify,
+          { dest, localDest, isOverseas, centerLat: body.centerLat, centerLng: body.centerLng, geoRadiusDeg: body.geoRadiusDeg, allowEntrance: true },
+          env
+        )
+      : { resultMap: new Map(), hasAmap: Boolean(env && env.AMAP_KEY) };
+
+    const outEntries = rawEntries.map(e => {
+      const origName = String(e.name).trim();
+      const needsRefine = Boolean(e.needsRefine);
+      const entryQuery = needsRefine ? String(e.entryQuery || origName).trim() : origName;
+      const entryLocalName = needsRefine ? String(e.entryLocalName || '').trim() : '';
+      const hit = needsRefine ? geoRes.resultMap.get(entryQuery) : null;
+      return {
+        name: origName,
+        needsRefine,
+        entryQuery: (hit && hit.matchedName && !isOverseas && hit.src === 'amap') ? hit.matchedName : entryQuery,
+        aiEntryQuery: entryQuery,
+        entryLocalName,
+        tip: String(e.tip || '').trim().slice(0, 28),
+        lat: hit ? hit.lat : null,
+        lng: hit ? hit.lng : null,
+        coordSys: hit ? hit.coordSys : 'wgs84',
+        geoSrc: hit ? hit.src : ''
+      };
+    });
+
+    console.log(JSON.stringify({ event: 'refine_entries_ok', model: res.model, dest, total: outEntries.length, refined: toVerify.length, verified: geoRes.resultMap.size, hasAmap: geoRes.hasAmap, ms: Date.now() - t0 }));
+    return jsonResp({ ok: true, model: res.model, hasAmap: geoRes.hasAmap, entries: outEntries });
   }
 
   // 3.7 根据已排逐日行程反推最佳住宿位置模式（返回带坐标与适用天数的候选片区，支持直接投射到地图敲定）

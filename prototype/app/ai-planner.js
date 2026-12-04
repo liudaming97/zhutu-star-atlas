@@ -1437,5 +1437,257 @@ const AIPlanner = (() => {
     return j.checklist;
   }
 
-  return { openModal, openBookingParserModal, openPlaceDeckModal, openStayRecommendModal, openTransportRecommendModal, openGuideImportModal, fetchStayCandidates, fetchSmartChecklist, buildMapSearchUrl };
+  /* ==================== 敲定行程后：AI 景区打车/导航具体入口精修弹窗 ==================== */
+  function openEntryRefineModal({ card, ws, onApplied = null, onSkip = null, confirmLabel = '✓ 确认应用并继续' }) {
+    const old = document.getElementById('ai-entry-refine-overlay');
+    if (old) old.remove();
+
+    const RM = (typeof RouteMap !== 'undefined') ? RouteMap : null;
+    const isOv = card.regionId !== 'china';
+    const pf = AtlasEngine.getProfileStats().profile || {};
+    const curIsJ = (pf.planStyle || 'P') === 'J';
+    const deck = Array.isArray(ws.placeDeck) ? ws.placeDeck : [];
+    const seen = new Set();
+    const stops = [];
+    const SKIP_RE = /^(躺平|休息|放空|随机应变|留白|自由活动|自由漫步|周边街区\s*Citywalk|本地夜市\s*\/\s*深夜食堂)/i;
+
+    for (let d = 1; d <= (ws.days || 1); d++) {
+      const rawList = curIsJ
+        ? (ws.jSchedule || []).filter(x => Number(x.day) === d).map(x => x.title)
+        : (((ws.dayItems || []).find(x => Number(x.day) === d) || {}).anchors || []);
+      rawList.forEach(raw => {
+        const cl = RM && RM.cleanPlaceName ? (RM.cleanPlaceName(raw) || String(raw || '').trim()) : String(raw || '').trim();
+        if (!cl || SKIP_RE.test(cl) || seen.has(cl)) return;
+        seen.add(cl);
+        const dm = deck.find(p => p && (p.name === cl || String(raw || '').includes(p.name))) || null;
+        stops.push({ name: cl, localName: (dm && dm.localName) || '', day: d, isRemote: Boolean(dm && dm.isRemote) });
+      });
+    }
+
+    if (!stops.length) {
+      if (onSkip) onSkip();
+      return;
+    }
+
+    const ov = document.createElement('div');
+    ov.id = 'ai-entry-refine-overlay';
+    ov.className = 'planner-overlay';
+    ov.style.zIndex = '375';
+    document.body.appendChild(ov);
+
+    let loading = true;
+    let errMsg = '';
+    let rows = [];
+    let hasAmap = false;
+
+    function render() {
+      const needRows = rows.filter(r => r.needsRefine);
+      const keepRows = rows.filter(r => !r.needsRefine);
+      const checkedCnt = needRows.filter(r => r._checked).length;
+
+      ov.innerHTML = `
+        <div class="planner-modal pl-clean-modal ai-plan-modal" style="max-width:680px">
+          <div class="pl-head">
+            <div>
+              <h2 class="serif">🚪 景区打车与导航入口精修 · ${escHtml(card.title)}</h2>
+              <p style="font-size:12px;color:#bfb4a0;margin:4px 0 0">识别大型景区并锁定具体入园/游客中心落客点，避免导航把车开到景区正中央</p>
+            </div>
+            <button type="button" class="pl-close" id="er-x">×</button>
+          </div>
+
+          ${loading ? `
+            <div class="ai-loading-box" style="padding:32px 12px">
+              <div class="ai-spinner"></div>
+              <p class="serif">正在检视 ${stops.length} 处日程地点并核验具体入口落客点…</p>
+            </div>` : ''}
+
+          ${errMsg && !loading ? `
+            <div class="ai-err-box">⚠ ${escHtml(errMsg)}</div>` : ''}
+
+          ${!loading && !errMsg ? `
+            <div class="ai-result-wrap" style="max-height:54vh;overflow-y:auto;padding-right:2px">
+              ${needRows.length ? `
+                <div style="font-size:12px;color:#9cf5df;margin-bottom:8px">✦ 识别出 ${needRows.length} 处建议锁定具体入口的景区${hasAmap ? ' · 已联动高德真实 POI 校核' : ''}（景点标题保持原名，仅升级打车与导航定位）</div>
+                <div style="display:flex;flex-direction:column;gap:8px">
+                  ${needRows.map(r => {
+                    const idx = rows.indexOf(r);
+                    const badge = r.geoSrc === 'amap'
+                      ? `<span style="font-size:10.5px;padding:1px 6px;border-radius:4px;background:rgba(34,197,94,.18);color:#86efac;border:1px solid rgba(34,197,94,.38)">✓ 高德入口坐标</span>`
+                      : (r.geoSrc === 'osm' || r.geoSrc === 'wiki'
+                        ? `<span style="font-size:10.5px;padding:1px 6px;border-radius:4px;background:rgba(56,189,248,.16);color:#7dd3fc;border:1px solid rgba(56,189,248,.35)">✓ 地图核验</span>`
+                        : `<span style="font-size:10.5px;padding:1px 6px;border-radius:4px;background:rgba(245,158,11,.15);color:#fde68a;border:1px solid rgba(245,158,11,.32)">关键词精修</span>`);
+                    return `
+                      <div style="padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.04);border:1px solid ${r._checked ? 'rgba(94,234,212,.38)' : 'rgba(255,255,255,.1)'}">
+                        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+                          <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-weight:700;color:#fff7e6;font-size:13.5px">
+                            <input type="checkbox" data-er-chk="${idx}" ${r._checked ? 'checked' : ''}/>
+                            <span>${escHtml(r.name)}</span>
+                          </label>
+                          ${badge}
+                          ${r.tip ? `<span style="font-size:11.5px;color:#cbd5e1;margin-left:auto">${escHtml(r.tip)}</span>` : ''}
+                        </div>
+                        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+                          <span style="font-size:11.5px;color:#7ef2d6;white-space:nowrap">🚪 打车/导航定位：</span>
+                          <input type="text" class="arc-input" data-er-q="${idx}" value="${escHtml(r.entryQuery)}" style="flex:1;min-width:170px;padding:5px 9px;font-size:12.5px"/>
+                          ${isOv ? `<input type="text" class="arc-input" data-er-loc="${idx}" value="${escHtml(r.entryLocalName)}" placeholder="外语入口原名（Google/Uber）" style="flex:1;min-width:180px;padding:5px 9px;font-size:12px"/>` : ''}
+                        </div>
+                      </div>`;
+                  }).join('')}
+                </div>` : `
+                <div style="padding:18px 12px;text-align:center;color:#9cf5df;font-size:13px">✓ 本次日程均为精准单体地点，无需额外调整入口</div>`}
+
+              ${keepRows.length ? `
+                <details style="margin-top:12px;font-size:12px;color:#a89f8e">
+                  <summary style="cursor:pointer;padding:4px 0">▸ 其余 ${keepRows.length} 处单体地点（餐厅/街区/场馆）无需精修，直达原地址</summary>
+                  <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">
+                    ${keepRows.map(r => `<span style="padding:2px 8px;border-radius:6px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08)">${escHtml(r.name)}</span>`).join('')}
+                  </div>
+                </details>` : ''}
+            </div>` : ''}
+
+          <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:14px;padding-top:10px;border-top:1px solid rgba(255,255,255,.08)">
+            <button type="button" class="ws-btn-ghost" id="er-skip">${errMsg ? '跳过并继续' : '暂不精修，直接继续'}</button>
+            ${!loading && !errMsg ? `
+              <button type="button" class="ws-btn-secondary" id="er-retry">↻ 重新分析</button>
+              <button type="button" class="craft-btn craft-gold" id="er-apply" style="padding:8px 18px;min-height:40px;font-size:13.5px">
+                ${checkedCnt ? `${confirmLabel}（${checkedCnt}处）` : confirmLabel}
+              </button>` : ''}
+          </div>
+        </div>`;
+
+      ov.querySelector('#er-x').onclick = () => { ov.remove(); if (onSkip) onSkip(); };
+      ov.querySelector('#er-skip').onclick = () => { ov.remove(); if (onSkip) onSkip(); };
+      const retryBtn = ov.querySelector('#er-retry');
+      if (retryBtn) retryBtn.onclick = () => runRefine();
+
+      ov.querySelectorAll('[data-er-chk]').forEach(el => {
+        el.onchange = () => {
+          const i = Number(el.dataset.erChk);
+          if (rows[i]) { rows[i]._checked = el.checked; render(); }
+        };
+      });
+      ov.querySelectorAll('[data-er-q]').forEach(el => {
+        el.oninput = () => {
+          const i = Number(el.dataset.erQ);
+          if (rows[i]) {
+            rows[i].entryQuery = el.value;
+            rows[i]._edited = true;
+          }
+        };
+      });
+      ov.querySelectorAll('[data-er-loc]').forEach(el => {
+        el.oninput = () => {
+          const i = Number(el.dataset.erLoc);
+          if (rows[i]) {
+            rows[i].entryLocalName = el.value;
+            rows[i]._edited = true;
+          }
+        };
+      });
+
+      const applyBtn = ov.querySelector('#er-apply');
+      if (applyBtn) {
+        applyBtn.onclick = () => {
+          if (!ws.navEntries || typeof ws.navEntries !== 'object') ws.navEntries = {};
+          if (!ws.geoCache || typeof ws.geoCache !== 'object') ws.geoCache = {};
+          let applied = 0;
+          rows.forEach(r => {
+            if (!r.needsRefine) return;
+            const cl = RM && RM.cleanPlaceName ? (RM.cleanPlaceName(r.name) || r.name) : r.name;
+            if (!r._checked) {
+              delete ws.navEntries[cl];
+              return;
+            }
+            const q = String(r.entryQuery || '').trim();
+            const loc = String(r.entryLocalName || '').trim();
+            if (!q && !loc) return;
+            const keepCoord = !r._edited && r.lat != null && r.lng != null;
+            ws.navEntries[cl] = {
+              entryQuery: q || r.name,
+              entryLocalName: loc,
+              tip: r.tip || '',
+              lat: keepCoord ? Number(r.lat) : null,
+              lng: keepCoord ? Number(r.lng) : null,
+              coordSys: r.coordSys === 'gcj02' ? 'gcj02' : 'wgs84',
+              src: keepCoord ? String(r.geoSrc || 'amap') : 'user_entry',
+              updatedAt: Date.now()
+            };
+            if (keepCoord && (!ws.geoCache[cl] || ws.geoCache[cl].src !== 'manual')) {
+              ws.geoCache[cl] = {
+                ...(ws.geoCache[cl] || {}),
+                lat: Number(r.lat),
+                lng: Number(r.lng),
+                localName: loc || (ws.geoCache[cl] && ws.geoCache[cl].localName) || '',
+                coordSys: r.coordSys === 'gcj02' ? 'gcj02' : 'wgs84',
+                src: String(r.geoSrc || 'amap'),
+                gisChecked: true,
+                localChecked: Boolean(loc)
+              };
+            }
+            applied++;
+          });
+          ws.entriesRefinedAt = Date.now();
+          ov.remove();
+          if (onApplied) onApplied(applied);
+        };
+      }
+    }
+
+    async function runRefine() {
+      loading = true;
+      errMsg = '';
+      render();
+      try {
+        const resp = await fetchWithTimeout('/api/ai-plan', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            mode: 'refine_entries',
+            destination: card.title,
+            localDest: card.localName || '',
+            isOverseas: isOv,
+            centerLat: card.lat,
+            centerLng: card.lng,
+            geoRadiusDeg: card.geoRadiusDeg || 1.5,
+            hotel: (ws.bookings && ws.bookings.hotel) || '',
+            stops,
+            apiKey: getSavedKey() || undefined
+          })
+        }, 38000);
+        const j = await resp.json().catch(() => ({}));
+        if (!resp.ok || !j.ok || !Array.isArray(j.entries)) {
+          errMsg = j.msg || `入口分析请求失败 (${resp.status})`;
+        } else {
+          hasAmap = Boolean(j.hasAmap);
+          const prevMap = (ws.navEntries && typeof ws.navEntries === 'object') ? ws.navEntries : {};
+          rows = j.entries.map(e => {
+            const cl = RM && RM.cleanPlaceName ? (RM.cleanPlaceName(e.name) || e.name) : e.name;
+            const prev = prevMap[cl];
+            return {
+              name: String(e.name || '').trim(),
+              needsRefine: Boolean(e.needsRefine),
+              entryQuery: (prev && prev.entryQuery) || String(e.entryQuery || e.name || '').trim(),
+              entryLocalName: (prev && prev.entryLocalName) || String(e.entryLocalName || '').trim(),
+              tip: String(e.tip || '').trim(),
+              lat: e.lat != null && Number.isFinite(Number(e.lat)) ? Number(e.lat) : null,
+              lng: e.lng != null && Number.isFinite(Number(e.lng)) ? Number(e.lng) : null,
+              coordSys: e.coordSys === 'gcj02' ? 'gcj02' : 'wgs84',
+              geoSrc: String(e.geoSrc || ''),
+              _checked: Boolean(e.needsRefine),
+              _edited: false
+            };
+          });
+        }
+      } catch (e) {
+        errMsg = `网络异常：${e.message || e}`;
+      }
+      loading = false;
+      if (document.body.contains(ov)) render();
+    }
+
+    ov.onclick = e => { if (e.target === ov && !loading) { ov.remove(); if (onSkip) onSkip(); } };
+    runRefine();
+  }
+
+  return { openModal, openBookingParserModal, openPlaceDeckModal, openStayRecommendModal, openTransportRecommendModal, openGuideImportModal, openEntryRefineModal, fetchStayCandidates, fetchSmartChecklist, buildMapSearchUrl };
 })();
