@@ -346,23 +346,30 @@ const CastWorkspace = (() => {
     return null;
   }
 
-  /* 1. 扫描未来 180 天，自动推荐 Top 3 最划算拼假窗口（优先免请假 / 高请休比 / 命中季节炫彩，附现订票价区间） */
+  /* 1. 扫描未来出发窗口，自动推荐 Top 3 拼假方案（短假优先近期周末/就近窗口，长假兼顾高请休比与季节炫彩） */
   function findBestLeaveWindows(card, days) {
     const start = new Date();
     start.setHours(0, 0, 0, 0);
-    start.setDate(start.getDate() + 3);
+    const isShort = days <= 3;
+    const isMid = days >= 4 && days <= 5;
+    start.setDate(start.getDate() + (isShort ? 2 : 5));
+    const horizon = isShort ? 75 : (isMid ? 120 : 180);
+    const minGap = isShort ? 6 : (isMid ? 12 : 16);
     const candidates = [];
-    for (let i = 0; i < 180; i++) {
+    for (let i = 0; i < horizon; i++) {
       const cur = new Date(start);
       cur.setDate(start.getDate() + i);
       const iso = fmtISO(cur);
       const info = calcLeaveRange(iso, days);
       const hitRune = AtlasEngine.getActiveRuneForMonth(card, info.month);
       const ratio = days / (info.leaveCount + 0.65);
-      let score = ratio * 18 + info.holHits * 10 - info.leaveCount * 4.5;
-      if (hitRune) score += 28;
-      if (info.leaveCount === 0) score += 22;
-      if (i < 12 && (card.tier === 'gold' || card.tier === 'silver')) score -= 18;
+      // 近期优先衰减：短途行程重近期，不把周末游挤到明年；中长途适度偏好较近窗口
+      const nearDecay = isShort ? (i * 0.42) : (isMid ? (i * 0.16) : (i * 0.08));
+      const nearBonus = isShort && i <= 21 ? 18 : (isShort && i <= 42 ? 8 : (!isShort && i <= 45 ? 6 : 0));
+      let score = ratio * 18 + info.holHits * (isShort ? 5 : 10) - info.leaveCount * (isShort ? 9.5 : 4.5) + nearBonus - nearDecay;
+      if (hitRune) score += (isShort ? 12 : 24);
+      if (info.leaveCount === 0) score += (isShort ? 28 : 22);
+      if (i < 10 && (card.tier === 'gold' || card.tier === 'silver' || card.tier === 'diamond')) score -= 18;
       candidates.push({
         startDate: iso,
         endDate: addDaysISO(iso, days - 1),
@@ -377,8 +384,16 @@ const CastWorkspace = (() => {
     }
     candidates.sort((a, b) => b.score - a.score);
     const picked = [];
+    // 短途行程第 1 位强保底为未来 32 天内最省假的近期窗口，避免一打开就推到几个月后
+    if (isShort) {
+      const nearBest = candidates.find(c => c.offset <= 32);
+      if (nearBest) {
+        nearBest.fare = estimateWindowFare(card, nearBest);
+        picked.push(nearBest);
+      }
+    }
     for (const c of candidates) {
-      if (picked.every(p => Math.abs(p.offset - c.offset) >= 16)) {
+      if (picked.every(p => Math.abs(p.offset - c.offset) >= minGap)) {
         c.fare = estimateWindowFare(card, c);
         picked.push(c);
         if (picked.length >= 3) break;
@@ -595,10 +610,10 @@ const CastWorkspace = (() => {
     // 顶部星图徽题
     ctx.textAlign = 'center';
     ctx.fillStyle = '#e7c980'; ctx.font = '600 22px Georgia, "Noto Serif SC", serif';
-    ctx.fillText('✦  铸 途 星 图  ·  远 征 邀 约 帖  ✦', 450, 94);
+    ctx.fillText('✦  铸 途 星 图  ·  邀 请 同 伴 一 起 规 划  ✦', 450, 90);
 
-    // 绘制居中实绘大卡 + 神性边框 + 5★星冠
-    const cw = 390, ch = 608, cx = (900 - cw) / 2, cy = 178;
+    // 绘制居中实绘大卡 + 神性边框 + 5★星冠（先画卡框再画文字到框内安全区，彻底避免金属卡框遮挡文字）
+    const cw = 368, ch = 574, cx = (900 - cw) / 2, cy = 188;
     const artUrl = getCardArtUrl(card, null);
     const [artImg, frmImg, crnImg] = await Promise.all([
       loadImgSafe(artUrl),
@@ -616,14 +631,12 @@ const CastWorkspace = (() => {
       else { sh = sw / rDst; sy = (artImg.height - sh) / 2; }
       ctx.drawImage(artImg, sx, sy, sw, sh, cx + 6, cy + 6, cw - 12, ch - 12);
     }
-    // 底部渐暗标题
-    const vg = ctx.createLinearGradient(0, cy + ch - 170, 0, cy + ch);
-    vg.addColorStop(0, 'rgba(6,6,12,0)'); vg.addColorStop(1, 'rgba(6,6,12,0.94)');
-    ctx.fillStyle = vg; ctx.fillRect(cx + 6, cy + ch - 170, cw - 12, 164);
-    ctx.fillStyle = '#fff8ea'; ctx.font = '700 36px "Songti SC", "Noto Serif SC", serif';
-    ctx.fillText(card.title, 450, cy + ch - 78);
-    ctx.fillStyle = '#dfd4be'; ctx.font = '500 18px "PingFang SC", "Microsoft YaHei", sans-serif';
-    ctx.fillText(card.subtitle, 450, cy + ch - 42);
+    // 底部渐暗蒙层（托起框内标题）
+    const vg = ctx.createLinearGradient(0, cy + ch - 210, 0, cy + ch);
+    vg.addColorStop(0, 'rgba(6,6,12,0)');
+    vg.addColorStop(0.55, 'rgba(6,6,12,0.72)');
+    vg.addColorStop(1, 'rgba(6,6,12,0.95)');
+    ctx.fillStyle = vg; ctx.fillRect(cx + 6, cy + ch - 210, cw - 12, 204);
 
     if (frmImg) {
       const cfg = {
@@ -636,13 +649,24 @@ const CastWorkspace = (() => {
       ctx.drawImage(frmImg, cx + cw * cfg[0], cy + ch * cfg[1], cw * cfg[2], ch * cfg[3]);
     }
     if (crnImg) {
-      const scale = { stone: 0.36, bronze: 0.45, silver: 0.55, gold: 0.64, diamond: 0.66 }[card.tier] || 0.5;
+      const scale = { stone: 0.36, bronze: 0.45, silver: 0.55, gold: 0.62, diamond: 0.64 }[card.tier] || 0.5;
       const kw = cw * scale, kh = kw * (crnImg.height / crnImg.width);
-      ctx.drawImage(crnImg, 450 - kw / 2, cy - kh * 0.64, kw, kh);
+      ctx.drawImage(crnImg, 450 - kw / 2, cy - kh * 0.62, kw, kh);
     }
 
+    // 文字最后绘制于卡框内安全区（避开底部与左右浮雕边框，加柔和暗影确保极高可读性）
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.shadowColor = 'rgba(0,0,0,0.92)'; ctx.shadowBlur = 12; ctx.shadowOffsetY = 2;
+    const safeTextW = cw - 76;
+    ctx.fillStyle = '#fff8ea'; ctx.font = '700 34px "Songti SC", "Noto Serif SC", serif';
+    ctx.fillText(card.title, 450, cy + ch - 102, safeTextW);
+    ctx.fillStyle = '#e7decb'; ctx.font = '500 17px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.fillText(card.subtitle, 450, cy + ch - 64, safeTextW);
+    ctx.restore();
+
     // 下半区核心行程简报卡片
-    const py = 842;
+    const py = 846;
     ctx.fillStyle = 'rgba(20, 24, 42, 0.84)';
     ctx.strokeStyle = 'rgba(242, 212, 138, 0.36)'; ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.roundRect(76, py, 748, 466, 20); ctx.fill(); ctx.stroke();
@@ -705,13 +729,13 @@ const CastWorkspace = (() => {
     ov.innerHTML = `
       <div class="planner-modal pl-clean-modal" style="max-width:480px;text-align:center">
         <div class="pl-head">
-          <div><h2 class="serif">微信邀约同行海报</h2></div>
+          <div><h2 class="serif">邀请同伴一起规划</h2></div>
           <button class="pl-close" id="ip-x">×</button>
         </div>
-        <img src="${dataUrl}" alt="邀约海报" style="width:100%;max-height:58vh;object-fit:contain;border-radius:12px;margin:10px 0;border:1px solid rgba(242,212,138,.3)"/>
+        <img src="${dataUrl}" alt="邀请同伴一起规划" style="width:100%;max-height:58vh;object-fit:contain;border-radius:12px;margin:10px 0;border:1px solid rgba(242,212,138,.3)"/>
         <div class="modal-footer-bar">
-          <button class="craft-btn back-btn" id="ip-copy">复制文字邀约</button>
-          <a class="craft-btn craft-gold" href="${dataUrl}" download="铸途星图-邀约-${card.title}.png" style="text-decoration:none;padding:10px 22px;min-height:44px;font-size:15px">↓ 保存高清海报</a>
+          <button class="craft-btn back-btn" id="ip-copy">复制文字邀请</button>
+          <a class="craft-btn craft-gold" href="${dataUrl}" download="铸途星图-邀请同伴-${card.title}.png" style="text-decoration:none;padding:10px 22px;min-height:44px;font-size:15px">↓ 保存邀请海报</a>
         </div>
       </div>`;
     ov.onclick = e => { if (e.target === ov) ov.remove(); };
@@ -1190,8 +1214,6 @@ const CastWorkspace = (() => {
           { id: 'hotel_first',     label: '🏨 先定住宿（围绕酒店辐射排行程）' },
           { id: 'itinerary_first', label: '🗺 先定行程（排完按路线推荐住宿位置）' }
         ];
-        const focusOpts = ['📸 摄影出片', '🍜 地道寻味', '🎾 运动户外', '♨ 温泉放空', '🏛 展馆人文', '🛍 逛街买买买'];
-        const curFocus = Array.isArray(ws.tripPrefs.focusTags) ? ws.tripPrefs.focusTags : [];
         tabBodyHtml = `
           <div class="ws-setup-hero">
             <div class="ws-step-hd">
@@ -1260,15 +1282,9 @@ const CastWorkspace = (() => {
                 ${hModes.map(hm => `<button type="button" class="ws-chip-btn ${ws.tripPrefs.hotelMode === hm.id ? 'on' : ''}" data-hotel-mode="${hm.id}">${hm.label}</button>`).join('')}
               </div>
             </div>
-            <div style="margin-top:8px">
-              <div style="font-size:12px;color:#b8ae9a;margin-bottom:6px">本次活动偏好</div>
-              <div class="ws-mode-bar">
-                ${focusOpts.map(tg => `<button type="button" class="ws-chip-btn ${curFocus.includes(tg) ? 'on' : ''}" data-focus-tag="${tg}">${tg}</button>`).join('')}
-              </div>
-            </div>
             <div class="ws-form-row" style="margin-top:10px">
-              <label class="pl-field" style="flex:1"><span>特别备注</span>
-                <input type="text" id="ws-trip-note" maxlength="40" value="${(ws.tripPrefs.note || '').replaceAll('"', '&quot;')}" placeholder="选填，如：想看日照金山 / 少爬坡"/>
+              <label class="pl-field" style="flex:1"><span>特别备注（AI 自动识别需求）</span>
+                <input type="text" id="ws-trip-note" maxlength="80" value="${(ws.tripPrefs.note || '').replaceAll('"', '&quot;')}" placeholder="选填，如：想看日照金山 / 少爬坡 / 偏爱咖啡按摩与网球"/>
               </label>
               <label class="pl-field"><span>人均预算 ¥</span>
                 <input type="number" id="ws-budget" value="${perBudget}" min="200" step="100"/>
@@ -1285,7 +1301,7 @@ const CastWorkspace = (() => {
             </div>
           </div>
           <div class="ws-setup-footer">
-            <button type="button" class="ws-btn-ghost" id="ws-poster-btn">✦ 生成邀约海报</button>
+            <button type="button" class="ws-btn-ghost" id="ws-poster-btn">✦ 邀请同伴一起规划</button>
             <button type="button" class="ws-btn-primary" id="ws-confirm-setup">${isFirstSetup ? '确认边界，开始图纸设计 →' : '✓ 保存边界并收起'}</button>
           </div>`;
       } else if (activeTab === 'timeline') {
@@ -1759,7 +1775,7 @@ const CastWorkspace = (() => {
               <div class="ws-ready-more-actions">
                 <button type="button" class="ws-btn-secondary" id="ws-ready-export2">📄 导出含地图攻略</button>
                 <button type="button" class="ws-btn-ghost" id="ws-ready-ics">📅 导出手机日历</button>
-                <button type="button" class="ws-btn-ghost" id="ws-ready-poster">✦ 邀约海报</button>
+                <button type="button" class="ws-btn-ghost" id="ws-ready-poster">✦ 邀请同伴一起规划</button>
                 <button type="button" class="ws-btn-ghost" id="ws-ready-to-edit">✎ 切回编辑态</button>
               </div>
             </div>
@@ -1784,7 +1800,7 @@ const CastWorkspace = (() => {
               ${showMoreMenu ? `
                 <div class="ws-more-popover" id="ws-more-pop">
                   <button type="button" id="ws-menu-guide">📄 导出完整攻略（含地图）</button>
-                  <button type="button" id="ws-menu-poster">✦ 生成微信邀约海报</button>
+                  <button type="button" id="ws-menu-poster">✦ 邀请同伴一起规划</button>
                   <button type="button" id="ws-menu-setup">📅 修改档期与同行人</button>
                   <button type="button" id="ws-menu-ics">📆 导出手机日历提醒</button>
                   ${isInActive ? `<button type="button" id="ws-menu-lit" class="is-gold">✦ 完成浇筑 · 收入收藏</button>` : ''}
@@ -2269,19 +2285,6 @@ const CastWorkspace = (() => {
         btn.onclick = () => {
           ws.tripPrefs = ws.tripPrefs || { hotelMode: 'single', focusTags: [], note: '' };
           ws.tripPrefs.hotelMode = btn.dataset.hotelMode;
-          persist(); render();
-        };
-      });
-      ov.querySelectorAll('[data-focus-tag]').forEach(btn => {
-        btn.onclick = () => {
-          ws.tripPrefs = ws.tripPrefs || { hotelMode: 'single', focusTags: [], note: '' };
-          const arr = Array.isArray(ws.tripPrefs.focusTags) ? [...ws.tripPrefs.focusTags] : [];
-          const tg = btn.dataset.focusTag;
-          const idx = arr.indexOf(tg);
-          if (idx >= 0) arr.splice(idx, 1);
-          else if (arr.length < 3) arr.push(tg);
-          else { arr.shift(); arr.push(tg); }
-          ws.tripPrefs.focusTags = arr;
           persist(); render();
         };
       });

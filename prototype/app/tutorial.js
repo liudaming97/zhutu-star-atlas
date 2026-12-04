@@ -261,7 +261,7 @@ const StarTutorial = (() => {
                   ${['独行', '双人同行', '好友4人'].map(m => `<button type="button" class="mini-btn ${companionMode === m ? 'on' : ''}" data-tut-cm="${m}">${m}</button>`).join('')}
                 </div>
                 <button type="button" class="seg-pill on" id="tut-gen-invite" style="margin-top:14px;width:100%">
-                  ${inviteSent ? '✓ 微信邀约帖已生成（好友已响应！）' : '✦ 点此生成示范「微信邀约海报」'}
+                  ${inviteSent ? '✓ 邀请同伴海报已生成（好友已响应！）' : '✦ 点此示范「邀请同伴一起规划」'}
                 </button>
               </div>
               <div class="tut-invite-card ${inviteSent ? 'is-ready' : ''}">

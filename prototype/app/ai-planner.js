@@ -664,10 +664,11 @@ const AIPlanner = (() => {
         if (document.body.contains(ov)) render();
         return;
       }
-      const existingNames = [
+      const existingNames = [...new Set([
         ...(ws.placeDeck || []).map(p => p.name),
-        ...(ws.dayItems || []).flatMap(d => d.anchors || [])
-      ].filter(Boolean);
+        ...(ws.dayItems || []).flatMap(d => d.anchors || []),
+        ...places.map(p => p.name)
+      ].filter(Boolean))];
       const selCatObj = CAT_LIST.find(x => x.key === selectedCatKey) || null;
       const body = {
         mode: 'place_deck',
@@ -701,7 +702,8 @@ const AIPlanner = (() => {
         } else {
           modelUsed = j.model || 'gemini-flash';
           const isOv = card.regionId !== 'china';
-          places = j.places.filter(p => p && p.name).map(p => {
+          const existSet = new Set(places.map(p => String(p.name || '').trim()));
+          const incoming = j.places.filter(p => p && p.name).map(p => {
             const isRem = !!p.isRemote || /远郊|跳岛|跨市|出海|全日/.test(`${p.cat || ''} ${p.duration || ''} ${p.remoteTip || ''}`);
             const cleanNm = (typeof RouteMap !== 'undefined' && RouteMap.cleanPlaceName) ? (RouteMap.cleanPlaceName(p.name) || String(p.name).trim()) : String(p.name).trim();
             const locNm = String(p.localName || '').trim();
@@ -723,8 +725,15 @@ const AIPlanner = (() => {
               bookTip: String(p.bookTip || '').trim(),
               _picked: true
             };
+          }).filter(p => {
+            if (!p.name || existSet.has(p.name)) return false;
+            existSet.add(p.name);
+            return true;
           });
+          // 再补一批采用追加合并（保留之前已推荐项与勾选状态），不再覆盖替换
+          places = [...places, ...incoming];
           if (!places.length) errMsg = '该片区未返回确定实体地点，可换个片区关键词或直接手动添加。';
+          else if (!incoming.length && typeof showToast === 'function') showToast('暂未发现更多不重复新地点，可换个品类或片区关键词试试');
         }
       } catch (e) {
         errMsg = `网络异常：${e.message || e}`;
