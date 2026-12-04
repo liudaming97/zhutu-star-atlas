@@ -1,6 +1,6 @@
-/* 《铸途星图》完整旅行攻略导出工坊（真实坐标路线图 + 逐日时间表 + 距离与交通建议）
- * 导出形态：1) 高清 PNG 攻略长图（纯 Canvas 零跨域，手机长按/一键保存）
- *          2) 离线 HTML 路书 / 浏览器打印另存 PDF（内置 SVG 真坐标路线图 + 可点击导航链接）
+/* 《铸途星图》完整旅行攻略导出工坊（每日左图右文对照 + 真实坐标单日路线图 + 距离与交通建议）
+ * 导出形态：1) 高清 PNG 攻略长图（每一天一排、左图右文双列对照，纯 Canvas 零跨域）
+ *          2) 离线 HTML 路书 / 浏览器打印另存 PDF（每日左图右文双列 + 可点击导航链接）
  *          3) 一键复制纯文本时间表（直接贴微信群）
  */
 const TripGuideExport = (() => {
@@ -30,6 +30,10 @@ const TripGuideExport = (() => {
     const stops = RM ? RM.extractStops(card, ws, curIsJ) : [];
     const hubInfo = RM ? RM.extractHubInfo(card, ws, stops) : null;
     const hotelName = (ws.bookings && ws.bookings.hotel) ? String(ws.bookings.hotel).trim() : '';
+    const dayHotels = (ws.dayHotels && typeof ws.dayHotels === 'object') ? ws.dayHotels : {};
+    const hMode = (ws.tripPrefs && ws.tripPrefs.hotelMode) || '';
+    const farStayKm = hMode === 'single' ? 35 : 45;
+    const farHubKm = 55;
 
     const isOverseas = card.regionId !== 'china';
     const deck = Array.isArray(ws.placeDeck) ? ws.placeDeck : [];
@@ -48,37 +52,87 @@ const TripGuideExport = (() => {
     const hubMeta = hubInfo ? lookupMeta(hubInfo.name) : { coord: null, localName: '' };
     const hotelCoord = hotelMeta.coord;
     const hubCoord = hubMeta.coord;
-    const allPts = [];
-    if (hotelCoord) allPts.push({ lat: hotelCoord.lat, lng: hotelCoord.lng, kind: 'hotel', tag: '🏨', name: (RM ? RM.cleanPlaceName(hotelName) : hotelName).slice(0, 10), color: '#fde68a' });
-    if (hubCoord) allPts.push({ lat: hubCoord.lat, lng: hubCoord.lng, kind: 'hub', tag: hubInfo.icon, name: (RM ? RM.cleanPlaceName(hubInfo.name) : hubInfo.name).slice(0, 10), color: '#7dd3fc' });
+    const nearCoord = (a, b) => RM && a && b && RM.haversineKm(a.lat, a.lng, b.lat, b.lng) < 0.12;
 
     const dayList = [];
     for (let d = 1; d <= days; d++) {
       const color = colors[(d - 1) % colors.length];
       const dayISO = ws.startDate ? addDaysISO(ws.startDate, d - 1) : '';
       const dw = wxCached && wxCached.days ? wxCached.days.find(x => x.day === d) : null;
+
+      let seqNo = 0;
       const dStops = stops.filter(s => s.day === d).map(s => {
         const meta = s.skipGeo ? { coord: null, localName: '' } : lookupMeta(s.clean, s.seedLat, s.seedLng);
         const c = meta.coord;
-        if (c) allPts.push({ lat: c.lat, lng: c.lng, kind: 'stop', day: d, tag: `D${d}`, name: s.clean.slice(0, 9), color });
+        const seq = c ? (++seqNo) : 0;
         const navQ = (isOverseas && meta.localName) ? meta.localName : (s.mapQuery || s.clean);
         return {
-          title: s.label,
-          clean: s.clean,
-          localName: meta.localName,
-          time: s.time || '',
-          coord: c,
+          seq, title: s.label, clean: s.clean, localName: meta.localName,
+          time: s.time || '', coord: c, skipGeo: Boolean(s.skipGeo),
           navUrl: RM ? RM.buildNavUrl(card, navQ) : ''
         };
       });
 
-      // 计算当日连线节点与相邻段直线距离 + 推荐交通
-      const nodes = [];
-      if (d === 1 && hubCoord) nodes.push({ name: hubInfo.name, lat: hubCoord.lat, lng: hubCoord.lng });
-      else if (d > 1 && hotelCoord) nodes.push({ name: hotelName, lat: hotelCoord.lat, lng: hotelCoord.lng });
-      dStops.forEach(s => { if (s.coord) nodes.push({ name: s.clean, lat: s.coord.lat, lng: s.coord.lng }); });
-      if (d === days && hubCoord) nodes.push({ name: hubInfo.name, lat: hubCoord.lat, lng: hubCoord.lng });
-      else if (d < days && hotelCoord) nodes.push({ name: hotelName, lat: hotelCoord.lat, lng: hotelCoord.lng });
+      const locatedStops = dStops.filter(s => s.coord);
+      const customH = String(dayHotels[d] || dayHotels[String(d)] || '').trim();
+      const customHCoord = customH ? lookupMeta(customH).coord : null;
+
+      let dayHotelName = customH || hotelName;
+      let dayHotelCoord = customH ? customHCoord : hotelCoord;
+      let farStayNote = '';
+      if (!customH && hotelCoord && locatedStops.length && RM) {
+        const minKm = Math.min(...locatedStops.map(s => RM.haversineKm(hotelCoord.lat, hotelCoord.lng, s.coord.lat, s.coord.lng)));
+        if (minKm > farStayKm) {
+          dayHotelCoord = null;
+          dayHotelName = '';
+          farStayNote = `距主住宿约${Math.round(minKm)}km，建议当地换宿`;
+        }
+      }
+
+      let useHubOnMap = false;
+      let farHubNote = '';
+      if ((d === 1 || d === days) && hubCoord && hubInfo) {
+        if (!locatedStops.length || !RM) {
+          useHubOnMap = true;
+        } else {
+          const minHubKm = Math.min(...locatedStops.map(s => RM.haversineKm(hubCoord.lat, hubCoord.lng, s.coord.lat, s.coord.lng)));
+          if (minHubKm <= farHubKm) useHubOnMap = true;
+          else farHubNote = `${hubInfo.icon} ${hubInfo.name}（距约${Math.round(minHubKm)}km）`;
+        }
+      }
+
+      const dayPts = [];
+      if (useHubOnMap && hubCoord && hubInfo) {
+        const hn = (RM ? RM.cleanPlaceName(hubInfo.name) : hubInfo.name).slice(0, 9);
+        dayPts.push({ lat: hubCoord.lat, lng: hubCoord.lng, kind: 'hub', tag: hubInfo.icon, name: hn, color: '#7dd3fc' });
+      }
+      if (dayHotelCoord && dayHotelName) {
+        const sn = (RM ? RM.cleanPlaceName(dayHotelName) : dayHotelName).slice(0, 9);
+        dayPts.push({ lat: dayHotelCoord.lat, lng: dayHotelCoord.lng, kind: 'hotel', tag: '🏨', name: sn, color: '#fde68a' });
+      }
+      locatedStops.forEach(s => {
+        dayPts.push({ lat: s.coord.lat, lng: s.coord.lng, kind: 'stop', day: d, tag: String(s.seq), name: s.clean.slice(0, 9), color });
+      });
+
+      const routeNodes = [];
+      const pushNode = n => {
+        if (n && (!routeNodes.length || !nearCoord(routeNodes[routeNodes.length - 1], n))) routeNodes.push(n);
+      };
+      const hubNode = (useHubOnMap && hubCoord && hubInfo) ? { name: hubInfo.name, lat: hubCoord.lat, lng: hubCoord.lng } : null;
+      const hNode = (dayHotelCoord && dayHotelName) ? { name: dayHotelName, lat: dayHotelCoord.lat, lng: dayHotelCoord.lng } : null;
+      if (d === 1) {
+        pushNode(hubNode);
+        locatedStops.forEach(s => pushNode({ name: s.clean, lat: s.coord.lat, lng: s.coord.lng }));
+        pushNode(hNode);
+        if (days === 1) pushNode(hubNode);
+      } else if (d === days) {
+        pushNode(hNode);
+        locatedStops.forEach(s => pushNode({ name: s.clean, lat: s.coord.lat, lng: s.coord.lng }));
+        pushNode(hubNode);
+      } else {
+        pushNode(hNode);
+        locatedStops.forEach(s => pushNode({ name: s.clean, lat: s.coord.lat, lng: s.coord.lng }));
+      }
 
       const legs = [];
       for (let i = 0; i < dStops.length - 1; i++) {
@@ -94,14 +148,14 @@ const TripGuideExport = (() => {
       dayList.push({
         day: d, color, dateLabel: fmtDateWD(dayISO),
         weatherTxt: dw ? `${dw.ico} ${dw.tMin}°~${dw.tMax}° ${dw.text}` : '',
-        stops: dStops, legs, routeNodes: nodes
+        dayHotelName, farStayNote, farHubNote,
+        hasHubOnMap: useHubOnMap, hasHotelOnMap: Boolean(hNode),
+        stops: dStops, legs, dayPts, routeNodes
       });
     }
 
-    const zones = RM ? RM.computeZones(allPts, card) : [];
     return {
-      card, ws, days, curIsJ, hotelName, hotelCoord, hubInfo, hubCoord,
-      dayList, allPts, zones,
+      card, ws, days, curIsJ, hotelName, hotelCoord, hubInfo, hubCoord, dayList,
       dateRange: ws.startDate ? `${fmtDateWD(ws.startDate)} – ${fmtDateWD(addDaysISO(ws.startDate, days - 1))}` : `${days}天`,
       transportTxt: (ws.bookings && ws.bookings.transport) || `${(AtlasEngine.getProfileStats().profile.originCity) || '上海'}出发 → ${card.title}`
     };
@@ -114,35 +168,74 @@ const TripGuideExport = (() => {
     ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
   }
 
-  /* 在 Canvas 上绘制真实等比经纬度路线图面板（支持全景或指定片区放大图） */
-  function drawMapPanel(ctx, x, y, w, h, pts, dayList, titleTxt) {
+  function clipText(ctx, text, maxW) {
+    const s = String(text || '');
+    if (ctx.measureText(s).width <= maxW) return s;
+    let out = '';
+    for (const ch of s) {
+      if (ctx.measureText(out + ch + '…').width > maxW) break;
+      out += ch;
+    }
+    return out + '…';
+  }
+
+  function wrapTextLines(ctx, text, maxW, maxLines = 3) {
+    const s = String(text || '').trim();
+    if (!s) return [''];
+    const lines = [];
+    let cur = '';
+    for (const ch of s) {
+      if (cur && ctx.measureText(cur + ch).width > maxW) {
+        lines.push(cur);
+        cur = ch;
+        if (lines.length >= maxLines - 1) break;
+      } else {
+        cur += ch;
+      }
+    }
+    if (lines.length < maxLines && cur) {
+      const restStart = lines.join('').length;
+      const remain = s.slice(restStart);
+      lines.push(lines.length === maxLines - 1 ? clipText(ctx, remain, maxW) : remain);
+    }
+    return lines.length ? lines : [''];
+  }
+
+  /* 在 Canvas 上绘制单日专属真实等比经纬度路线图面板 */
+  function drawDayMapPanel(ctx, x, y, w, h, dl, data) {
     ctx.save();
-    rRect(ctx, x, y, w, h, 18);
-    ctx.fillStyle = '#0c1324';
+    rRect(ctx, x, y, w, h, 14);
+    ctx.fillStyle = '#0a1020';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(45,212,191,0.38)';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(148,163,184,0.26)';
+    ctx.lineWidth = 1.5;
     ctx.stroke();
     ctx.clip();
 
-    // 淡雅经纬网格背景
-    ctx.strokeStyle = 'rgba(148,163,184,0.10)';
+    // 经纬网格背景
+    ctx.strokeStyle = 'rgba(148,163,184,0.08)';
     ctx.lineWidth = 1;
-    for (let gx = x + 64; gx < x + w; gx += 64) { ctx.beginPath(); ctx.moveTo(gx, y); ctx.lineTo(gx, y + h); ctx.stroke(); }
-    for (let gy = y + 54; gy < y + h; gy += 54) { ctx.beginPath(); ctx.moveTo(x, gy); ctx.lineTo(x + w, gy); ctx.stroke(); }
+    for (let gx = x + 52; gx < x + w; gx += 52) { ctx.beginPath(); ctx.moveTo(gx, y); ctx.lineTo(gx, y + h); ctx.stroke(); }
+    for (let gy = y + 48; gy < y + h; gy += 48) { ctx.beginPath(); ctx.moveTo(x, gy); ctx.lineTo(x + w, gy); ctx.stroke(); }
 
-    // 标题角标与指北针
-    ctx.fillStyle = '#9cf5df';
-    ctx.font = '700 20px "PingFang SC","Microsoft YaHei",sans-serif';
-    ctx.fillText(titleTxt, x + 22, y + 34);
+    // 顶栏标题与指北针
+    const pts = dl.dayPts || [];
+    const locStopCnt = dl.stops.filter(s => s.coord).length;
+    ctx.fillStyle = dl.color;
+    ctx.font = '700 16px "PingFang SC","Microsoft YaHei",sans-serif';
+    ctx.fillText(`🗺 Day ${dl.day} 路线图${locStopCnt ? `（${locStopCnt}处）` : ''}`, x + 16, y + 28);
     ctx.fillStyle = '#94a3b8';
-    ctx.font = '600 16px sans-serif';
-    ctx.fillText('N ↑', x + w - 48, y + 32);
+    ctx.font = '600 13px sans-serif';
+    ctx.fillText('N ↑', x + w - 38, y + 26);
 
     if (!pts.length) {
-      ctx.fillStyle = '#94a3b8';
-      ctx.font = '400 20px sans-serif';
-      ctx.fillText('暂未匹配到具体坐标（可在路线地图中自动加载后重新导出）', x + 24, y + h / 2);
+      ctx.fillStyle = '#64748b';
+      ctx.font = '500 16px "PingFang SC","Microsoft YaHei",sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(dl.stops.length ? '暂未匹配到精确坐标' : '本日自由活动 · 无固定打卡点', x + w / 2, y + h / 2 - 4);
+      ctx.font = '400 13px "PingFang SC","Microsoft YaHei",sans-serif';
+      ctx.fillText(dl.stops.length ? '可在路线地图加载坐标后重新导出' : '随性漫步 · 自由安排', x + w / 2, y + h / 2 + 22);
+      ctx.textAlign = 'left';
       ctx.restore();
       return;
     }
@@ -151,114 +244,211 @@ const TripGuideExport = (() => {
     const minLat = Math.min(...lats), maxLat = Math.max(...lats);
     const minLng = Math.min(...lngs), maxLng = Math.max(...lngs);
     const midLat = (minLat + maxLat) / 2;
+    const midLng = (minLng + maxLng) / 2;
     const cosLat = Math.max(0.25, Math.cos(midLat * Math.PI / 180));
-    const spanLng = Math.max(0.012, (maxLng - minLng) * cosLat);
-    const spanLat = Math.max(0.012, maxLat - minLat);
-    const padL = 56, padR = 128, padT = 62, padB = 46;
+    const spanLng = Math.max(0.01, (maxLng - minLng) * cosLat);
+    const spanLat = Math.max(0.01, maxLat - minLat);
+    const padL = 44, padR = 44, padT = 56, padB = 46;
     const innerW = w - padL - padR, innerH = h - padT - padB;
     const scale = Math.min(innerW / spanLng, innerH / spanLat);
-    const ox = x + padL + (innerW - spanLng * scale) / 2;
-    const oy = y + padT + (innerH - spanLat * scale) / 2;
-    const proj = (lat, lng) => [ox + (lng - minLng) * cosLat * scale, oy + (maxLat - lat) * scale];
-
-    const inPanel = (lat, lng) => lat >= minLat - 0.002 && lat <= maxLat + 0.002 && lng >= minLng - 0.002 && lng <= maxLng + 0.002;
+    const cx0 = x + padL + innerW / 2;
+    const cy0 = y + padT + innerH / 2;
+    const proj = (lat, lng) => [cx0 + (lng - midLng) * cosLat * scale, cy0 + (midLat - lat) * scale];
     const RM = typeof RouteMap !== 'undefined' ? RouteMap : null;
 
-    // 绘制各日虚线与中点距离
-    dayList.forEach(dl => {
-      const visNodes = dl.routeNodes.filter(n => inPanel(n.lat, n.lng));
-      if (visNodes.length < 2) return;
+    const boxes = [];
+    const overlaps = b => boxes.some(o => !(b[2] < o[0] || b[0] > o[2] || b[3] < o[1] || b[1] > o[3]));
+    const inBounds = b => b[0] >= x + 8 && b[2] <= x + w - 8 && b[1] >= y + 36 && b[3] <= y + h - 32;
+
+    // 预登记所有标点碰撞框，避免标签与交通徽章压住圆点
+    const projPts = pts.map(p => {
+      const [px, py] = proj(p.lat, p.lng);
+      boxes.push([px - 16, py - 15, px + 16, py + 15]);
+      return { p, px, py };
+    });
+
+    // 1. 绘制当日路线虚线、方向箭头与段中点距离胶囊
+    const nodes = dl.routeNodes || [];
+    if (nodes.length >= 2) {
       ctx.save();
       ctx.strokeStyle = dl.color;
-      ctx.lineWidth = 3.2;
-      ctx.setLineDash([9, 7]);
+      ctx.lineWidth = 2.8;
+      ctx.setLineDash([8, 6]);
       ctx.beginPath();
-      visNodes.forEach((n, i) => {
+      nodes.forEach((n, i) => {
         const [px, py] = proj(n.lat, n.lng);
         if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
       });
       ctx.stroke();
       ctx.restore();
 
-      for (let i = 0; i < visNodes.length - 1; i++) {
-        const A = visNodes[i], B = visNodes[i + 1];
+      for (let i = 0; i < nodes.length - 1; i++) {
+        const A = nodes[i], B = nodes[i + 1];
         const [x1, y1] = proj(A.lat, A.lng), [x2, y2] = proj(B.lat, B.lng);
-        if (Math.hypot(x2 - x1, y2 - y1) < 88 || !RM) continue;
+        const segLen = Math.hypot(x2 - x1, y2 - y1);
+        if (segLen >= 42) {
+          const ang = Math.atan2(y2 - y1, x2 - x1);
+          const ax = x1 + (x2 - x1) * 0.66, ay = y1 + (y2 - y1) * 0.66;
+          ctx.save();
+          ctx.translate(ax, ay); ctx.rotate(ang);
+          ctx.fillStyle = dl.color;
+          ctx.beginPath(); ctx.moveTo(6, 0); ctx.lineTo(-4, -4); ctx.lineTo(-4, 4); ctx.closePath(); ctx.fill();
+          ctx.restore();
+        }
+        if (segLen < 72 || !RM) continue;
         const km = RM.haversineKm(A.lat, A.lng, B.lat, B.lng);
-        if (km < 0.3) continue;
+        if (km < 0.25) continue;
         const tr = RM.recommendTransit(km);
         const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
-        ctx.font = '700 14px "PingFang SC","Microsoft YaHei",sans-serif';
-        const tw = ctx.measureText(tr.short).width + 14;
-        rRect(ctx, mx - tw / 2, my - 11, tw, 22, 11);
-        ctx.fillStyle = 'rgba(9,13,26,0.92)'; ctx.fill();
-        ctx.strokeStyle = dl.color; ctx.lineWidth = 1.4; ctx.stroke();
-        ctx.fillStyle = '#f8fafc';
-        ctx.fillText(tr.short, mx - tw / 2 + 7, my + 5);
+        ctx.font = '700 12px "PingFang SC","Microsoft YaHei",sans-serif';
+        const tw = ctx.measureText(tr.short).width + 12;
+        const sb = [mx - tw / 2, my - 10, mx + tw / 2, my + 10];
+        if (inBounds(sb) && !overlaps(sb)) {
+          rRect(ctx, sb[0], sb[1], tw, 20, 10);
+          ctx.fillStyle = 'rgba(9,13,26,0.92)'; ctx.fill();
+          ctx.strokeStyle = dl.color; ctx.lineWidth = 1.2; ctx.stroke();
+          ctx.fillStyle = '#f8fafc';
+          ctx.fillText(tr.short, sb[0] + 6, my + 4);
+          boxes.push(sb);
+        }
       }
-    });
+    }
 
-    // 绘制标点 + 防重叠地名标注
-    const lblBoxes = [];
-    const overlaps = b => lblBoxes.some(o => !(b[2] < o[0] || b[0] > o[2] || b[3] < o[1] || b[1] > o[3]));
-    pts.forEach(p => {
-      const [px, py] = proj(p.lat, p.lng);
+    // 2. 绘制标点（景点用数字序号圆章，酒店/枢纽用专属圆章）+ 8 向智能防重叠地名标签
+    projPts.forEach(({ p, px, py }) => {
       const isSpecial = p.kind === 'hotel' || p.kind === 'hub';
-      const pw = isSpecial ? 32 : 38, ph = 26;
-      rRect(ctx, px - pw / 2, py - ph / 2, pw, ph, 13);
+      const r = isSpecial ? 14 : 13;
+      ctx.beginPath();
+      ctx.arc(px, py, r, 0, Math.PI * 2);
       ctx.fillStyle = p.kind === 'hotel' ? '#312e81' : (p.kind === 'hub' ? '#0c4a6e' : p.color);
       ctx.fill();
       ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.stroke();
       ctx.fillStyle = isSpecial ? '#ffffff' : '#09101d';
-      ctx.font = '800 13px sans-serif';
+      ctx.font = isSpecial ? '700 13px sans-serif' : '800 13px sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(p.tag, px, py + 5);
+      ctx.fillText(p.tag, px, py + 4.5);
       ctx.textAlign = 'left';
 
-      ctx.font = '700 15px "PingFang SC","Microsoft YaHei",sans-serif';
-      const lw = ctx.measureText(p.name).width + 14;
-      const box = [px + pw / 2 + 5, py - 12, px + pw / 2 + 5 + lw, py + 12];
-      if (!overlaps(box)) {
-        rRect(ctx, box[0], box[1], lw, 24, 6);
-        ctx.fillStyle = 'rgba(8,12,24,0.88)'; ctx.fill();
-        ctx.strokeStyle = 'rgba(255,255,255,0.22)'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.font = '700 13.5px "PingFang SC","Microsoft YaHei",sans-serif';
+      const lw = ctx.measureText(p.name).width + 12;
+      const lh = 22;
+      const cands = [
+        [px + r + 5, py - lh / 2],
+        [px - r - 5 - lw, py - lh / 2],
+        [px - lw / 2, py - r - lh - 4],
+        [px - lw / 2, py + r + 4],
+        [px + r + 4, py - r - lh],
+        [px - r - 4 - lw, py - r - lh],
+        [px + r + 4, py + r + 2],
+        [px - r - 4 - lw, py + r + 2]
+      ];
+      let chosen = null;
+      for (const [cx, cy] of cands) {
+        const b = [cx, cy, cx + lw, cy + lh];
+        if (inBounds(b) && !overlaps(b)) { chosen = b; break; }
+      }
+      if (!chosen) {
+        const cx = Math.min(Math.max(px + r + 5, x + 8), x + w - 8 - lw);
+        const cy = Math.min(Math.max(py - lh / 2, y + 36), y + h - 32 - lh);
+        const fb = [cx, cy, cx + lw, cy + lh];
+        if (!overlaps(fb)) chosen = fb;
+      }
+      if (chosen) {
+        rRect(ctx, chosen[0], chosen[1], lw, lh, 6);
+        ctx.fillStyle = 'rgba(8,12,24,0.90)'; ctx.fill();
+        ctx.strokeStyle = isSpecial ? 'rgba(253,230,138,0.42)' : 'rgba(255,255,255,0.24)';
+        ctx.lineWidth = 1; ctx.stroke();
         ctx.fillStyle = '#f8f2e4';
-        ctx.fillText(p.name, box[0] + 7, py + 5);
-        lblBoxes.push(box);
+        ctx.fillText(p.name, chosen[0] + 6, chosen[1] + 15);
+        boxes.push(chosen);
       }
     });
 
-    // 右下角比例尺
+    // 3. 左下角微图例 + 右下角比例尺
+    const legendParts = [];
+    if (dl.hasHotelOnMap) legendParts.push('🏨住宿');
+    if (dl.hasHubOnMap && data.hubInfo) legendParts.push(`${data.hubInfo.icon}枢纽`);
+    if (dl.farHubNote) legendParts.push(dl.farHubNote);
+    if (legendParts.length) {
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '500 11.5px "PingFang SC","Microsoft YaHei",sans-serif';
+      ctx.fillText(clipText(ctx, legendParts.join(' · '), w - 150), x + 14, y + h - 13);
+    }
     if (RM) {
       const kmPerPx = (111.32 * (spanLat / Math.max(1, innerH)));
-      const barKm = kmPerPx * 110 < 1 ? 0.5 : (kmPerPx * 110 < 5 ? 2 : (kmPerPx * 110 < 20 ? 10 : 25));
-      const barPx = Math.min(140, Math.max(36, barKm / Math.max(0.0001, kmPerPx)));
-      const bx = x + w - barPx - 22, by = y + h - 18;
-      ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(bx, by - 5); ctx.lineTo(bx, by); ctx.lineTo(bx + barPx, by); ctx.lineTo(bx + barPx, by - 5); ctx.stroke();
-      ctx.fillStyle = '#cbd5e1'; ctx.font = '600 13px sans-serif';
-      ctx.fillText(`约 ${barKm} km`, bx, by - 8);
+      const rawKm = kmPerPx * 86;
+      const barKm = rawKm < 0.8 ? 0.5 : (rawKm < 2 ? 1 : (rawKm < 5 ? 2 : (rawKm < 12 ? 5 : (rawKm < 28 ? 10 : 25))));
+      const barPx = Math.min(110, Math.max(32, barKm / Math.max(0.0001, kmPerPx)));
+      const bx = x + w - barPx - 16, by = y + h - 14;
+      ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(bx, by - 4); ctx.lineTo(bx, by); ctx.lineTo(bx + barPx, by); ctx.lineTo(bx + barPx, by - 4); ctx.stroke();
+      ctx.fillStyle = '#cbd5e1'; ctx.font = '600 11.5px sans-serif';
+      ctx.fillText(`约 ${barKm} km`, bx, by - 7);
     }
     ctx.restore();
   }
 
-  /* 生成含真实坐标路线图（含分片区放大图）+ 完整逐日时间表的高清 PNG 攻略长图 */
-  function renderGuidePNG(data) {
-    const W = 1080;
-    const pad = 44;
-    const mapPanels = [
-      { title: `🗺 行程全景路线图（共 ${data.allPts.length} 处坐标）`, pts: data.allPts }
-    ];
+  function renderSingleDayMapPNG(dl, data) {
+    const cv = document.createElement('canvas');
+    cv.width = 760; cv.height = 500;
+    const ctx = cv.getContext('2d');
+    ctx.fillStyle = '#070a14';
+    ctx.fillRect(0, 0, cv.width, cv.height);
+    drawDayMapPanel(ctx, 0, 0, cv.width, cv.height, dl, data);
+    return cv.toDataURL('image/png');
+  }
 
-    // 精确预估总高度（海外地点含外语原名子行）
-    let totalH = 220 + mapPanels.length * 468 + 30;
-    data.dayList.forEach(dl => {
-      const stopRows = Math.max(1, dl.stops.length);
-      const localCnt = dl.stops.filter(s => s.localName).length;
-      const legCnt = dl.legs.filter(Boolean).length;
-      totalH += 88 + stopRows * 48 + localCnt * 22 + legCnt * 28 + 24;
-    });
-    totalH += 100;
+  /* 预测量单日右侧文字日程排版，确保地图列与文字列严格等高且绝不裁切 */
+  function measureDayRow(ctx, dl, textColW) {
+    const headerH = 54;
+    const bodyPad = 18;
+    const minBodyH = 360;
+    const items = [];
+    let textH = 12;
+
+    if (!dl.stops.length) {
+      textH += 44;
+    } else {
+      dl.stops.forEach((st, idx) => {
+        const timeW = st.time ? 72 : 0;
+        const availW = Math.max(180, textColW - 44 - timeW);
+        ctx.font = '600 19px "PingFang SC","Microsoft YaHei",sans-serif';
+        const titleLines = wrapTextLines(ctx, st.title, availW, 3);
+        let localLines = [];
+        if (st.localName) {
+          ctx.font = '500 14.5px -apple-system,"Segoe UI",sans-serif';
+          localLines = wrapTextLines(ctx, st.localName, availW, 2);
+        }
+        const leg = dl.legs[idx] || null;
+        const itemH = titleLines.length * 26 + (localLines.length ? localLines.length * 20 + 2 : 0) + (leg ? 28 : 12);
+        items.push({ st, titleLines, localLines, leg, timeW, itemH });
+        textH += itemH;
+      });
+    }
+    if (dl.farStayNote) textH += 34;
+
+    const bodyH = Math.max(minBodyH, textH + 14);
+    const cardH = headerH + bodyPad * 2 + bodyH;
+    return { headerH, bodyPad, bodyH, cardH, items };
+  }
+
+  /* 生成「每日左图右文双列对照」高清 PNG 攻略长图（纯 Canvas 零跨域） */
+  function renderGuidePNG(data) {
+    const W = 1280;
+    const pad = 36;
+    const cardW = W - pad * 2; // 1208
+    const innerPad = 18;
+    const colGap = 22;
+    const mapColW = 540;
+    const textColW = cardW - innerPad * 2 - colGap - mapColW; // 610
+
+    const probe = document.createElement('canvas').getContext('2d');
+    const layouts = data.dayList.map(dl => measureDayRow(probe, dl, textColW));
+
+    const headerTopH = 158;
+    const rowGap = 22;
+    const footerH = 66;
+    const totalH = headerTopH + layouts.reduce((acc, lo) => acc + lo.cardH + rowGap, 0) + footerH;
 
     const cv = document.createElement('canvas');
     cv.width = W; cv.height = totalH;
@@ -269,104 +459,144 @@ const TripGuideExport = (() => {
     bg.addColorStop(0, '#0d1222'); bg.addColorStop(1, '#070a14');
     ctx.fillStyle = bg; ctx.fillRect(0, 0, W, totalH);
 
-    // 顶部标题与行程摘要
+    // 顶部精简标题与摘要（无大合图）
     ctx.fillStyle = '#ffe59e';
-    ctx.font = '700 42px "Songti SC","Noto Serif SC",Georgia,serif';
-    ctx.fillText(`《铸途星图》行程路书 · ${data.card.title}`, pad, 76);
+    ctx.font = '700 38px "Songti SC","Noto Serif SC",Georgia,serif';
+    ctx.fillText(clipText(ctx, `《铸途星图》行程路书 · ${data.card.title}`, cardW), pad, 66);
 
     ctx.fillStyle = '#9cf5df';
-    ctx.font = '600 22px "PingFang SC","Microsoft YaHei",sans-serif';
-    ctx.fillText(`📅 ${data.dateRange} · ${data.days}天${Math.max(1, data.days - 1)}晚 · ${data.ws.companions.mode}${data.ws.companions.count}人`, pad, 120);
+    ctx.font = '600 20px "PingFang SC","Microsoft YaHei",sans-serif';
+    ctx.fillText(`📅 ${data.dateRange} · ${data.days}天${Math.max(1, data.days - 1)}晚 · ${data.ws.companions.mode}${data.ws.companions.count}人`, pad, 104);
 
     ctx.fillStyle = '#cbd5e1';
-    ctx.font = '400 20px "PingFang SC","Microsoft YaHei",sans-serif';
-    ctx.fillText(`✈ ${data.transportTxt}${data.hotelName ? `   |   🏨 ${data.hotelName}` : ''}`, pad, 158);
+    ctx.font = '400 18px "PingFang SC","Microsoft YaHei",sans-serif';
+    const metaLine = `✈ ${data.transportTxt}${data.hotelName ? `   ｜   🏨 ${data.hotelName}` : ''}`;
+    ctx.fillText(clipText(ctx, metaLine, cardW), pad, 136);
 
-    // 每日图例色块
-    let lx = pad;
-    data.dayList.forEach(dl => {
-      rRect(ctx, lx, 176, 52, 24, 12);
-      ctx.fillStyle = dl.color; ctx.fill();
-      ctx.fillStyle = '#09101d'; ctx.font = '800 14px sans-serif';
-      ctx.fillText(`D${dl.day}`, lx + 15, 193);
-      lx += 62;
-    });
-
-    // 路线图面板（全景 + 主城区放大图）
-    let cy = 220;
-    mapPanels.forEach(mp => {
-      drawMapPanel(ctx, pad, cy, W - pad * 2, 444, mp.pts, data.dayList, mp.title);
-      cy += 468;
-    });
-
-    // 完整逐日时间表
-    cy += 10;
-    data.dayList.forEach(dl => {
-      const stopRows = Math.max(1, dl.stops.length);
-      const localCnt = dl.stops.filter(s => s.localName).length;
-      const legCnt = dl.legs.filter(Boolean).length;
-      const cardH = 74 + stopRows * 48 + localCnt * 22 + legCnt * 28;
-      rRect(ctx, pad, cy, W - pad * 2, cardH, 16);
-      ctx.fillStyle = '#12182b'; ctx.fill();
+    // 逐日两列对照行：D1、D2、D3...
+    let cy = headerTopH;
+    data.dayList.forEach((dl, dIdx) => {
+      const lo = layouts[dIdx];
+      rRect(ctx, pad, cy, cardW, lo.cardH, 16);
+      ctx.fillStyle = '#11182a'; ctx.fill();
       ctx.strokeStyle = 'rgba(148,163,184,0.24)'; ctx.lineWidth = 1.5; ctx.stroke();
 
-      // 左侧日色条
-      rRect(ctx, pad, cy, 7, cardH, 4);
+      // 左侧日色强调竖条
+      rRect(ctx, pad, cy, 6, lo.cardH, 3);
       ctx.fillStyle = dl.color; ctx.fill();
 
-      // 日期头行
-      ctx.fillStyle = dl.color;
-      ctx.font = '800 24px sans-serif';
-      ctx.fillText(`Day ${dl.day}`, pad + 26, cy + 40);
+      // 顶部全宽日栏头条
+      rRect(ctx, pad + 6, cy, cardW - 6, lo.headerH, 14);
+      ctx.fillStyle = 'rgba(255,255,255,0.03)'; ctx.fill();
+      ctx.strokeStyle = 'rgba(148,163,184,0.14)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(pad + 16, cy + lo.headerH); ctx.lineTo(pad + cardW - 16, cy + lo.headerH); ctx.stroke();
+
+      // 日期胶囊 + 天气 + 当晚住宿
+      rRect(ctx, pad + 20, cy + 13, 84, 28, 14);
+      ctx.fillStyle = dl.color; ctx.fill();
+      ctx.fillStyle = '#09101d';
+      ctx.font = '800 16px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`Day ${dl.day}`, pad + 62, cy + 32.5);
+      ctx.textAlign = 'left';
+
       ctx.fillStyle = '#f8f2e4';
-      ctx.font = '600 22px "PingFang SC","Microsoft YaHei",sans-serif';
-      ctx.fillText(dl.dateLabel, pad + 110, cy + 40);
+      ctx.font = '700 20px "PingFang SC","Microsoft YaHei",sans-serif';
+      ctx.fillText(dl.dateLabel, pad + 116, cy + 34);
+
       if (dl.weatherTxt) {
         ctx.fillStyle = '#9cf5df';
-        ctx.font = '500 19px "PingFang SC","Microsoft YaHei",sans-serif';
-        ctx.fillText(dl.weatherTxt, pad + 275, cy + 40);
+        ctx.font = '500 16.5px "PingFang SC","Microsoft YaHei",sans-serif';
+        ctx.fillText(dl.weatherTxt, pad + 258, cy + 33);
       }
 
-      let ry = cy + 78;
+      const rightTag = dl.dayHotelName ? `🏨 ${dl.dayHotelName}` : (dl.stops.length ? `共 ${dl.stops.length} 项安排` : '自由活动');
+      ctx.fillStyle = dl.dayHotelName ? '#fde68a' : '#94a3b8';
+      ctx.font = '500 15.5px "PingFang SC","Microsoft YaHei",sans-serif';
+      ctx.textAlign = 'right';
+      ctx.fillText(clipText(ctx, rightTag, 380), pad + cardW - 22, cy + 33);
+      ctx.textAlign = 'left';
+
+      // 左列：该日专属目的地路线图
+      const bodyY = cy + lo.headerH + lo.bodyPad;
+      const mapX = pad + innerPad;
+      drawDayMapPanel(ctx, mapX, bodyY, mapColW, lo.bodyH, dl, data);
+
+      // 右列：该日文字日程面板
+      const textX = mapX + mapColW + colGap;
+      rRect(ctx, textX, bodyY, textColW, lo.bodyH, 14);
+      ctx.fillStyle = 'rgba(15,23,42,0.52)'; ctx.fill();
+      ctx.strokeStyle = 'rgba(148,163,184,0.15)'; ctx.lineWidth = 1; ctx.stroke();
+
+      let ry = bodyY + 28;
       if (!dl.stops.length) {
-        ctx.fillStyle = '#94a3b8'; ctx.font = '400 20px sans-serif';
-        ctx.fillText('自由休整 / 随性漫步', pad + 28, ry);
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '500 18px "PingFang SC","Microsoft YaHei",sans-serif';
+        ctx.fillText('自由活动 · 随性漫步，不设固定打卡点', textX + 20, ry + 12);
       } else {
-        dl.stops.forEach((st, idx) => {
-          ctx.beginPath(); ctx.arc(pad + 34, ry - 6, 6, 0, Math.PI * 2);
-          ctx.fillStyle = dl.color; ctx.fill();
-          ctx.fillStyle = '#ffe59e';
-          ctx.font = '700 20px monospace';
-          const timeStr = st.time ? `${st.time}  ` : '';
-          ctx.fillText(timeStr, pad + 52, ry);
-          const txOff = st.time ? 86 : 0;
-          ctx.fillStyle = '#f8f2e4';
-          ctx.font = '600 21px "PingFang SC","Microsoft YaHei",sans-serif';
-          ctx.fillText(st.title.slice(0, 34), pad + 52 + txOff, ry);
-          ry += 30;
-          if (st.localName) {
-            ctx.fillStyle = '#7dd3fc';
-            ctx.font = '500 16px -apple-system,"Segoe UI",sans-serif';
-            ctx.fillText(st.localName.slice(0, 56), pad + 52 + txOff, ry);
-            ry += 22;
+        lo.items.forEach(({ st, titleLines, localLines, leg, timeW }) => {
+          const badgeCx = textX + 24;
+          const badgeCy = ry - 6;
+          if (st.seq > 0) {
+            ctx.beginPath(); ctx.arc(badgeCx, badgeCy, 11, 0, Math.PI * 2);
+            ctx.fillStyle = dl.color; ctx.fill();
+            ctx.fillStyle = '#09101d';
+            ctx.font = '800 12.5px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText(String(st.seq), badgeCx, badgeCy + 4.5);
+            ctx.textAlign = 'left';
+          } else {
+            ctx.beginPath(); ctx.arc(badgeCx, badgeCy, 5, 0, Math.PI * 2);
+            ctx.strokeStyle = dl.color; ctx.lineWidth = 2; ctx.stroke();
           }
-          ry += 14;
-          const leg = dl.legs[idx];
+
+          if (st.time) {
+            ctx.fillStyle = '#ffe59e';
+            ctx.font = '700 17px monospace';
+            ctx.fillText(st.time, textX + 44, ry);
+          }
+
+          ctx.fillStyle = '#f8f2e4';
+          ctx.font = '600 19px "PingFang SC","Microsoft YaHei",sans-serif';
+          const txStart = textX + 44 + timeW;
+          titleLines.forEach((line, li) => {
+            ctx.fillText(line, txStart, ry + li * 26);
+          });
+          ry += titleLines.length * 26;
+
+          if (localLines.length) {
+            ctx.fillStyle = '#7dd3fc';
+            ctx.font = '500 14.5px -apple-system,"Segoe UI",sans-serif';
+            localLines.forEach((line, li) => {
+              ctx.fillText(line, txStart, ry + li * 20 - 2);
+            });
+            ry += localLines.length * 20 + 2;
+          }
+
           if (leg) {
             ctx.fillStyle = '#94a3b8';
-            ctx.font = '500 16px "PingFang SC","Microsoft YaHei",sans-serif';
-            ctx.fillText(`   ┆ 直线约 ${leg.distTxt} · 建议 ${leg.icon} ${leg.mode}`, pad + 48, ry - 12);
+            ctx.font = '500 14px "PingFang SC","Microsoft YaHei",sans-serif';
+            ctx.fillText(`↓ 直线约 ${leg.distTxt} · 建议 ${leg.icon} ${leg.mode}`, textX + 44, ry + 4);
             ry += 28;
+          } else {
+            ry += 12;
           }
         });
       }
-      cy += cardH + 22;
+
+      if (dl.farStayNote) {
+        ctx.fillStyle = '#fcd34d';
+        ctx.font = '500 14px "PingFang SC","Microsoft YaHei",sans-serif';
+        ctx.fillText(`🏨 换宿提示：${dl.farStayNote}`, textX + 20, ry + 6);
+      }
+
+      cy += lo.cardH + rowGap;
     });
 
     ctx.fillStyle = '#64748b';
-    ctx.font = '500 18px "Songti SC",serif';
+    ctx.font = '500 16px "Songti SC",serif';
     ctx.textAlign = 'center';
-    ctx.fillText(`《铸途星图》自动生成 · 未履之境为素坯，既行之途成星辉`, W / 2, totalH - 36);
+    ctx.fillText(`《铸途星图》自动生成 · 未履之境为素坯，既行之途成星辉`, W / 2, totalH - 26);
     return cv.toDataURL('image/png');
   }
 
@@ -379,50 +609,80 @@ const TripGuideExport = (() => {
     if (data.hotelName) lines.push(`🏨 下榻：${data.hotelName}`);
     lines.push('');
     data.dayList.forEach(dl => {
-      lines.push(`▸ Day ${dl.day} ${dl.dateLabel}${dl.weatherTxt ? ` | ${dl.weatherTxt}` : ''}`);
-      if (!dl.stops.length) lines.push('  · 自由休整');
+      const stayTip = dl.dayHotelName && dl.dayHotelName !== data.hotelName ? ` | 🏨 ${dl.dayHotelName}` : '';
+      lines.push(`▸ Day ${dl.day} ${dl.dateLabel}${dl.weatherTxt ? ` | ${dl.weatherTxt}` : ''}${stayTip}`);
+      if (!dl.stops.length) lines.push('  · 自由活动');
       dl.stops.forEach((st, i) => {
-        lines.push(`  · ${st.time ? `${st.time} ` : ''}${st.localName ? `${st.localName}（${st.title}）` : st.title}`);
+        const prefix = st.seq > 0 ? `${st.seq}. ` : '· ';
+        lines.push(`  ${prefix}${st.time ? `${st.time} ` : ''}${st.localName ? `${st.localName}（${st.title}）` : st.title}`);
         if (dl.legs[i]) lines.push(`    ↓ 直线约 ${dl.legs[i].distTxt}（建议${dl.legs[i].mode}）`);
       });
+      if (dl.farStayNote) lines.push(`  🏨 换宿提示：${dl.farStayNote}`);
     });
     return lines.join('\n');
   }
 
-  function buildPrintableHTML(data, mapPngUrl) {
-    const daysHtml = data.dayList.map(dl => `
+  function buildPrintableHTML(data) {
+    const daysHtml = data.dayList.map(dl => {
+      const dayMapUrl = renderSingleDayMapPNG(dl, data);
+      const hotelPill = dl.dayHotelName ? `<span class="stay">🏨 ${escHtml(dl.dayHotelName)}</span>` : '';
+      return `
       <section class="day" style="border-left:4px solid ${dl.color}">
-        <h3><span style="color:${dl.color}">Day ${dl.day}</span> ${escHtml(dl.dateLabel)} <small>${escHtml(dl.weatherTxt)}</small></h3>
-        <ul>
-          ${dl.stops.length ? dl.stops.map((st, i) => `
-            <li>
-              <div>
-                <strong>${st.time ? `<em>${escHtml(st.time)}</em> ` : ''}${escHtml(st.title)}</strong>
-                ${st.localName ? `<div style="font-size:12px;color:#0369a1;margin-top:2px">${escHtml(st.localName)}</div>` : ''}
-              </div>
-              ${st.navUrl ? `<a href="${st.navUrl}" target="_blank" rel="noopener">📍导航</a>` : ''}
-            </li>
-            ${dl.legs[i] ? `<li class="leg">↓ 直线约 ${dl.legs[i].distTxt} · 建议 ${dl.legs[i].icon} ${dl.legs[i].mode}</li>` : ''}
-          `).join('') : '<li class="leg">自由休整 / 随性漫步</li>'}
-        </ul>
-      </section>`).join('');
+        <div class="day-head">
+          <h3><span class="day-tag" style="background:${dl.color}">Day ${dl.day}</span> ${escHtml(dl.dateLabel)} <small>${escHtml(dl.weatherTxt)}</small></h3>
+          ${hotelPill}
+        </div>
+        <div class="day-grid">
+          <div class="day-map">
+            <img src="${dayMapUrl}" alt="Day ${dl.day} 目的地路线图"/>
+          </div>
+          <div class="day-text">
+            <ul>
+              ${dl.stops.length ? dl.stops.map((st, i) => `
+                <li>
+                  <div class="st-main">
+                    ${st.seq > 0 ? `<span class="st-seq" style="background:${dl.color}">${st.seq}</span>` : `<span class="st-dot" style="border-color:${dl.color}"></span>`}
+                    <div>
+                      <strong>${st.time ? `<em>${escHtml(st.time)}</em> ` : ''}${escHtml(st.title)}</strong>
+                      ${st.localName ? `<div class="st-loc">${escHtml(st.localName)}</div>` : ''}
+                    </div>
+                  </div>
+                  ${st.navUrl ? `<a href="${st.navUrl}" target="_blank" rel="noopener">📍导航</a>` : ''}
+                </li>
+                ${dl.legs[i] ? `<li class="leg">↓ 直线约 ${dl.legs[i].distTxt} · 建议 ${dl.legs[i].icon} ${dl.legs[i].mode}</li>` : ''}
+              `).join('') : '<li class="leg">自由活动 · 随性漫步</li>'}
+            </ul>
+            ${dl.farStayNote ? `<div class="stay-warn">🏨 换宿提示：${escHtml(dl.farStayNote)}</div>` : ''}
+          </div>
+        </div>
+      </section>`;
+    }).join('');
     return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
 <title>${escHtml(data.card.title)} · 行程攻略</title>
 <style>
-body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;max-width:820px;margin:0 auto;padding:24px 18px;background:#f8fafc;color:#0f172a;line-height:1.6}
+body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;max-width:1040px;margin:0 auto;padding:24px 18px;background:#f8fafc;color:#0f172a;line-height:1.55}
 header{border-bottom:2px solid #0f172a;padding-bottom:12px;margin-bottom:18px}
-h1{margin:0 0 6px;font-size:24px} .meta{font-size:13.5px;color:#334155}
-.map-img{width:100%;border-radius:12px;margin:14px 0;border:1px solid #cbd5e1}
-.day{background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:12px 14px;margin-bottom:12px;page-break-inside:avoid}
-.day h3{margin:0 0 8px;font-size:16px} .day small{color:#0f766e;font-weight:500;margin-left:8px}
-ul{list-style:none;padding:0;margin:0} li{display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-bottom:1px dashed #e2e8f0}
-li:last-child{border:none} li em{font-style:normal;color:#0f766e;margin-right:6px;font-family:monospace}
-li a{font-size:12px;color:#0284c7;text-decoration:none} li.leg{font-size:12px;color:#64748b;border:none;padding:2px 0 4px 14px}
-@media print{body{background:#fff;padding:0} .no-print{display:none}}
+h1{margin:0 0 6px;font-size:23px} .meta{font-size:13.5px;color:#334155}
+.day{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:14px 16px;margin-bottom:16px;page-break-inside:avoid;break-inside:avoid}
+.day-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding-bottom:10px;margin-bottom:12px;border-bottom:1px solid #e2e8f0}
+.day h3{margin:0;font-size:16px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.day-tag{display:inline-block;padding:2px 10px;border-radius:999px;font-size:13px;font-weight:800;color:#09101d}
+.day small{color:#0f766e;font-weight:500} .stay{font-size:12.5px;color:#92400e;background:#fef3c7;padding:2px 9px;border-radius:999px}
+.day-grid{display:grid;grid-template-columns:46% 1fr;gap:16px;align-items:start}
+.day-map img{width:100%;display:block;border-radius:10px;border:1px solid #cbd5e1}
+ul{list-style:none;padding:0;margin:0} li{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;padding:6px 0;border-bottom:1px dashed #e2e8f0}
+li:last-child{border:none} .st-main{display:flex;align-items:flex-start;gap:8px}
+.st-seq{flex:0 0 20px;height:20px;line-height:20px;text-align:center;border-radius:50%;font-size:11.5px;font-weight:800;color:#09101d;margin-top:2px}
+.st-dot{flex:0 0 10px;height:10px;border-radius:50%;border:2px solid #2dd4bf;margin:7px 5px 0}
+.st-loc{font-size:12px;color:#0369a1;margin-top:2px}
+li em{font-style:normal;color:#0f766e;margin-right:5px;font-family:monospace;font-weight:700}
+li a{flex-shrink:0;font-size:12px;color:#0284c7;text-decoration:none} li.leg{font-size:12px;color:#64748b;border:none;padding:2px 0 4px 28px}
+.stay-warn{margin-top:8px;font-size:12px;color:#92400e;background:#fffbeb;border:1px dashed #f59e0b;border-radius:8px;padding:6px 10px}
+@media (max-width:720px){.day-grid{grid-template-columns:1fr}}
+@media print{body{background:#fff;padding:0;max-width:none} .day-grid{grid-template-columns:45% 1fr !important} .no-print{display:none}}
 </style></head><body>
 <header><h1>《铸途星图》行程攻略 · ${escHtml(data.card.title)}</h1>
 <div class="meta">📅 ${escHtml(data.dateRange)} · ${data.days}天${Math.max(1, data.days - 1)}晚 · ${escHtml(data.ws.companions.mode)}${data.ws.companions.count}人<br/>✈ ${escHtml(data.transportTxt)}${data.hotelName ? ` ｜ 🏨 ${escHtml(data.hotelName)}` : ''}</div></header>
-<img class="map-img" src="${mapPngUrl}" alt="完整行程攻略与路线图"/>
 ${daysHtml}
 </body></html>`;
   }
@@ -440,7 +700,7 @@ ${daysHtml}
     ov.className = 'planner-overlay';
     ov.style.zIndex = '380';
     ov.innerHTML = `
-      <div class="planner-modal pl-clean-modal" style="max-width:560px">
+      <div class="planner-modal pl-clean-modal ge-modal">
         <div class="pl-head">
           <div>
             <h2 class="serif">📄 导出完整行程攻略</h2>
@@ -466,17 +726,17 @@ ${daysHtml}
       }
     };
     ov.querySelector('#ge-html').onclick = () => {
-      const htmlStr = buildPrintableHTML(data, pngUrl);
+      const htmlStr = buildPrintableHTML(data);
       const blob = new Blob([htmlStr], { type: 'text/html;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url; a.download = `铸途星图-路书-${card.title}.html`;
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1500);
-      showToast('已下载离线 HTML 攻略（含可点击地图导航）');
+      showToast('已下载离线 HTML 攻略（含每日地图与可点击导航）');
     };
     ov.querySelector('#ge-print').onclick = () => {
-      const htmlStr = buildPrintableHTML(data, pngUrl);
+      const htmlStr = buildPrintableHTML(data);
       const w = window.open('', '_blank');
       if (!w) return showToast('浏览器拦截了弹窗，请改用「下载离线攻略」或「保存高清长图」');
       w.document.open(); w.document.write(htmlStr); w.document.close();

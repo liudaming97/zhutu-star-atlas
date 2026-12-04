@@ -1723,8 +1723,9 @@ body.ws-open #map-bg-wrap { visibility: hidden !important; }
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.50); cursor: pointer;
 }
 .ws-export-inline { margin-left: auto; padding: 5px 11px !important; font-size: 12px !important; }
+.ge-modal { width: min(94vw, 760px) !important; max-width: 760px !important; }
 .ge-preview-box {
-  margin: 12px 0; max-height: 52vh; overflow-y: auto; border-radius: 12px;
+  margin: 12px 0; max-height: 58vh; overflow-y: auto; border-radius: 12px;
   border: 1px solid rgba(242, 212, 138, 0.28); background: #070a14;
 }
 .ge-preview-box img { width: 100%; display: block; }
