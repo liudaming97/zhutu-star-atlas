@@ -714,7 +714,9 @@ const RouteMap = (() => {
     let selectedPoolIdx = [];
     let isFullscreen = false;
     let destroyed = false;
+    let pendingReopenClean = null;
     const markersByKey = new Map();
+    const markersByClean = new Map();
     let labelEntries = [];
     let segEntries = [];
 
@@ -844,6 +846,7 @@ const RouteMap = (() => {
       if (destroyed) return;
       layerGroup.clearLayers();
       markersByKey.clear();
+      markersByClean.clear();
       labelEntries = [];
       segEntries = [];
 
@@ -1011,6 +1014,7 @@ const RouteMap = (() => {
           mk.addTo(layerGroup);
           if (isMultiDay) renderedMultiClean.set(s.clean, mk);
           markersByKey.set(s.key, { marker: mk, pt });
+          markersByClean.set(s.clean, mk);
           labelEntries.push({ marker: mk, pt, nameLen: shortNm.length });
         });
 
@@ -1127,6 +1131,7 @@ const RouteMap = (() => {
             pmk.bindPopup(`<div class="rm-pop"><strong style="color:${cat.color}">${cat.ico} ${cat.full}${Number.isFinite(Number(p.stamina)) ? ` · ⚡${p.stamina}` : ''}${p.isRemote ? ' · ⚠远郊' : ''}</strong><span>${escHtml(p.name)}</span>${locNm ? `<div class="rm-pop-local">${escHtml(locNm)}</div>` : ''}${p.area ? `<div style="font-size:11.5px;color:#475569">📍 ${escHtml(p.area)}</div>` : ''}${assignBtns}<a href="${buildNavUrl(card, navQ)}" target="_blank" rel="noopener">📍 地图核实</a></div>`);
           }
           pmk.addTo(layerGroup);
+          if (!markersByClean.has(cl)) markersByClean.set(cl, pmk);
           labelEntries.push({ marker: pmk, pt, nameLen: shortNm.length });
         });
 
@@ -1200,6 +1205,16 @@ const RouteMap = (() => {
       if (unlocatedCnt > 0) parts.push(`未定位 ${unlocatedCnt} 处`);
       if (relaxCnt > 0) parts.push(`自由活动 ${relaxCnt} 项`);
       statusEl.textContent = parts.join(' · ');
+
+      if (pendingReopenClean) {
+        const reopenMk = markersByClean.get(pendingReopenClean);
+        pendingReopenClean = null;
+        if (reopenMk && reopenMk.getPopup && reopenMk.getPopup()) {
+          const pop = reopenMk.getPopup();
+          if (pop.options) pop.options.autoPan = false;
+          setTimeout(() => { if (!destroyed && map.hasLayer(reopenMk)) reopenMk.openPopup(); }, 0);
+        }
+      }
     }
 
     function togglePoolSelect(pi) {
@@ -1328,7 +1343,7 @@ const RouteMap = (() => {
           const [pi, dn] = btn.dataset.rmAssign.split(':').map(Number);
           const place = ws.placeDeck && ws.placeDeck[pi];
           if (place && onAssignPlace) {
-            map.closePopup();
+            pendingReopenClean = cleanPlaceName(place.name);
             onAssignPlace(place, dn);
           }
         };
@@ -1352,7 +1367,7 @@ const RouteMap = (() => {
           const dn = Number(dnStr);
           const shouldAdd = addFlag === '1';
           if (onToggleStopDay && cl && dn >= 1) {
-            map.closePopup();
+            pendingReopenClean = cl;
             onToggleStopDay({ clean: cl, label: lbl }, dn, shouldAdd);
           }
         };
