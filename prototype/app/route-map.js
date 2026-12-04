@@ -224,49 +224,76 @@ const RouteMap = (() => {
       }
       return;
     }
+    const silentCopyDest = () => {
+      const copyTxt = isOverseas ? ovQ : `${card.title} ${displayName}`;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(copyTxt).catch(() => {});
+      } catch (_) {}
+      return copyTxt;
+    };
+    const launchNativeOnly = (schemeUrl, appLabel) => {
+      const copied = silentCopyDest();
+      let hidden = false;
+      const onHide = () => { if (document.hidden) hidden = true; };
+      const onBlur = () => { hidden = true; };
+      document.addEventListener('visibilitychange', onHide);
+      window.addEventListener('pagehide', onBlur);
+      window.location.href = schemeUrl;
+      setTimeout(() => {
+        document.removeEventListener('visibilitychange', onHide);
+        window.removeEventListener('pagehide', onBlur);
+        if (!hidden && typeof showToast === 'function') {
+          showToast(`若未自动打开${appLabel}，终点「${copied}」已复制，可直接打开 App 粘贴`);
+        }
+      }, 1800);
+    };
+
     if (appId === 'didi') {
-      const didiUrl = hasCoord
-        ? `https://common.diditaxi.com.cn/general/webEntry?tolat=${gcjLat.toFixed(6)}&tolng=${gcjLng.toFixed(6)}&toname=${enc(displayName)}`
-        : `https://common.diditaxi.com.cn/general/webEntry?toname=${enc(`${card.title} ${searchQuery}`)}`;
-      window.location.href = didiUrl;
+      const q = hasCoord
+        ? `dlat=${gcjLat.toFixed(6)}&dlon=${gcjLng.toFixed(6)}&dname=${enc(displayName)}`
+        : `dname=${enc(`${card.title} ${searchQuery}`)}`;
+      const scheme = env.isIOS
+        ? `diditaxi://`
+        : `intent://dache/sendorder?${q}#Intent;scheme=OneTravel;package=com.sdu.didi.psnger;end`;
+      launchNativeOnly(scheme, '滴滴出行 App');
       return;
     }
     if (appId === 'amap_taxi') {
       const latUse = isOverseas ? wgsLat : gcjLat;
       const lngUse = isOverseas ? wgsLng : gcjLng;
-      const amapWeb = hasCoord
-        ? `https://uri.amap.com/navigation?to=${lngUse.toFixed(6)},${latUse.toFixed(6)},${enc(displayName)}&mode=car&callnative=1`
-        : `https://uri.amap.com/search?keyword=${enc(isOverseas ? ovQ : `${card.title} ${searchQuery}`)}&callnative=1`;
       const scheme = env.isIOS
-        ? (hasCoord ? `iosamap://openFeature?featureName=Taxi&sourceApplication=zhutu&dlat=${latUse.toFixed(6)}&dlon=${lngUse.toFixed(6)}&dname=${enc(displayName)}&dev=0` : `iosamap://openFeature?featureName=Taxi&sourceApplication=zhutu`)
-        : (hasCoord ? `androidamap://openFeature?featureName=Taxi&sourceApplication=zhutu&dlat=${latUse.toFixed(6)}&dlon=${lngUse.toFixed(6)}&dname=${enc(displayName)}&dev=0` : `androidamap://openFeature?featureName=Taxi&sourceApplication=zhutu`);
-      launchAppWithFallback(scheme, amapWeb);
+        ? (hasCoord
+            ? `iosamap://path?sourceApplication=zhutu&dlat=${latUse.toFixed(6)}&dlon=${lngUse.toFixed(6)}&dname=${enc(displayName)}&dev=0&t=4`
+            : `iosamap://openFeature?featureName=Taxi&sourceApplication=zhutu`)
+        : (hasCoord
+            ? `intent://route/plan/?sourceApplication=zhutu&dlat=${latUse.toFixed(6)}&dlon=${lngUse.toFixed(6)}&dname=${enc(displayName)}&dev=0&t=4#Intent;scheme=androidamap;package=com.autonavi.minimap;end`
+            : `intent://openFeature?featureName=Taxi&sourceApplication=zhutu#Intent;scheme=androidamap;package=com.autonavi.minimap;end`);
+      launchNativeOnly(scheme, '高德地图 App');
       return;
     }
     if (appId === 'uber') {
-      const uberUrl = hasCoord
-        ? `https://m.uber.com/ul/?action=setPickup&pickup=my_location&dropoff[latitude]=${wgsLat.toFixed(6)}&dropoff[longitude]=${wgsLng.toFixed(6)}&dropoff[nickname]=${enc(displayName)}`
-        : `https://m.uber.com/ul/?action=setPickup&pickup=my_location&dropoff[formatted_address]=${enc(ovQ)}`;
-      window.location.href = uberUrl;
+      const q = hasCoord
+        ? `action=setPickup&pickup=my_location&dropoff[latitude]=${wgsLat.toFixed(6)}&dropoff[longitude]=${wgsLng.toFixed(6)}&dropoff[nickname]=${enc(displayName)}`
+        : `action=setPickup&pickup=my_location&dropoff[formatted_address]=${enc(ovQ)}`;
+      const scheme = env.isIOS
+        ? `uber://?${q}`
+        : `intent://?${q}#Intent;scheme=uber;package=com.ubercab;end`;
+      launchNativeOnly(scheme, 'Uber App');
       return;
     }
     if (appId === 'grab') {
-      const grabScheme = hasCoord
-        ? `grab://open?screenType=BOOKING&dropOffLatitude=${wgsLat.toFixed(6)}&dropOffLongitude=${wgsLng.toFixed(6)}&dropOffAddress=${enc(displayName)}`
-        : `grab://open?screenType=BOOKING&dropOffAddress=${enc(ovQ)}`;
-      const grabFallback = hasCoord
-        ? `https://m.uber.com/ul/?action=setPickup&pickup=my_location&dropoff[latitude]=${wgsLat.toFixed(6)}&dropoff[longitude]=${wgsLng.toFixed(6)}&dropoff[nickname]=${enc(displayName)}`
-        : webUrl;
-      launchAppWithFallback(grabScheme, grabFallback);
+      const q = hasCoord
+        ? `screenType=BOOKING&dropOffLatitude=${wgsLat.toFixed(6)}&dropOffLongitude=${wgsLng.toFixed(6)}&dropOffAddress=${enc(displayName)}`
+        : `screenType=BOOKING&dropOffAddress=${enc(ovQ)}`;
+      const scheme = env.isIOS
+        ? `grab://open?${q}`
+        : `intent://open?${q}#Intent;scheme=grab;package=com.grabtaxi.passenger;end`;
+      launchNativeOnly(scheme, 'Grab App');
       return;
     }
     if (appId === 'copy_addr') {
-      const copyTxt = isOverseas ? ovQ : `${card.title} ${displayName}`;
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(copyTxt).then(() => {
-          if (typeof showToast === 'function') showToast(`已复制终点：${copyTxt}`);
-        }).catch(() => {});
-      }
+      const copyTxt = silentCopyDest();
+      if (typeof showToast === 'function') showToast(`已复制终点：${copyTxt}`);
       return;
     }
     window.open(webUrl, '_blank', 'noopener');
@@ -294,8 +321,8 @@ const RouteMap = (() => {
       ...(isSEA ? [{ id: 'grab', ico: '🟢', name: 'Grab 打车', sub: '东南亚主力网约车 · 预填终点' }] : []),
       { id: 'copy_addr', ico: '📋', name: '复制当地标准地址', sub: '直接粘贴到 GO / Kakao T / Yandex 等本地打车 App' }
     ] : [
-      { id: 'didi',      ico: '🚕', name: '滴滴出行打车',     sub: '自动预填终点坐标 · 支持网页兜底' },
-      { id: 'amap_taxi', ico: '🚖', name: '高德打车（聚合）', sub: '拉起高德 App 一键比价叫车' },
+      { id: 'didi',      ico: '🚕', name: '滴滴出行 App',     sub: '直接拉起滴滴 App（同步复制终点防拦截）' },
+      { id: 'amap_taxi', ico: '🚖', name: '高德打车 App',     sub: '直接拉起高德 App 打车页并预填终点' },
       { id: 'copy_addr', ico: '📋', name: '复制终点地址',     sub: '粘贴到任意打车软件' }
     ];
     const onlyRide = mode === 'ride';
