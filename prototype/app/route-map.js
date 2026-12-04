@@ -98,7 +98,7 @@ const RouteMap = (() => {
   function buildNavUrl(card, query) {
     const raw = String(query || '').trim();
     if (card.regionId === 'china') {
-      const q = `${card.title} ${raw}`.trim();
+      const q = raw.includes(card.title) ? raw : `${card.title} ${raw}`.trim();
       return `https://uri.amap.com/search?keyword=${encodeURIComponent(q)}&callnative=1`;
     }
     // 海外严禁把中文卡名拼在 Google Maps 搜索词前面，优先使用当地语言/英文原名
@@ -108,6 +108,209 @@ const RouteMap = (() => {
       ? (regionTail && !raw.toLowerCase().includes(regionTail.toLowerCase()) ? `${raw}, ${regionTail}` : raw)
       : (localDest || card.title);
     return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
+  }
+
+  /* ==================== 手机端原生地图 App 唤起（支持坐标直达 + 默认 App 偏好记忆 + 未安装自动降级网页） ==================== */
+  const NAV_PREF_KEY_CN = 'zhutu_nav_pref_cn_v1';
+  const NAV_PREF_KEY_OV = 'zhutu_nav_pref_ov_v1';
+
+  function detectNavEnv() {
+    const ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? navigator.userAgent : '';
+    const isIOS = /iPhone|iPad|iPod/i.test(ua);
+    const isAndroid = /Android|HarmonyOS|OpenHarmony/i.test(ua);
+    const isMobile = isIOS || isAndroid || /Mobile/i.test(ua);
+    const isWeChat = /MicroMessenger/i.test(ua);
+    return { isIOS, isAndroid, isMobile, isWeChat };
+  }
+
+  function getNavPref(isOverseas) {
+    try { return localStorage.getItem(isOverseas ? NAV_PREF_KEY_OV : NAV_PREF_KEY_CN) || ''; } catch (_) { return ''; }
+  }
+  function setNavPref(isOverseas, appId) {
+    try {
+      const k = isOverseas ? NAV_PREF_KEY_OV : NAV_PREF_KEY_CN;
+      if (appId) localStorage.setItem(k, appId);
+      else localStorage.removeItem(k);
+    } catch (_) {}
+  }
+
+  function resolveNavTarget({ card, ws, query, localName, lat, lng }) {
+    const isOverseas = card.regionId !== 'china';
+    const raw = String(query || '').trim();
+    const cl = cleanPlaceName(raw) || raw;
+    const gc = (ws && ws.geoCache && (ws.geoCache[cl] || ws.geoCache[raw])) || null;
+    const dm = (ws && Array.isArray(ws.placeDeck))
+      ? ws.placeDeck.find(p => p && (p.name === cl || cleanPlaceName(p.name) === cl || raw.includes(p.name))) : null;
+    const locNm = String(localName || (gc && gc.localName) || (dm && dm.localName) || '').trim();
+    const rLat = Number.isFinite(Number(lat)) ? Number(lat) : (gc && Number.isFinite(Number(gc.lat)) ? Number(gc.lat) : (dm && Number.isFinite(Number(dm.lat)) ? Number(dm.lat) : null));
+    const rLng = Number.isFinite(Number(lng)) ? Number(lng) : (gc && Number.isFinite(Number(gc.lng)) ? Number(gc.lng) : (dm && Number.isFinite(Number(dm.lng)) ? Number(dm.lng) : null));
+    const hasCoord = rLat != null && rLng != null && isReasonableCoord(rLat, rLng, card);
+    const coordSys = (gc && gc.coordSys) || 'wgs84';
+    const gcj = hasCoord ? toDisplayCoord(rLat, rLng, !isOverseas, coordSys) : null;
+    const displayName = isOverseas ? (locNm || cl || raw) : (cl || raw);
+    const searchQuery = isOverseas ? (locNm || (dm && dm.mapQuery) || cl || raw) : (cl || raw);
+    return { isOverseas, raw, cl, locNm, displayName, searchQuery, hasCoord, wgsLat: rLat, wgsLng: rLng, gcjLat: gcj ? gcj[0] : null, gcjLng: gcj ? gcj[1] : null };
+  }
+
+  function launchAppWithFallback(schemeUrl, fallbackUrl) {
+    if (!schemeUrl) { window.open(fallbackUrl, '_blank', 'noopener'); return; }
+    let hidden = false;
+    const onHide = () => { if (document.hidden) hidden = true; };
+    const onBlur = () => { hidden = true; };
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', onBlur);
+    window.location.href = schemeUrl;
+    setTimeout(() => {
+      document.removeEventListener('visibilitychange', onHide);
+      window.removeEventListener('pagehide', onBlur);
+      if (!hidden && fallbackUrl) window.location.href = fallbackUrl;
+    }, 1250);
+  }
+
+  function executeNavApp(appId, card, target, env) {
+    const webUrl = buildNavUrl(card, target.searchQuery);
+    const enc = encodeURIComponent;
+    const { isOverseas, displayName, searchQuery, hasCoord, wgsLat, wgsLng, gcjLat, gcjLng } = target;
+    const localDest = String(card.localName || '').trim();
+    const regionTail = localDest ? localDest.split(',').slice(-1)[0].trim() : '';
+    const ovQ = (regionTail && !searchQuery.toLowerCase().includes(regionTail.toLowerCase())) ? `${searchQuery}, ${regionTail}` : searchQuery;
+
+    if (appId === 'web') {
+      window.open(webUrl, '_blank', 'noopener');
+      return;
+    }
+    if (appId === 'amap') {
+      const latUse = isOverseas ? wgsLat : gcjLat;
+      const lngUse = isOverseas ? wgsLng : gcjLng;
+      const amapWeb = hasCoord
+        ? `https://uri.amap.com/navigation?to=${lngUse.toFixed(6)},${latUse.toFixed(6)},${enc(displayName)}&mode=car&callnative=1`
+        : `https://uri.amap.com/search?keyword=${enc(isOverseas ? ovQ : `${card.title} ${searchQuery}`)}&callnative=1`;
+      const scheme = env.isIOS
+        ? (hasCoord ? `iosamap://path?sourceApplication=zhutu&dlat=${latUse.toFixed(6)}&dlon=${lngUse.toFixed(6)}&dname=${enc(displayName)}&dev=0&t=0`
+                    : `iosamap://poi?sourceApplication=zhutu&name=${enc(isOverseas ? ovQ : `${card.title} ${searchQuery}`)}&dev=0`)
+        : (hasCoord ? `androidamap://route/plan/?sourceApplication=zhutu&dlat=${latUse.toFixed(6)}&dlon=${lngUse.toFixed(6)}&dname=${enc(displayName)}&dev=0&t=0`
+                    : `androidamap://poi?sourceApplication=zhutu&keywords=${enc(isOverseas ? ovQ : `${card.title} ${searchQuery}`)}&dev=0`);
+      launchAppWithFallback(scheme, amapWeb);
+      return;
+    }
+    if (appId === 'baidu') {
+      const dest = hasCoord ? `latlng:${gcjLat.toFixed(6)},${gcjLng.toFixed(6)}|name:${enc(displayName)}` : enc(`${card.title} ${searchQuery}`);
+      const scheme = `baidumap://map/direction?destination=${dest}&coord_type=gcj02&mode=driving&src=webapp.zhutu`;
+      const bdWeb = `https://api.map.baidu.com/direction?destination=${dest}&coord_type=gcj02&mode=driving&output=html&src=webapp.zhutu`;
+      launchAppWithFallback(scheme, bdWeb);
+      return;
+    }
+    if (appId === 'apple') {
+      const latUse = isOverseas ? wgsLat : gcjLat;
+      const lngUse = isOverseas ? wgsLng : gcjLng;
+      const u = hasCoord
+        ? `https://maps.apple.com/?daddr=${latUse.toFixed(6)},${lngUse.toFixed(6)}&q=${enc(displayName)}`
+        : `https://maps.apple.com/?q=${enc(isOverseas ? ovQ : `${card.title} ${searchQuery}`)}`;
+      window.location.href = u;
+      return;
+    }
+    if (appId === 'google') {
+      const gDir = hasCoord
+        ? `https://www.google.com/maps/dir/?api=1&destination=${wgsLat.toFixed(6)},${wgsLng.toFixed(6)}`
+        : `https://www.google.com/maps/dir/?api=1&destination=${enc(ovQ)}`;
+      if (env.isIOS) {
+        const gScheme = hasCoord
+          ? `comgooglemaps://?daddr=${wgsLat.toFixed(6)},${wgsLng.toFixed(6)}&directionsmode=transit`
+          : `comgooglemaps://?daddr=${enc(ovQ)}&directionsmode=transit`;
+        launchAppWithFallback(gScheme, gDir);
+      } else {
+        // Android Chrome 直接跳转 Google Maps 路线标准链接，系统自动拦截拉起 Google Maps App
+        window.location.href = gDir;
+      }
+      return;
+    }
+    window.open(webUrl, '_blank', 'noopener');
+  }
+
+  function openNavChooser({ card, target, env, onPicked }) {
+    const old = document.getElementById('rm-nav-sheet-ov');
+    if (old) old.remove();
+    const isOv = target.isOverseas;
+    const curPref = getNavPref(isOv);
+    const opts = isOv ? [
+      { id: 'google', ico: '🗺', name: 'Google Maps App', sub: '海外推荐 · 原生路线导航' },
+      { id: 'amap',   ico: '🧭', name: '高德地图 App',     sub: '中文界面 · 支持境外导航' },
+      ...(env.isIOS ? [{ id: 'apple', ico: '🍎', name: 'Apple 地图', sub: 'iOS 系统原生秒开' }] : []),
+      { id: 'web',    ico: '🌐', name: '浏览器打开网页版', sub: '不唤起第三方 App' }
+    ] : [
+      { id: 'amap',   ico: '🧭', name: '高德地图 App',     sub: '国内推荐 · 精准坐标导航' },
+      { id: 'baidu',  ico: '🐾', name: '百度地图 App',     sub: '原生路线规划与导航' },
+      ...(env.isIOS ? [{ id: 'apple', ico: '🍎', name: 'Apple 地图', sub: 'iOS 系统原生秒开' }] : []),
+      { id: 'web',    ico: '🌐', name: '浏览器打开网页版', sub: '不唤起第三方 App' }
+    ];
+    const ov = document.createElement('div');
+    ov.id = 'rm-nav-sheet-ov';
+    ov.className = 'rm-nav-sheet-ov';
+    ov.innerHTML = `
+      <div class="rm-nav-sheet">
+        <div class="rm-ns-hd">
+          <div>
+            <strong>选择导航地图 App（${isOv ? '海外' : '国内'}）</strong>
+            <div class="rm-ns-sub">${escHtml(target.displayName)}${target.hasCoord ? ' · ✓ 精确坐标直达' : ''}</div>
+          </div>
+          <button type="button" class="rm-ns-x" id="rm-ns-x">×</button>
+        </div>
+        ${env.isWeChat ? `<div class="rm-ns-wx">⚠ 当前在微信内打开，微信会拦截地图 App 唤起；如需直达 App 请点右上角「在浏览器中打开」。</div>` : ''}
+        <div class="rm-ns-list">
+          ${opts.map(o => `
+            <button type="button" class="rm-ns-item ${curPref === o.id ? 'is-cur' : ''}" data-nav-pick="${o.id}">
+              <span class="rm-ns-ico">${o.ico}</span>
+              <span class="rm-ns-txt"><b>${o.name}</b><small>${o.sub}</small></span>
+              ${curPref === o.id ? '<em class="rm-ns-cur">当前默认</em>' : '<span class="rm-ns-arr">→</span>'}
+            </button>`).join('')}
+        </div>
+        <label class="rm-ns-rem">
+          <input type="checkbox" id="rm-ns-save" checked />
+          <span>记住我的默认选择（下次点导航直接唤起，不再询问）</span>
+        </label>
+      </div>`;
+    ov.onclick = e => { if (e.target === ov) ov.remove(); };
+    ov.querySelector('#rm-ns-x').onclick = () => ov.remove();
+    ov.querySelectorAll('[data-nav-pick]').forEach(btn => {
+      btn.onclick = () => {
+        const appId = btn.dataset.navPick;
+        const saveIt = ov.querySelector('#rm-ns-save') && ov.querySelector('#rm-ns-save').checked;
+        if (saveIt) setNavPref(isOv, appId);
+        ov.remove();
+        if (onPicked) onPicked(appId);
+      };
+    });
+    document.body.appendChild(ov);
+  }
+
+  function openNativeNav({ card, ws = null, query = '', localName = '', lat = null, lng = null, forceChoose = false, onPrefChanged = null }) {
+    const env = detectNavEnv();
+    const target = resolveNavTarget({ card, ws, query, localName, lat, lng });
+    if (!env.isMobile && !forceChoose) {
+      window.open(buildNavUrl(card, target.searchQuery), '_blank', 'noopener');
+      return;
+    }
+    if (env.isWeChat && !forceChoose) {
+      window.open(buildNavUrl(card, target.searchQuery), '_blank', 'noopener');
+      return;
+    }
+    const saved = getNavPref(target.isOverseas);
+    if (!forceChoose && saved) {
+      executeNavApp(saved, card, target, env);
+      return;
+    }
+    openNavChooser({
+      card, target, env,
+      onPicked: appId => {
+        if (onPrefChanged) onPrefChanged(appId);
+        if (query || lat != null) executeNavApp(appId, card, target, env);
+      }
+    });
+  }
+
+  function getNavPrefLabel(card) {
+    const id = getNavPref(card && card.regionId !== 'china');
+    return { amap: '高德App', baidu: '百度App', google: 'Google Maps', apple: 'Apple地图', web: '网页版' }[id] || '选地图App';
   }
 
   /* 球面直线距离（km）与按距离推荐的交通方式 */
@@ -874,6 +1077,19 @@ const RouteMap = (() => {
     map.on('popupopen', e => {
       const popEl = e.popup && e.popup.getElement();
       if (!popEl) return;
+      popEl.querySelectorAll('.rm-pop a[href]').forEach(a => {
+        a.onclick = ev => {
+          const env = detectNavEnv();
+          if (!env.isMobile) return;
+          ev.preventDefault();
+          ev.stopPropagation();
+          const sp = popEl.querySelector('.rm-pop > span');
+          const locEl = popEl.querySelector('.rm-pop-local');
+          const q = (sp && sp.textContent) ? sp.textContent.trim() : '';
+          const loc = (locEl && locEl.textContent) ? locEl.textContent.trim() : '';
+          openNativeNav({ card, ws, query: q, localName: loc });
+        };
+      });
       popEl.querySelectorAll('[data-rm-assign]').forEach(btn => {
         btn.onclick = ev => {
           ev.stopPropagation();
@@ -1125,6 +1341,8 @@ const RouteMap = (() => {
     cleanPlaceName,
     formatMapLabel,
     buildNavUrl,
+    openNativeNav,
+    getNavPrefLabel,
     isReasonableCoord
   };
 })();

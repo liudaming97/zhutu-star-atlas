@@ -1353,7 +1353,7 @@ const CastWorkspace = (() => {
                             <span class="ws-locked-idx">${ai + 1}</span>
                             <span class="ws-locked-txt">${escHtml(a)}</span>
                             <span class="ws-pc-st ${im.stamina === 0 ? 'is-zero' : (im.stamina >= 5 ? 'is-high' : '')}">⚡${im.stamina}</span>
-                            <a class="ws-ms-link" href="${buildPlaceNavUrl(card, `${card.title} ${a}`)}" target="_blank" rel="noopener">📍 地图</a>
+                            <a class="ws-ms-link" href="${buildPlaceNavUrl(card, a)}" data-native-nav="${escHtml(a)}" target="_blank" rel="noopener">📍 导航</a>
                           </div>`;
                         }).join('') : `<div style="font-size:12.5px;color:#9cf5df;padding:4px 2px">✓ 本日已敲定为自由休整日</div>`}
                       </div>` : `
@@ -1371,7 +1371,7 @@ const CastWorkspace = (() => {
                               ${ai > 0 ? `<button type="button" data-move-anc="${di}:${ai}:-1" title="上移">↑</button>` : ''}
                               ${ai < d.anchors.length - 1 ? `<button type="button" data-move-anc="${di}:${ai}:1" title="下移">↓</button>` : ''}
                             </div>
-                            <a class="ws-ms-link" href="${buildPlaceNavUrl(card, `${card.title} ${a}`)}" target="_blank" rel="noopener" title="地图核实">📍</a>
+                            <a class="ws-ms-link" href="${buildPlaceNavUrl(card, a)}" data-native-nav="${escHtml(a)}" target="_blank" rel="noopener" title="手机拉起地图导航">📍</a>
                             <button type="button" class="ws-del-btn" data-del-anc="${di}:${ai}" title="移出本日">×</button>
                           </div>`;
                         }).join('') || `<div class="ws-drop-hint">${pickedPlace ? `点击放入 Day ${dayNum}` : '☕ 默认自由活动'}</div>`}
@@ -1426,7 +1426,7 @@ const CastWorkspace = (() => {
                                   <span class="tut-time-tag">${escHtml(r.time || '--:--')}</span>
                                   <span class="ws-locked-txt"><strong>${escHtml(r.title)}</strong>${r.note ? ` <em style="color:#a79e8d;font-style:normal;font-size:11.5px">· ${escHtml(r.note)}</em>` : ''}</span>
                                   <span class="ws-pc-st ${im.stamina === 0 ? 'is-zero' : (im.stamina >= 5 ? 'is-high' : '')}">⚡${im.stamina}</span>
-                                  <a class="ws-ms-link" href="${buildPlaceNavUrl(card, `${card.title} ${r.title}`)}" target="_blank" rel="noopener">📍 地图</a>
+                                  <a class="ws-ms-link" href="${buildPlaceNavUrl(card, r.title)}" data-native-nav="${escHtml(r.title)}" target="_blank" rel="noopener">📍 导航</a>
                                 </div>`;
                               }).join('') : `<div style="font-size:12.5px;color:#9cf5df;padding:4px 2px">✓ 本日已敲定为自由休整日</div>`}
                             </div>` : `
@@ -1574,7 +1574,7 @@ const CastWorkspace = (() => {
                       ${st.note ? `<em>${escHtml(st.note)}</em>` : ''}
                     </div>
                     <span class="ws-pc-st ${st.meta.stamina === 0 ? 'is-zero' : (st.meta.stamina >= 5 ? 'is-high' : '')}">⚡${st.meta.stamina}</span>
-                    <a class="ws-ms-link" href="${buildPlaceNavUrl(card, navQ)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">📍 导航</a>
+                    <a class="ws-ms-link" href="${buildPlaceNavUrl(card, navQ)}" data-native-nav="${escHtml(st.title)}" data-native-loc="${escHtml(locNm)}" target="_blank" rel="noopener">📍 导航</a>
                   </div>`;
                 }).join('') : `<div class="ws-ready-rest">自由休整 / 随性漫步</div>`}
               </div>
@@ -1585,7 +1585,8 @@ const CastWorkspace = (() => {
           <div class="ws-ready-anchor">
             <span>📅 ${formatCNDate(ws.startDate)}–${endDateShort} · ${ws.days}天${Math.max(1, ws.days - 1)}晚 · ${ws.companions.mode}${ws.companions.count}人</span>
             <span>✈ ${escHtml(inferOriginRoute(card, ws))}</span>
-            ${hotelTxt ? `<span>🏨 ${escHtml(hotelTxt)} <a class="ws-ms-link" href="${buildPlaceNavUrl(card, `${card.title} ${hotelTxt}`)}" target="_blank" rel="noopener">导航</a></span>` : ''}
+            ${hotelTxt ? `<span>🏨 ${escHtml(hotelTxt)} <a class="ws-ms-link" href="${buildPlaceNavUrl(card, hotelTxt)}" data-native-nav="${escHtml(hotelTxt)}" target="_blank" rel="noopener">导航</a></span>` : ''}
+            <button type="button" class="ws-btn-secondary ws-export-inline" id="ws-nav-pref-btn" title="切换手机端默认拉起的地图 App">🧭 ${typeof RouteMap !== 'undefined' && RouteMap.getNavPrefLabel ? RouteMap.getNavPrefLabel(card) : '选地图App'}</button>
             <button type="button" class="ws-btn-secondary ws-export-inline" id="ws-ready-export">📄 导出攻略</button>
           </div>
           <div class="ws-ready-split">
@@ -1776,6 +1777,28 @@ const CastWorkspace = (() => {
           onPickStayCandidate: !readyMode ? (sc, mode, dayNums) => applyStayCandidate(sc, mode, dayNums) : null
         });
       }
+      ov.querySelectorAll('[data-native-nav]').forEach(a => {
+        a.onclick = ev => {
+          ev.stopPropagation();
+          if (typeof RouteMap !== 'undefined' && RouteMap.openNativeNav) {
+            ev.preventDefault();
+            RouteMap.openNativeNav({
+              card, ws,
+              query: a.dataset.nativeNav || '',
+              localName: a.dataset.nativeLoc || ''
+            });
+          }
+        };
+      });
+      const navPrefBtn = ov.querySelector('#ws-nav-pref-btn');
+      if (navPrefBtn) navPrefBtn.onclick = () => {
+        if (typeof RouteMap !== 'undefined' && RouteMap.openNativeNav) {
+          RouteMap.openNativeNav({
+            card, ws, query: '', forceChoose: true,
+            onPrefChanged: () => { navPrefBtn.textContent = `🧭 ${RouteMap.getNavPrefLabel(card)}`; }
+          });
+        }
+      };
       ov.querySelectorAll('[data-map-focus]').forEach(row => {
         row.onclick = () => {
           const [dn, si] = row.dataset.mapFocus.split(':').map(Number);

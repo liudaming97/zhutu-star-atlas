@@ -214,7 +214,7 @@ const OnTripToday = (() => {
                 <span>🏨 下榻：<strong>${escHtml(hotel)}</strong></span>
                 <div style="display:flex;gap:6px">
                   <button type="button" class="mini-btn" id="ot-copy-hotel">复制</button>
-                  <a class="ws-ms-link" href="${buildNavUrl(card, hotel)}" target="_blank" rel="noopener">📍 回酒店导航</a>
+                  <a class="ws-ms-link" href="${buildNavUrl(card, hotel)}" data-ot-nav="${escHtml(hotel)}" target="_blank" rel="noopener">📍 回酒店导航</a>
                 </div>
               </div>` : ''}
             ${transport && (curDayIdx === 0 || curDayIdx === ws.days - 1) ? `
@@ -241,7 +241,7 @@ const OnTripToday = (() => {
                         ${it.note ? `<em>${escHtml(it.note)}</em>` : ''}
                       </div>
                     </label>
-                    <a class="ws-ms-link" href="${buildNavUrl(card, it.title)}" target="_blank" rel="noopener">📍 导航</a>
+                    <a class="ws-ms-link" href="${buildNavUrl(card, it.title)}" data-ot-nav="${escHtml(it.title)}" target="_blank" rel="noopener">📍 导航</a>
                   </div>`;
               }).join('')}
             </div>
@@ -342,6 +342,15 @@ const OnTripToday = (() => {
         persist(); ov.remove();
         openAppPlanner(card, onChanged);
       };
+      ov.querySelectorAll('[data-ot-nav]').forEach(a => {
+        a.onclick = e => {
+          if (typeof RouteMap !== 'undefined' && RouteMap.openNativeNav) {
+            e.preventDefault();
+            e.stopPropagation();
+            RouteMap.openNativeNav({ card, ws, query: a.dataset.otNav || '' });
+          }
+        };
+      });
       ov.querySelectorAll('[data-ot-ck]').forEach(cb => {
         cb.onchange = () => { draft.checked[cb.dataset.otCk] = cb.checked; persist(); render(); };
       });
