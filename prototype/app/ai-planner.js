@@ -600,16 +600,11 @@ const AIPlanner = (() => {
     const CAT_LIST = (typeof RouteMap !== 'undefined' && Array.isArray(RouteMap.PLACE_CATS))
       ? RouteMap.PLACE_CATS
       : [
-          { key: 'scenery', ico: '🏔', label: '风景', full: '风景地标', promptHint: '自然风光与经典地标' },
-          { key: 'outdoor', ico: '🥾', label: '户外', full: '户外徒步', promptHint: '徒步步道或出海户外' },
-          { key: 'food',    ico: '🍜', label: '美食', full: '地道美食', promptHint: '地道老字号餐厅与夜市' },
-          { key: 'cafe',    ico: '☕', label: '咖啡微醺', full: '咖啡与微醺', promptHint: '独立咖啡馆、茶室或酒吧' },
-          { key: 'museum',  ico: '🏛', label: '博物馆', full: '博物馆展馆', promptHint: '博物馆、美术馆与展馆' },
-          { key: 'citywalk',ico: '🚶', label: '漫步', full: '城市漫步', promptHint: '老街古镇与 Citywalk 街区' },
-          { key: 'shopping',ico: '🛍', label: '购物', full: '逛街购物', promptHint: '商圈百货、买手店与市集' },
-          { key: 'sport',   ico: '🎾', label: '运动', full: '运动体验', promptHint: '网球/滑雪/潜水/骑行等运动场馆' },
-          { key: 'relax',   ico: '💆', label: '按摩SPA', full: '休闲按摩', promptHint: '温泉私汤、SPA 按摩与足浴' },
-          { key: 'fun',     ico: '🎡', label: '娱乐', full: '娱乐演艺', promptHint: '乐园、剧场演出与夜游' }
+          { key: 'sight', ico: '📷', label: '观光参观', full: '观光与参观', promptHint: '自然风光、景区地标、博物馆古迹或老街游览' },
+          { key: 'food',  ico: '🍽', label: '美食饮品', full: '美食与饮品', promptHint: '地道老字号餐厅、夜市小吃、咖啡或酒吧' },
+          { key: 'sport', ico: '⚡', label: '运动户外', full: '运动与户外', promptHint: '潜水/滑雪/网球/高尔夫/攀岩/徒步等运动户外' },
+          { key: 'shop',  ico: '🛍', label: '购物娱乐', full: '购物与娱乐', promptHint: '商圈百货、买手店、市集、乐园或剧场演出' },
+          { key: 'relax', ico: '🌿', label: '休闲放松', full: '休闲与放松', promptHint: '温泉私汤、SPA 按摩、足浴或疗愈放空' }
         ];
     let withSchedule = false; // false=仅推荐地点池 | true=一并安排逐日排期
     let selectedCatKey = presetCat || '';

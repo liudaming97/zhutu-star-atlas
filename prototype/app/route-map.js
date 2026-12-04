@@ -4,16 +4,11 @@
 const RouteMap = (() => {
   const DAY_COLORS = ['#2dd4bf', '#f59e0b', '#38bdf8', '#a78bfa', '#fb7185', '#4ade80', '#fb923c', '#e879f9'];
   const PLACE_CATS = [
-    { key: 'scenery',  ico: '🏔', label: '风景',     full: '风景地标',   color: '#22c55e', promptHint: '自然风光、公园湿地、观景台或经典地标' },
-    { key: 'outdoor',  ico: '🥾', label: '户外',     full: '户外徒步',   color: '#10b981', promptHint: '徒步步道、国家公园、出海跳岛或荒野探险' },
-    { key: 'food',     ico: '🍜', label: '美食',     full: '地道美食',   color: '#f97316', promptHint: '口碑老字号餐厅、地道夜市早市或本地特色小吃' },
-    { key: 'cafe',     ico: '☕', label: '咖啡微醺', full: '咖啡与微醺', color: '#d97706', promptHint: '精品独立咖啡馆、茶室甜品店或特色酒吧酒庄' },
-    { key: 'museum',   ico: '🏛', label: '博物馆',   full: '博物馆展馆', color: '#8b5cf6', promptHint: '博物馆、美术馆、纪念馆、艺术中心或历史宫殿' },
-    { key: 'citywalk', ico: '🚶', label: '漫步',     full: '城市漫步',   color: '#06b6d4', promptHint: '老街古镇、文艺街区、滨水步道或历史巷弄 Citywalk' },
-    { key: 'shopping', ico: '🛍', label: '购物',     full: '逛街购物',   color: '#ec4899', promptHint: '潮流商圈、设计师买手店、百货奥莱、市集或独立书店' },
-    { key: 'sport',    ico: '🎾', label: '运动',     full: '运动体验',   color: '#eab308', promptHint: '网球场/羽毛球/滑雪/潜水/冲浪/骑行/高尔夫等运动场馆或俱乐部' },
-    { key: 'relax',    ico: '💆', label: '按摩SPA',  full: '休闲按摩',   color: '#14b8a6', promptHint: '温泉私汤、高口碑 SPA 按摩馆、足浴汗蒸或疗愈茶宿' },
-    { key: 'fun',      ico: '🎡', label: '娱乐',     full: '娱乐演艺',   color: '#f43f5e', promptHint: '主题乐园、剧院演出、Livehouse、夜游船或城市地标观景娱乐' }
+    { key: 'sight', ico: '📷', label: '观光参观', full: '观光与参观', color: '#22c55e', promptHint: '自然风光、景区地标、博物馆/美术馆/古迹或老街 Citywalk 游览' },
+    { key: 'food',  ico: '🍽', label: '美食饮品', full: '美食与饮品', color: '#f97316', promptHint: '口碑老字号餐厅、地道夜市早市、特色小吃、咖啡馆或微醺酒吧' },
+    { key: 'sport', ico: '⚡', label: '运动户外', full: '运动与户外', color: '#eab308', promptHint: '潜水/冲浪/滑雪/网球/高尔夫/攀岩/徒步/骑行/出海等户外与运动场馆' },
+    { key: 'shop',  ico: '🛍', label: '购物娱乐', full: '购物与娱乐', color: '#ec4899', promptHint: '商圈百货、买手店、奥莱市集、主题乐园、剧场演出或夜游娱乐' },
+    { key: 'relax', ico: '🌿', label: '休闲放松', full: '休闲与放松', color: '#14b8a6', promptHint: '温泉私汤、SPA 按摩馆、足浴汗蒸、疗愈茶室或海滩放空' }
   ];
   const PLACE_CAT_MAP = Object.fromEntries(PLACE_CATS.map(x => [x.key, x]));
 
@@ -24,20 +19,15 @@ const RouteMap = (() => {
       : `${String(rawObjOrText || '')} ${extraText}`;
     if (PLACE_CAT_MAP[rawCat]) return PLACE_CAT_MAP[rawCat];
     const direct = [
-      [/按摩|SPA|温泉|私汤|泡汤|足浴|桑拿|洗浴|水疗|汗蒸|推拿|理疗|休闲按摩/i, 'relax'],
-      [/网球|羽毛球|滑雪|潜水|浮潜|冲浪|骑行|攀岩|高尔夫|帆船|滑翔伞|皮划艇|健身|运动|球场|球馆/i, 'sport'],
-      [/购物|百货|商圈|商场|买手店|奥莱|免税|商业街|步行街|市集|书店|潮牌|商场|Mall|Outlet|Shopping/i, 'shopping'],
-      [/咖啡|茶馆|茶室|酒吧|清吧|酒庄|微醺|甜品|烘焙|爵士吧|精酿|Cafe|Coffee|Bar|Pub|Winery/i, 'cafe'],
-      [/美食|餐厅|夜市|早市|小吃|拉面|烤肉|火锅|海鲜|老字号|食堂|菜馆|早茶|酒楼|大排档|Food|Market|Restaurant/i, 'food'],
-      [/博物馆|美术馆|纪念馆|艺术馆|画廊|展馆|展览|宫殿|皇宫|故宫|大教堂|修道院|Museum|Gallery|Palace/i, 'museum'],
-      [/乐园|迪士尼|环球影城|剧场|剧院|音乐厅|Livehouse|摩天轮|海洋馆|动物园|演艺|马戏|游船|娱乐/i, 'fun'],
-      [/徒步|步道|登山|国家公园|峡谷|冰川|火山|跳岛|出海|越野|露营|保护区|荒野|远郊|户外|Trail|Hike|Trek/i, 'outdoor'],
-      [/Citywalk|漫步|老街|古镇|古村|水街|老城|巷弄|街区|胡同|河畔|滨江|外滩|广场|Old Town|Street/i, 'citywalk']
+      [/休闲放松|休闲按摩|按摩|SPA|温泉|私汤|泡汤|足浴|桑拿|洗浴|水疗|汗蒸|推拿|理疗|疗愈/i, 'relax'],
+      [/运动户外|运动|户外|网球|羽毛球|滑雪|潜水|浮潜|冲浪|骑行|攀岩|高尔夫|帆船|滑翔伞|皮划艇|徒步|步道|登山|漂流|越野|露营|跳岛|出海|球场|球馆|健身|Trail|Hike|Dive|Surf|Golf|Tennis/i, 'sport'],
+      [/购物娱乐|购物|娱乐演艺|娱乐|百货|商圈|商场|买手店|奥莱|免税|商业街|步行街|市集|书店|潮牌|乐园|迪士尼|环球影城|剧场|剧院|音乐厅|Livehouse|摩天轮|海洋馆|演艺|马戏|Mall|Outlet|Shopping/i, 'shop'],
+      [/美食饮品|美食|咖啡微醺|餐厅|夜市|早市|小吃|拉面|烤肉|火锅|海鲜|老字号|食堂|菜馆|早茶|酒楼|大排档|咖啡|茶馆|茶室|酒吧|清吧|酒庄|微醺|甜品|烘焙|精酿|Cafe|Coffee|Bar|Pub|Food|Restaurant|Market/i, 'food']
     ];
     for (const [re, key] of direct) {
       if (re.test(txt)) return PLACE_CAT_MAP[key];
     }
-    return PLACE_CAT_MAP.scenery;
+    return PLACE_CAT_MAP.sight;
   }
   const SKIP_RE = /^(躺平|休息|放空|随机应变|留白|自由活动|自由漫步|周边街区\s*Citywalk|本地夜市\s*\/\s*深夜食堂|上海出发|上海直飞|上海飞|上海转机|机场还车|乘机返沪|乘国际|提前\s*\d)/i;
   const TIME_PREFIX_RE = /^(?:\d{1,2}:\d{2}\s*)*(?:核心高光|全天高光|深度延展|必去核心|核心体验|高海拔挑战|清晨|黎明|早起|一早|早上|上午|正午|中午|午后|下午|傍晚|黄昏|入夜|夜晚|晚间|深夜|全天|全日|首日|次日|末日)[：:\s·\-]*/;
