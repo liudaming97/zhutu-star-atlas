@@ -470,6 +470,220 @@ function buildPlanPrompt(body) {
 {"summary":"一句凝练整体策略","multiStayAlert":"跨区换宿提醒(单城留空)","days":[{"day":1,"theme":"当日片区主题","stayArea":"当晚建议住宿片区(末日留空)","items":[{"time":"14:30","title":"纯地名(中文≤12字，禁用时间词与动词)","localName":"海外必填当地官方外语/英文精确地名，国内留空","area":"具体片区","lat":35.01,"lng":135.76,"why":"客观实用提示","rainAlt":"具体室内备选地名"}]}]}`;
 }
 
+/* ==================== 多源高精度 GIS 校验引擎（高德 POI + Wikipedia 坐标 + Photon + Nominatim 择优打分） ==================== */
+function haversineKm(lat1, lng1, lat2, lng2) {
+  const R = 6371;
+  const toRad = d => d * Math.PI / 180;
+  const dLat = toRad(lat2 - lat1), dLng = toRad(lng2 - lng1);
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function normGeoText(s) {
+  return String(s || '').toLowerCase().replace(/[\s\-_·,，。()（）【】'"`]+/g, '');
+}
+
+function scoreGeoCandidate(targetName, candName, distKm, maxKm, cityBlock = []) {
+  const a = normGeoText(targetName);
+  const b = normGeoText(candName);
+  if (!a || !b) return { nameScore: 0, total: 0 };
+  const blocked = new Set((cityBlock || []).map(normGeoText).filter(Boolean));
+  if (blocked.has(b) && !blocked.has(a)) return { nameScore: 0, total: 0 };
+  let nameScore = 0;
+  if (a === b) nameScore = 60;
+  else if (b.includes(a) || a.includes(b)) {
+    nameScore = Math.min(a.length, b.length) >= 2 ? 38 : 0;
+  } else {
+    const tokens = String(targetName || '').toLowerCase().split(/[\s,·\-/]+/).filter(t => t.length >= 2);
+    if (tokens.length >= 2) {
+      const ratio = tokens.filter(t => b.includes(normGeoText(t))).length / tokens.length;
+      if (ratio >= 0.5) nameScore = Math.round(ratio * 34);
+    } else if (a.length >= 2) {
+      let bgHit = 0;
+      const totalBg = a.length - 1;
+      for (let i = 0; i < totalBg; i++) if (b.includes(a.slice(i, i + 2))) bgHit++;
+      if (bgHit > 0 && bgHit / totalBg >= 0.4) nameScore = Math.round((bgHit / totalBg) * 36);
+    }
+  }
+  if (/停车场|洗手间|卫生间|公厕|售票处|公交站|地铁口|出入口|入口|出口|ATM|快递|加油站|Parking|Toilet|Bus Stop/i.test(String(candName || ''))) {
+    nameScore -= 28;
+  }
+  const distScore = (Number.isFinite(distKm) && maxKm > 0) ? Math.max(0, Math.round((1 - Math.min(distKm, maxKm) / maxKm) * 18)) : 0;
+  return { nameScore, total: nameScore + distScore };
+}
+
+async function verifyPlacesGeoBatch(rawItems, ctx, env) {
+  const dest = String(ctx.dest || '').trim();
+  const localDest = String(ctx.localDest || '').trim();
+  const isOverseas = Boolean(ctx.isOverseas || localDest);
+  const cLat = Number(ctx.centerLat), cLng = Number(ctx.centerLng);
+  const hasCenter = Number.isFinite(cLat) && Number.isFinite(cLng);
+  const rawRadDeg = Number(ctx.geoRadiusDeg);
+  const baseKm = Number.isFinite(rawRadDeg) && rawRadDeg > 0
+    ? (rawRadDeg <= 1.5 ? 95 : Math.max(110, Math.min(720, rawRadDeg * 108)))
+    : (isOverseas ? 180 : 105);
+  const amapKey = String((env && env.AMAP_KEY) || '').trim();
+  const rawFirst = dest.split(/[、与和·\-/ ]/)[0].trim();
+  const cnCityM = rawFirst.match(/^(上海|北京|天津|重庆|广州|深圳|成都|杭州|苏州|南京|宁波|嘉兴|湖州|绍兴|台州|舟山|盐城|无锡|常州|扬州|镇江|南通|泰州|徐州|宣城|金华|温州|丽水|衢州|黄山|安庆|池州|芜湖|合肥|厦门|福州|泉州|漳州|青岛|烟台|威海|济南|大连|沈阳|哈尔滨|长春|延吉|长沙|武汉|郑州|洛阳|西安|敦煌|张掖|兰州|西宁|银川|拉萨|林芝|昆明|大理|丽江|香格里拉|腾冲|西双版纳|贵阳|桂林|北海|三亚|万宁|海口|珠海|汕头|潮州|香港|澳门|台北|台南|高雄|花莲)/);
+  const cityHint = (cnCityM && cnCityM[1]) || rawFirst.replace(/(黄海湿地|古城|古镇|景区|环线|海岛|雪山|草原|湿地|湖|山)$/g, '').trim() || dest;
+  const countryHint = localDest ? localDest.split(',').slice(-1)[0].trim() : '';
+  const cityBlock = [dest, `${dest}市`, cityHint, `${cityHint}市`, localDest.split(',')[0].trim(), countryHint].filter(Boolean);
+
+  const checkCoord = (lat, lng, isRemote = false) => {
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return { ok: false, km: Infinity };
+    if (Math.abs(lat) < 0.001 && Math.abs(lng) < 0.001) return { ok: false, km: Infinity };
+    if (Math.abs(lat) > 85 || Math.abs(lng) > 180) return { ok: false, km: Infinity };
+    const maxKm = isRemote ? Math.min(820, baseKm * 1.45) : baseKm;
+    const km = hasCenter ? haversineKm(lat, lng, cLat, cLng) : 0;
+    return { ok: km <= maxKm, km, maxKm };
+  };
+
+  const lookupAmap = async (name, isRemote = false) => {
+    if (!amapKey) return null;
+    const runSearch = async (kw, cityLimit) => {
+      try {
+        const ctrl = new AbortController();
+        const t = setTimeout(() => ctrl.abort(), 4800);
+        const cityParam = cityLimit ? `&city=${encodeURIComponent(cityHint)}&citylimit=true` : `&city=${encodeURIComponent(cityHint)}`;
+        const u = `https://restapi.amap.com/v3/place/text?key=${encodeURIComponent(amapKey)}&keywords=${encodeURIComponent(kw)}&offset=8&extensions=base${cityParam}`;
+        const r = await fetch(u, { signal: ctrl.signal }).finally(() => clearTimeout(t));
+        if (!r.ok) return null;
+        const j = await r.json().catch(() => null);
+        const pois = (j && j.status === '1' && Array.isArray(j.pois)) ? j.pois : [];
+        let best = null;
+        for (const p of pois) {
+          if (!p || !p.location) continue;
+          const [lngStr, latStr] = String(p.location).split(',');
+          const lat = Number(latStr), lng = Number(lngStr);
+          const chk = checkCoord(lat, lng, isRemote);
+          if (!chk.ok) continue;
+          const { nameScore, total } = scoreGeoCandidate(name, p.name || '', chk.km, chk.maxKm, cityBlock);
+          if (nameScore >= 20 && (!best || total > best.sc)) best = { lat, lng, coordSys: 'gcj02', src: 'amap', sc: total };
+        }
+        return best ? { lat: best.lat, lng: best.lng, coordSys: 'gcj02', src: 'amap' } : null;
+      } catch (_) { return null; }
+    };
+    return (await runSearch(name, true)) || (await runSearch(`${cityHint} ${name}`, false));
+  };
+
+  const lookupWikipedia = async (query, targetName, lang, isRemote = false) => {
+    const q = String(query || '').trim();
+    if (!q) return null;
+    try {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 4200);
+      const u = `https://${lang}.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(q)}&gsrlimit=4&prop=coordinates&format=json`;
+      const r = await fetch(u, { headers: { 'User-Agent': 'ZhutuStarAtlas/1.3' }, signal: ctrl.signal }).finally(() => clearTimeout(t));
+      if (!r.ok) return null;
+      const j = await r.json().catch(() => null);
+      const pages = (j && j.query && j.query.pages) ? Object.values(j.query.pages) : [];
+      let best = null;
+      for (const p of pages) {
+        const co = Array.isArray(p && p.coordinates) ? p.coordinates[0] : null;
+        if (!co) continue;
+        const lat = Number(co.lat), lng = Number(co.lon);
+        const chk = checkCoord(lat, lng, isRemote);
+        if (!chk.ok) continue;
+        const { nameScore, total } = scoreGeoCandidate(targetName, p.title || '', chk.km, chk.maxKm, cityBlock);
+        if (nameScore >= 22 && (!best || total > best.sc)) best = { lat, lng, coordSys: 'wgs84', src: 'wiki', sc: total };
+      }
+      return best ? { lat: best.lat, lng: best.lng, coordSys: 'wgs84', src: 'wiki' } : null;
+    } catch (_) { return null; }
+  };
+
+  const lookupOsmBest = async (q, targetName, isRemote = false) => {
+    const cands = [];
+    // 1. Photon（快速、带中心偏置、多候选择优）
+    try {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 4200);
+      const bias = hasCenter ? `&lat=${cLat.toFixed(3)}&lon=${cLng.toFixed(3)}` : '';
+      const r = await fetch(`https://photon.komoot.io/api/?limit=6${bias}&q=${encodeURIComponent(q)}`, { signal: ctrl.signal }).finally(() => clearTimeout(t));
+      if (r.ok) {
+        const j = await r.json().catch(() => null);
+        for (const f of (Array.isArray(j && j.features) ? j.features : [])) {
+          const c = f && f.geometry && f.geometry.coordinates;
+          if (!c || c.length < 2) continue;
+          const lat = Number(c[1]), lng = Number(c[0]);
+          const chk = checkCoord(lat, lng, isRemote);
+          if (!chk.ok) continue;
+          const props = f.properties || {};
+          const nm = props.name || props.street || '';
+          const { nameScore, total } = scoreGeoCandidate(targetName, nm, chk.km, chk.maxKm, cityBlock);
+          if (nameScore >= 20) cands.push({ lat, lng, coordSys: 'wgs84', src: 'osm', sc: total });
+        }
+      }
+    } catch (_) {}
+
+    if (cands.length) {
+      cands.sort((a, b) => b.sc - a.sc);
+      return { lat: cands[0].lat, lng: cands[0].lng, coordSys: 'wgs84', src: 'osm' };
+    }
+
+    // 2. Nominatim（严格视口 bounded=1 防跨城/跨洲跑偏）
+    try {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 4800);
+      const vbDeg = Math.max(0.7, Math.min(6.5, (isRemote ? baseKm * 1.45 : baseKm) / 92));
+      const vb = hasCenter ? `&bounded=1&viewbox=${(cLng - vbDeg).toFixed(3)},${(cLat + vbDeg).toFixed(3)},${(cLng + vbDeg).toFixed(3)},${(cLat - vbDeg).toFixed(3)}` : '';
+      const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=5${vb}&q=${encodeURIComponent(q)}`, {
+        headers: { 'User-Agent': 'ZhutuStarAtlas/1.3', 'Accept-Language': isOverseas ? 'en,*' : 'zh-CN,zh,en' },
+        signal: ctrl.signal
+      }).finally(() => clearTimeout(t));
+      if (r.ok) {
+        const arr = await r.json().catch(() => []);
+        for (const it of (Array.isArray(arr) ? arr : [])) {
+          const lat = Number(it.lat), lng = Number(it.lon);
+          const chk = checkCoord(lat, lng, isRemote);
+          if (!chk.ok) continue;
+          const nm = String(it.name || (it.display_name || '').split(',')[0] || '');
+          const { nameScore, total } = scoreGeoCandidate(targetName, nm, chk.km, chk.maxKm, cityBlock);
+          if (nameScore >= 20) cands.push({ lat, lng, coordSys: 'wgs84', src: 'osm', sc: total });
+        }
+      }
+    } catch (_) {}
+
+    if (!cands.length) return null;
+    cands.sort((a, b) => b.sc - a.sc);
+    return { lat: cands[0].lat, lng: cands[0].lng, coordSys: 'wgs84', src: 'osm' };
+  };
+
+  const resolveOne = async it => {
+    const nm = String(it.name || '').trim();
+    const isRem = Boolean(it.isRemote);
+    const loc = String(it.localName || (!/[\u4e00-\u9fa5]/.test(it.mapQuery || '') ? it.mapQuery : '') || (!/[\u4e00-\u9fa5]/.test(nm) ? nm : '')).trim();
+    if (!isOverseas) {
+      if (amapKey) {
+        const hit = await lookupAmap(nm, isRem);
+        if (hit) return { name: nm, localName: '', ...hit };
+      }
+      const wikiHit = await lookupWikipedia(`${cityHint} ${nm}`, nm, 'zh', isRem);
+      if (wikiHit) return { name: nm, localName: '', ...wikiHit };
+      const osmHit = await lookupOsmBest(`${cityHint} ${nm}`, nm, isRem);
+      if (osmHit) return { name: nm, localName: '', ...osmHit };
+      return null;
+    }
+    const coreQ = loc || nm;
+    const baseQ = (countryHint && !coreQ.toLowerCase().includes(countryHint.toLowerCase())) ? `${coreQ}, ${countryHint}` : coreQ;
+    const shortTarget = coreQ.split(',')[0].trim();
+    if (loc) {
+      const osmHit = await lookupOsmBest(baseQ, shortTarget, isRem);
+      if (osmHit) return { name: nm, localName: loc, ...osmHit };
+      const wikiHit = await lookupWikipedia(baseQ, shortTarget, 'en', isRem);
+      if (wikiHit) return { name: nm, localName: loc, ...wikiHit };
+    }
+    return null;
+  };
+
+  const resultMap = new Map();
+  await Promise.all((rawItems || []).map(async it => {
+    if (!it || !it.name) return;
+    const hit = await resolveOne(it);
+    if (hit) resultMap.set(String(it.name).trim(), hit);
+  }));
+  return { resultMap, hasAmap: Boolean(amapKey), checkCoord, baseKm };
+}
+
 export async function onRequestPost({ request, env }) {
   const t0 = Date.now();
   let body = {};
@@ -547,8 +761,32 @@ export async function onRequestPost({ request, env }) {
       maxTokens: 4096
     });
     if (!res.ok) return jsonResp({ ok: false, msg: `地点卡片获取失败：${res.err}` }, res.authError ? 401 : 502);
-    console.log(JSON.stringify({ event: 'place_deck_ok', model: res.model, dest, cnt: res.parsed.places.length, ms: Date.now() - t0 }));
-    return jsonResp({ ok: true, model: res.model, places: res.parsed.places });
+    // 服务端直接并发过真实 GIS（高德/Wikipedia/OSM）精校，避免 AI 估算漂移点直接上屏
+    const rawPlaces = res.parsed.places.filter(p => p && p.name);
+    const cLat = Number(body.centerLat), cLng = Number(body.centerLng);
+    const hasCenter = Number.isFinite(cLat) && Number.isFinite(cLng);
+    const geoRes = await verifyPlacesGeoBatch(
+      rawPlaces.map(p => ({ name: String(p.name).trim(), localName: String(p.localName || '').trim(), mapQuery: String(p.mapQuery || '').trim(), isRemote: Boolean(p.isRemote) })),
+      { dest, localDest, isOverseas, centerLat: cLat, centerLng: cLng, geoRadiusDeg: body.geoRadiusDeg },
+      env
+    );
+    const enriched = rawPlaces.map(p => {
+      const nm = String(p.name).trim();
+      const hit = geoRes.resultMap.get(nm);
+      if (hit) {
+        return { ...p, lat: hit.lat, lng: hit.lng, coordSys: hit.coordSys, geoSrc: hit.src };
+      }
+      const aiLat = Number(p.lat), aiLng = Number(p.lng);
+      const chk = geoRes.checkCoord(aiLat, aiLng, Boolean(p.isRemote));
+      const tooCloseToCenter = hasCenter && chk.km < 0.12 && !dest.includes(nm);
+      const aiMaxKm = Math.min(chk.maxKm || 95, Boolean(p.isRemote) ? 160 : 85);
+      if (chk.ok && !tooCloseToCenter && chk.km <= aiMaxKm) {
+        return { ...p, lat: aiLat, lng: aiLng, coordSys: 'wgs84', geoSrc: 'ai_approx' };
+      }
+      return { ...p, lat: null, lng: null, coordSys: 'wgs84', geoSrc: 'unverified' };
+    });
+    console.log(JSON.stringify({ event: 'place_deck_ok', model: res.model, dest, cnt: enriched.length, gisHit: geoRes.resultMap.size, hasAmap: geoRes.hasAmap, ms: Date.now() - t0 }));
+    return jsonResp({ ok: true, model: res.model, hasAmap: geoRes.hasAmap, places: enriched });
   }
 
   // 3.5 旅途随拍 AI 识图 + 命名模式（Interactions / generateContent 多模态）
@@ -591,7 +829,7 @@ export async function onRequestPost({ request, env }) {
     });
   }
 
-  // 3.6 批量地点经纬度解析模式（国内优先高德真实POI；海外优先用当地语言/英文原名直查 OSM/Photon 真实GIS，缺失原名再由AI补全并二次精校）
+  // 3.6 批量地点经纬度解析模式（高德真实POI + Wikipedia 坐标 + Photon/Nominatim 多源打分择优；缺失外语原名由 AI 补全后立刻二次 GIS 精校）
   if (body.mode === 'geocode_batch') {
     const dest = String(body.destination || '').trim();
     const localDest = String(body.localDest || '').trim();
@@ -599,176 +837,76 @@ export async function onRequestPost({ request, env }) {
       ? body.items.map(x => ({
           name: String((x && x.name) || '').trim(),
           localName: String((x && x.localName) || '').trim(),
-          mapQuery: String((x && x.mapQuery) || '').trim()
+          mapQuery: String((x && x.mapQuery) || '').trim(),
+          isRemote: Boolean(x && x.isRemote)
         })).filter(x => x.name).slice(0, 24)
-      : (Array.isArray(body.places) ? body.places.map(x => ({ name: String(x || '').trim(), localName: '', mapQuery: '' })).filter(x => x.name).slice(0, 24) : []);
+      : (Array.isArray(body.places) ? body.places.map(x => ({ name: String(x || '').trim(), localName: '', mapQuery: '', isRemote: false })).filter(x => x.name).slice(0, 24) : []);
     const places = rawItems.map(x => x.name);
     const itemByName = new Map(rawItems.map(x => [x.name, x]));
     if (!places.length) return jsonResp({ ok: false, msg: '缺少地点列表' }, 400);
     const cLat = Number(body.centerLat), cLng = Number(body.centerLng);
     const hasCenter = Number.isFinite(cLat) && Number.isFinite(cLng);
-    const baseRadius = Math.max(2.2, Math.min(8.5, Number(body.geoRadiusDeg) || 2.8));
-    const maxBoundDeg = Math.max(3.8, baseRadius * 1.45);
     const centerHint = hasCenter ? `（中心参考坐标：${cLat.toFixed(3)}, ${cLng.toFixed(3)}）` : '';
     const isOverseas = Boolean(body.isOverseas || localDest);
-    const amapKey = String((env && env.AMAP_KEY) || '').trim();
-    const cityHint = dest.split(/[、与和·\-/ ]/)[0].replace(/(黄海湿地|古城|古镇|景区|环线|海岛|雪山|草原)$/g, '').trim() || dest;
-    const countryHint = localDest ? localDest.split(',').slice(-1)[0].trim() : '';
+    const geoCtx = { dest, localDest, isOverseas, centerLat: cLat, centerLng: cLng, geoRadiusDeg: body.geoRadiusDeg };
 
-    const withinBounds = (lat, lng, maxDeg = maxBoundDeg) => {
-      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
-      if (Math.abs(lat) < 0.001 && Math.abs(lng) < 0.001) return false;
-      if (Math.abs(lat) > 85 || Math.abs(lng) > 180) return false;
-      if (hasCenter && Math.hypot(lat - cLat, lng - cLng) > maxDeg) return false;
-      return true;
-    };
+    const firstPass = await verifyPlacesGeoBatch(rawItems, geoCtx, env);
+    const resultMap = firstPass.resultMap;
 
-    const lookupAmap = async name => {
-      if (!amapKey) return null;
-      const tryQ = async (kw, useCity) => {
-        try {
-          const ctrl = new AbortController();
-          const t = setTimeout(() => ctrl.abort(), 5000);
-          const u = `https://restapi.amap.com/v3/place/text?key=${encodeURIComponent(amapKey)}&keywords=${encodeURIComponent(kw)}&offset=3&extensions=base${useCity ? `&city=${encodeURIComponent(cityHint)}` : ''}`;
-          const r = await fetch(u, { signal: ctrl.signal }).finally(() => clearTimeout(t));
-          if (!r.ok) return null;
-          const j = await r.json().catch(() => null);
-          const pois = (j && j.status === '1' && Array.isArray(j.pois)) ? j.pois : [];
-          for (const p of pois) {
-            if (!p || !p.location) continue;
-            const [lngStr, latStr] = String(p.location).split(',');
-            const lat = Number(latStr), lng = Number(lngStr);
-            if (withinBounds(lat, lng, 4.2)) return { lat, lng, coordSys: 'gcj02', src: 'amap' };
-          }
-        } catch (_) {}
-        return null;
-      };
-      return (await tryQ(name, true)) || (await tryQ(`${cityHint} ${name}`, false));
-    };
-
-    const lookupOsmOnce = async (q, useBounded) => {
-      // 1. Photon（快速、带中心偏置）
-      try {
-        const ctrl = new AbortController();
-        const t = setTimeout(() => ctrl.abort(), 4500);
-        const bias = hasCenter ? `&lat=${cLat.toFixed(3)}&lon=${cLng.toFixed(3)}` : '';
-        const r = await fetch(`https://photon.komoot.io/api/?limit=3${bias}&q=${encodeURIComponent(q)}`, { signal: ctrl.signal }).finally(() => clearTimeout(t));
-        if (r.ok) {
-          const j = await r.json().catch(() => null);
-          for (const f of (Array.isArray(j && j.features) ? j.features : [])) {
-            const c = f && f.geometry && f.geometry.coordinates;
-            if (c && c.length >= 2 && withinBounds(Number(c[1]), Number(c[0]), maxBoundDeg)) {
-              return { lat: Number(c[1]), lng: Number(c[0]), coordSys: 'wgs84', src: 'osm' };
-            }
-          }
-        }
-      } catch (_) {}
-      // 2. Nominatim（动态视口防跨洲跑偏，海外使用 en,* 优先当地官方语言）
-      try {
-        const ctrl = new AbortController();
-        const t = setTimeout(() => ctrl.abort(), 5000);
-        const vbDeg = Math.max(2.4, baseRadius * 1.15);
-        const vb = hasCenter ? `&${useBounded ? 'bounded=1&' : ''}viewbox=${(cLng - vbDeg).toFixed(3)},${(cLat + vbDeg).toFixed(3)},${(cLng + vbDeg).toFixed(3)},${(cLat - vbDeg).toFixed(3)}` : '';
-        const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=3${vb}&q=${encodeURIComponent(q)}`, {
-          headers: { 'User-Agent': 'ZhutuStarAtlas/1.2', 'Accept-Language': isOverseas ? 'en,*' : 'zh-CN,zh,en' },
-          signal: ctrl.signal
-        }).finally(() => clearTimeout(t));
-        if (r.ok) {
-          const arr = await r.json().catch(() => []);
-          for (const it of (Array.isArray(arr) ? arr : [])) {
-            if (withinBounds(Number(it.lat), Number(it.lon), maxBoundDeg)) {
-              return { lat: Number(it.lat), lng: Number(it.lon), coordSys: 'wgs84', src: 'osm' };
-            }
-          }
-        }
-      } catch (_) {}
-      return null;
-    };
-
-    const lookupOsm = async query => {
-      const q = String(query || '').trim();
-      if (!q) return null;
-      if (isOverseas && countryHint && !q.toLowerCase().includes(countryHint.toLowerCase())) {
-        const hitWithCountry = await lookupOsmOnce(`${q}, ${countryHint}`, false);
-        if (hitWithCountry) return hitWithCountry;
-      }
-      return await lookupOsmOnce(q, !isOverseas);
-    };
-
-    const resultMap = new Map(); // name -> { name, localName, lat, lng, coordSys, src }
-
-    // 路径 A：国内且已配高德 AMAP_KEY → 全部并发走高德真实 POI（米级精确，零掉海！）
-    if (!isOverseas && amapKey) {
-      await Promise.all(places.map(async nm => {
-        const hit = await lookupAmap(nm);
-        if (hit) resultMap.set(nm, { name: nm, localName: '', ...hit });
-      }));
-    }
-
-    // 路径 A2：海外若前端已带有当地语言/英文原名（localName 或纯外语 mapQuery），第一时间直查真实 OSM/Photon，跳过 AI 估算！
-    if (isOverseas) {
-      await Promise.all(rawItems.map(async it => {
-        const loc = it.localName || (!/[\u4e00-\u9fa5]/.test(it.mapQuery) ? it.mapQuery : '') || (!/[\u4e00-\u9fa5]/.test(it.name) ? it.name : '');
-        if (!loc) return;
-        const hit = await lookupOsm(loc);
-        if (hit) resultMap.set(it.name, { name: it.name, localName: loc, ...hit });
-      }));
-    }
-
-    // 路径 B：海外缺当地原名或未命中的余项 / 国内未命中的余项
-    const needAi = places.filter(nm => !resultMap.has(nm));
-    if (needAi.length) {
-      if (!isOverseas) {
-        await Promise.all(needAi.slice(0, 12).map(async nm => {
-          const hit = await lookupOsm(`${cityHint} ${nm}`);
-          if (hit) resultMap.set(nm, { name: nm, localName: '', ...hit });
-        }));
-      }
-      const stillNeedAi = places.filter(nm => !resultMap.has(nm));
-      if (stillNeedAi.length) {
-        const destForGeo = isOverseas && localDest ? `${localDest}（中文参考：${dest}）` : dest;
-        const geoPrompt = `你是严谨的地理坐标检索助手。请为【${destForGeo}】${centerHint}的以下具体地点返回其真实 WGS-84 经纬度坐标${isOverseas ? '以及当地官方语言/通用英文精确地名（用于 OpenStreetMap/Google 地图直接检索）' : ''}。
+    // 余项：若海外缺当地原名或真实 GIS 暂未命中，用 AI 补全标准当地原名后再做一次真实 GIS 精校
+    const stillNeedAi = places.filter(nm => !resultMap.has(nm));
+    if (stillNeedAi.length) {
+      const destForGeo = isOverseas && localDest ? `${localDest}（中文参考：${dest}）` : dest;
+      const geoPrompt = `你是严谨的地理坐标检索助手。请为【${destForGeo}】${centerHint}的以下具体地点返回其真实 WGS-84 经纬度坐标${isOverseas ? '以及当地官方语言/通用英文精确地名（用于 OpenStreetMap/Wikipedia 地图直接检索）' : ''}。
 地点列表：${JSON.stringify(stillNeedAi)}
 要求：
 1. 若某项夹杂“清晨/上午/乘/俯瞰”等多余修饰词，请提取其中的真实核心地名进行定位，但返回 JSON 的 name 字段必须与输入原字符串一字不差。
-2. 尽量给出精确到小数点后 4 位的真实陆地 WGS-84 坐标；若是非具体地点（如“自由活动/休息”），lat 和 lng 填 null。${isOverseas ? '\n3. 【海外铁律】localName 必须填当地官方语言或通行英文精确专有名词+所在城镇名（如 "Gornergrat Bahn, Zermatt"、"First Cliff Walk, Grindelwald"、"Lavaux Vineyard Terraces, Switzerland"），严禁残留中文或时间动词！' : ''}
+2. 必须返回精确到小数点后 4 位的真实陆地坐标，严禁偷懒填市中心统一坐标；若是非具体地点（如“自由活动/休息”），lat 和 lng 填 null。${isOverseas ? '\n3. 【海外铁律】localName 必须填当地官方语言或通行英文精确专有名词+所在城镇名（如 "Gornergrat Bahn, Zermatt"、"First Cliff Walk, Grindelwald"），严禁残留中文或时间动词！' : ''}
 严格只输出合法 JSON（无 Markdown 代码块）：
 {"coords":[{"name":"原地点名","localName":"当地官方外语/英文精确名(国内留空)","lat":46.6863,"lng":7.8632}]}`;
 
-        const res = await callGeminiWithFallback(apiKey, models, geoPrompt, {
-          expectJson: true,
-          arrayKey: 'coords',
-          validate: d => Boolean(d && Array.isArray(d.coords)),
-          temperature: 0.1,
-          maxTokens: 2048
+      const res = await callGeminiWithFallback(apiKey, models, geoPrompt, {
+        expectJson: true,
+        arrayKey: 'coords',
+        validate: d => Boolean(d && Array.isArray(d.coords)),
+        temperature: 0.1,
+        maxTokens: 2048
+      });
+      if (res.ok && res.parsed && Array.isArray(res.parsed.coords)) {
+        const aiRows = res.parsed.coords.filter(it => it && it.name);
+        // 拿到标准 localName 后，海外立即二次走真实 GIS（OSM/Wikipedia）覆盖 AI 估算
+        const secondItems = isOverseas
+          ? aiRows.map(it => {
+              const nm = String(it.name).trim();
+              const prev = itemByName.get(nm) || {};
+              return { name: nm, localName: String(it.localName || prev.localName || '').trim(), mapQuery: '', isRemote: Boolean(prev.isRemote) };
+            }).filter(x => x.localName)
+          : [];
+        const secondPass = secondItems.length ? await verifyPlacesGeoBatch(secondItems, geoCtx, env) : { resultMap: new Map() };
+        aiRows.forEach(it => {
+          const nm = String(it.name).trim();
+          const prev = itemByName.get(nm) || {};
+          const locNm = String(it.localName || prev.localName || '').trim();
+          const realHit = secondPass.resultMap.get(nm);
+          if (realHit) {
+            resultMap.set(nm, realHit);
+            return;
+          }
+          const lat = Number(it.lat), lng = Number(it.lng);
+          const chk = firstPass.checkCoord(lat, lng, Boolean(prev.isRemote));
+          const tooCloseToCenter = hasCenter && chk.km < 0.12 && !dest.includes(nm);
+          const aiMaxKm = Math.min(chk.maxKm || 95, Boolean(prev.isRemote) ? 160 : 85);
+          if (chk.ok && !tooCloseToCenter && chk.km <= aiMaxKm) {
+            resultMap.set(nm, { name: nm, localName: locNm, lat, lng, coordSys: 'wgs84', src: 'ai_approx' });
+          }
         });
-        if (res.ok && res.parsed && Array.isArray(res.parsed.coords)) {
-          const aiRows = res.parsed.coords;
-          // 海外拿到标准 localName 后，立刻并发走真实 OSM/Photon 精校覆盖 AI 估算坐标！
-          await Promise.all(aiRows.map(async it => {
-            if (!it || !it.name) return;
-            const nm = String(it.name).trim();
-            const locNm = String(it.localName || (itemByName.get(nm) && itemByName.get(nm).localName) || '').trim();
-            if (isOverseas && locNm) {
-              const realHit = await lookupOsm(locNm);
-              if (realHit) {
-                resultMap.set(nm, { name: nm, localName: locNm, ...realHit });
-                return;
-              }
-            }
-            const lat = Number(it.lat), lng = Number(it.lng);
-            if (withinBounds(lat, lng, maxBoundDeg)) {
-              resultMap.set(nm, { name: nm, localName: locNm, lat, lng, coordSys: 'wgs84', src: 'ai_geo' });
-            }
-          }));
-        } else if (!resultMap.size) {
-          return jsonResp({ ok: false, msg: `AI 坐标解析失败：${res.err}` }, res.authError ? 401 : 502);
-        }
+      } else if (!resultMap.size) {
+        return jsonResp({ ok: false, msg: `AI 坐标解析失败：${res.err}` }, res.authError ? 401 : 502);
       }
     }
 
     const list = places.map(nm => resultMap.get(nm)).filter(Boolean);
-    return jsonResp({ ok: true, hasAmap: Boolean(amapKey), coords: list });
+    return jsonResp({ ok: true, hasAmap: firstPass.hasAmap, coords: list });
   }
 
   // 3.7 根据已排逐日行程反推最佳住宿位置模式（返回带坐标与适用天数的候选片区，支持直接投射到地图敲定）

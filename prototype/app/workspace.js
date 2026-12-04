@@ -916,12 +916,68 @@ const CastWorkspace = (() => {
     if (!ws.setupConfirmed) {
       const hasProgress = Boolean(
         ws.readyToDepart
-        || (ws.placeDeck && ws.placeDeck.length > 0)
+        || (ws.placeDeck && ws.placeDeck.some(p => p && !p.isPool))
         || Object.values(ws.dayLocked || {}).some(Boolean)
         || (ws.milestones || []).some(m => m.done)
       );
       if (hasProgress) ws.setupConfirmed = true;
     }
+
+    // 若该卡具备预置多源 GIS 精校常规池，首次进入自动预装进活动池与坐标缓存（秒开无需从头生成）
+    function seedDefaultPlacePool(forceRestore = false) {
+      const pool = (typeof window !== 'undefined' && window.ATLAS_PLACE_POOLS && Array.isArray(window.ATLAS_PLACE_POOLS[card.id]))
+        ? window.ATLAS_PLACE_POOLS[card.id] : [];
+      if (!pool.length) return 0;
+      if (!forceRestore && (ws.poolSeeded || (ws.placeDeck && ws.placeDeck.length > 0))) return 0;
+      if (!Array.isArray(ws.placeDeck)) ws.placeDeck = [];
+      if (!ws.geoCache || typeof ws.geoCache !== 'object') ws.geoCache = {};
+      const isOv = card.regionId !== 'china';
+      const existNames = new Set(ws.placeDeck.map(p => String((p && p.name) || '').trim()));
+      let added = 0;
+      pool.forEach((p, idx) => {
+        if (!p || !p.name) return;
+        const nm = String(p.name).trim();
+        if (existNames.has(nm)) return;
+        existNames.add(nm);
+        const locNm = String(p.localName || '').trim();
+        ws.placeDeck.push({
+          id: `pool_${card.id}_${idx}`,
+          name: nm,
+          localName: locNm,
+          area: String(p.area || '').trim(),
+          mapQuery: isOv ? (locNm || nm) : `${card.title} ${nm}`,
+          lat: p.lat != null ? Number(p.lat) : null,
+          lng: p.lng != null ? Number(p.lng) : null,
+          coordSys: p.coordSys === 'gcj02' ? 'gcj02' : 'wgs84',
+          geoSrc: String(p.geoSrc || 'pool'),
+          duration: String(p.duration || '2小时').trim(),
+          cat: String(p.cat || '观光参观').trim(),
+          stamina: Number.isFinite(Number(p.stamina)) ? Number(p.stamina) : 3,
+          isRemote: Boolean(p.isRemote),
+          remoteTip: String(p.remoteTip || '').trim(),
+          bookTip: String(p.bookTip || '').trim(),
+          isPool: true
+        });
+        const cleanNm = (typeof RouteMap !== 'undefined' && RouteMap.cleanPlaceName) ? (RouteMap.cleanPlaceName(nm) || nm) : nm;
+        if (p.lat != null && p.lng != null && (!ws.geoCache[cleanNm] || ws.geoCache[cleanNm].src !== 'manual')) {
+          const isVer = ['amap', 'wiki', 'osm', 'pool'].includes(String(p.geoSrc || ''));
+          ws.geoCache[cleanNm] = {
+            lat: Number(p.lat),
+            lng: Number(p.lng),
+            localName: locNm,
+            coordSys: p.coordSys === 'gcj02' ? 'gcj02' : 'wgs84',
+            src: String(p.geoSrc || 'pool'),
+            gisChecked: isVer,
+            localChecked: Boolean(locNm)
+          };
+        }
+        added++;
+      });
+      ws.poolSeeded = true;
+      if (added > 0) AtlasEngine.updateSlotWorkspace(card.id, ws);
+      return added;
+    }
+    seedDefaultPlacePool(false);
 
     let activeTab = 'route'; // 常态仅两页：'route'（行程规划）| 'timeline'（筹备清单）
     let readyMode = !!ws.readyToDepart; // 正式待出行态默认进纯净路书 + 规划地图视图
@@ -1357,8 +1413,15 @@ const CastWorkspace = (() => {
             </div>
             ${!deckCollapsed ? `
               <div class="ws-deck-actions">
-                <button type="button" class="ws-btn-primary ws-deck-main-btn" id="ws-deck-ai-btn" style="flex:1">✦ 星图推荐</button>
+                <button type="button" class="ws-btn-primary ws-deck-main-btn" id="ws-deck-ai-btn" style="flex:1">✦ AI 补点推荐</button>
                 <button type="button" class="ws-btn-gold-outline ws-deck-main-btn" id="ws-import-guide-btn" style="flex:1">📥 手动导入</button>
+                ${(() => {
+                  const pool = (typeof window !== 'undefined' && window.ATLAS_PLACE_POOLS && Array.isArray(window.ATLAS_PLACE_POOLS[card.id])) ? window.ATLAS_PLACE_POOLS[card.id] : [];
+                  if (!pool.length) return '';
+                  const curSet = new Set((ws.placeDeck || []).map(x => String((x && x.name) || '').trim()));
+                  const miss = pool.filter(p => p && p.name && !curSet.has(String(p.name).trim())).length;
+                  return miss > 0 ? `<button type="button" class="ws-btn-ghost ws-deck-main-btn" id="ws-restore-pool-btn" title="恢复本目的地精选常规地点池（补齐 ${miss} 处）">↻ 常规池(+${miss})</button>` : '';
+                })()}
               </div>
               ${stayCandStripHtml}
               ${deckViewMode === 'map' ? `
@@ -2210,6 +2273,16 @@ const CastWorkspace = (() => {
       if (importGuideBtn) importGuideBtn.onclick = () => {
         if (typeof AIPlanner !== 'undefined' && AIPlanner.openGuideImportModal) {
           AIPlanner.openGuideImportModal({ card, ws, onAddPlaces: mergePlaces });
+        }
+      };
+      const restorePoolBtn = ov.querySelector('#ws-restore-pool-btn');
+      if (restorePoolBtn) restorePoolBtn.onclick = () => {
+        const n = seedDefaultPlacePool(true);
+        if (n > 0) {
+          persist();
+          render(false, true);
+          if (activeMapCtrl) activeMapCtrl.refreshData();
+          showToast(`已从精选常规池补齐 ${n} 处地点`);
         }
       };
       const resolveBasketByKey = key => {

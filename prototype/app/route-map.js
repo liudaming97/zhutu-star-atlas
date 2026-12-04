@@ -104,19 +104,21 @@ const RouteMap = (() => {
     return [lat + dLat, lng + dLng];
   }
 
-  function getMaxRadiusDeg(card) {
+  function getMaxRadiusKm(card, isRemote = false) {
     const r = Number(card && card.geoRadiusDeg);
-    if (Number.isFinite(r) && r > 0) return Math.max(2.6, r * 1.45);
-    return (card && card.tier === 'diamond') ? 8.5 : 5.5;
+    const base = (Number.isFinite(r) && r > 0)
+      ? Math.max(62, Math.min(680, r * 86))
+      : ((card && card.tier === 'diamond') ? 680 : 140);
+    return isRemote ? Math.min(780, base * 1.45) : base;
   }
 
-  function isReasonableCoord(lat, lng, card) {
+  function isReasonableCoord(lat, lng, card, isRemote = false) {
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
     if (Math.abs(lat) < 0.001 && Math.abs(lng) < 0.001) return false;
     if (Math.abs(lat) > 85 || Math.abs(lng) > 180) return false;
     if (card && Number.isFinite(card.lat) && Number.isFinite(card.lng)) {
-      const distDeg = Math.hypot(lat - card.lat, lng - card.lng);
-      if (distDeg > getMaxRadiusDeg(card)) return false; // 按目的地真实跨度过滤跑偏点
+      const km = haversineKm(lat, lng, card.lat, card.lng);
+      if (km > getMaxRadiusKm(card, isRemote)) return false; // 按真实公里数严控防跑偏
     }
     return true;
   }
@@ -506,8 +508,8 @@ const RouteMap = (() => {
     const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const timer = ctrl ? setTimeout(() => ctrl.abort(), 18000) : null;
     const normItems = items.map(it => typeof it === 'string'
-      ? { name: it, localName: '', mapQuery: '' }
-      : { name: String(it.clean || it.name || '').trim(), localName: String(it.localName || '').trim(), mapQuery: String(it.mapQuery || '').trim() }
+      ? { name: it, localName: '', mapQuery: '', isRemote: false }
+      : { name: String(it.clean || it.name || '').trim(), localName: String(it.localName || '').trim(), mapQuery: String(it.mapQuery || '').trim(), isRemote: Boolean(it.isRemote) }
     ).filter(x => x.name);
     try {
       const resp = await fetch('/api/ai-plan', {
@@ -705,6 +707,7 @@ const RouteMap = (() => {
     let isFullscreen = false;
     let destroyed = false;
     let pendingReopenClean = null;
+    let pickingCoordFor = null; // { clean, label } 手动点图校准坐标状态
     const markersByKey = new Map();
     const markersByClean = new Map();
     let labelEntries = [];
@@ -770,10 +773,18 @@ const RouteMap = (() => {
 
     const layerGroup = L.layerGroup().addTo(map);
 
-    function getCachedCoord(name, seedLat, seedLng) {
+    function getCachedCoord(name, seedLat, seedLng, seedMeta = null) {
       const hit = ws.geoCache[name];
-      if (hit && hit !== 'miss' && isReasonableCoord(hit.lat, hit.lng, card)) return hit;
-      if (seedLat != null && seedLng != null) return { lat: seedLat, lng: seedLng, coordSys: 'wgs84', src: 'ai' };
+      if (hit && hit !== 'miss' && isReasonableCoord(hit.lat, hit.lng, card, true)) return hit;
+      if (seedLat != null && seedLng != null && isReasonableCoord(seedLat, seedLng, card, Boolean(seedMeta && seedMeta.isRemote))) {
+        return {
+          lat: seedLat,
+          lng: seedLng,
+          coordSys: (seedMeta && seedMeta.coordSys) || 'wgs84',
+          src: (seedMeta && seedMeta.geoSrc) || 'ai_approx',
+          localName: (seedMeta && seedMeta.localName) || ''
+        };
+      }
       return null;
     }
 
@@ -951,7 +962,8 @@ const RouteMap = (() => {
           const c = getCachedCoord(s.clean, s.seedLat, s.seedLng);
           if (!c) { unlocatedCnt++; return; }
           locatedCnt++;
-          if (c.src === 'ai' || c.src === 'ai_geo') approxCnt++;
+          const isApprox = c.src === 'ai' || c.src === 'ai_geo' || c.src === 'ai_approx';
+          if (isApprox) approxCnt++;
           const cat = s.cat || inferPlaceCategory(s.clean);
           const isCatDim = activeCat !== 'all' && cat.key !== activeCat;
           const pt = toDisplayCoord(c.lat, c.lng, useGcj02, c.coordSys);
@@ -999,8 +1011,9 @@ const RouteMap = (() => {
                 return `<button type="button" class="rm-pop-day-btn ${lk ? 'is-lk' : 'is-fill'}" data-rm-move="${d}:${s.idx}:${dn}" style="border-color:${dc};background:${lk ? '' : dc}" ${lk ? 'disabled' : ''}>${lk ? '🔒' : ''}D${dn}</button>`;
               }).join('')}
             </div>` : '');
+          const approxTip = isApprox ? `<div style="font-size:11px;color:#d97706">⚠ 估算位置（可点下方手动校准）</div>` : '';
           const mk = L.marker(pt, { icon: pinIcon, zIndexOffset: isCatDim ? 20 : (isMultiDay ? 210 : 180) })
-            .bindPopup(`<div class="rm-pop"><strong style="color:${color}">${dayHeadTxt} · <em style="font-style:normal;color:${cat.color}">${cat.ico} ${cat.full}</em></strong><span>${escHtml(s.label)}</span>${locNm ? `<div class="rm-pop-local">${escHtml(locNm)}</div>` : ''}${dayBarHtml}<a href="${buildNavUrl(card, navQ)}" target="_blank" rel="noopener">📍 打开导航</a></div>`);
+            .bindPopup(`<div class="rm-pop"><strong style="color:${color}">${dayHeadTxt} · <em style="font-style:normal;color:${cat.color}">${cat.ico} ${cat.full}</em></strong><span>${escHtml(s.label)}</span>${locNm ? `<div class="rm-pop-local">${escHtml(locNm)}</div>` : ''}${approxTip}${dayBarHtml}<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><a href="${buildNavUrl(card, navQ)}" target="_blank" rel="noopener">📍 打开导航</a><button type="button" class="rm-pop-day-btn" data-rm-pick-coord="${encodeURIComponent(s.clean)}|${encodeURIComponent(s.label)}" style="font-size:11px;padding:2px 7px;border-color:#94a3b8;color:#334155">🎯 点图校准</button></div></div>`);
           mk.addTo(layerGroup);
           if (isMultiDay) renderedMultiClean.set(s.clean, mk);
           markersByKey.set(s.key, { marker: mk, pt });
@@ -1081,12 +1094,13 @@ const RouteMap = (() => {
           if (!cl || SKIP_RE.test(cl) || placedNames.has(cl)) return;
           poolUnassignedCnt++;
           if (activeDay !== 0 && activeDay !== -1) return;
-          const sLat = Number.isFinite(Number(p.lat)) ? Number(p.lat) : null;
-          const sLng = Number.isFinite(Number(p.lng)) ? Number(p.lng) : null;
-          const c = getCachedCoord(cl, isReasonableCoord(sLat, sLng, card) ? sLat : null, isReasonableCoord(sLat, sLng, card) ? sLng : null);
+          const sLat = p.lat != null && Number.isFinite(Number(p.lat)) ? Number(p.lat) : null;
+          const sLng = p.lng != null && Number.isFinite(Number(p.lng)) ? Number(p.lng) : null;
+          const c = getCachedCoord(cl, sLat, sLng, p);
           if (!c) { unlocatedCnt++; return; }
           locatedCnt++;
-          if (c.src === 'ai' || c.src === 'ai_geo') approxCnt++;
+          const isApprox = c.src === 'ai' || c.src === 'ai_geo' || c.src === 'ai_approx';
+          if (isApprox) approxCnt++;
           const cat = inferPlaceCategory(p, cl);
           const isCatDim = activeCat !== 'all' && cat.key !== activeCat;
           const pt = toDisplayCoord(c.lat, c.lng, useGcj02, c.coordSys);
@@ -1118,7 +1132,8 @@ const RouteMap = (() => {
                 }).join('')}
                 <button type="button" class="rm-pop-day-btn is-multi-add" data-rm-addsel="${pi}">☑ 连选</button>
               </div>` : '';
-            pmk.bindPopup(`<div class="rm-pop"><strong style="color:${cat.color}">${cat.ico} ${cat.full}${Number.isFinite(Number(p.stamina)) ? ` · ⚡${p.stamina}` : ''}${p.isRemote ? ' · ⚠远郊' : ''}</strong><span>${escHtml(p.name)}</span>${locNm ? `<div class="rm-pop-local">${escHtml(locNm)}</div>` : ''}${p.area ? `<div style="font-size:11.5px;color:#475569">📍 ${escHtml(p.area)}</div>` : ''}${assignBtns}<a href="${buildNavUrl(card, navQ)}" target="_blank" rel="noopener">📍 地图核实</a></div>`);
+            const approxTip = isApprox ? `<div style="font-size:11px;color:#d97706">⚠ 估算位置（可点下方手动校准）</div>` : '';
+            pmk.bindPopup(`<div class="rm-pop"><strong style="color:${cat.color}">${cat.ico} ${cat.full}${Number.isFinite(Number(p.stamina)) ? ` · ⚡${p.stamina}` : ''}${p.isRemote ? ' · ⚠远郊' : ''}</strong><span>${escHtml(p.name)}</span>${locNm ? `<div class="rm-pop-local">${escHtml(locNm)}</div>` : ''}${p.area ? `<div style="font-size:11.5px;color:#475569">📍 ${escHtml(p.area)}</div>` : ''}${approxTip}${assignBtns}<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><a href="${buildNavUrl(card, navQ)}" target="_blank" rel="noopener">📍 地图核实</a><button type="button" class="rm-pop-day-btn" data-rm-pick-coord="${encodeURIComponent(cl)}|${encodeURIComponent(p.name)}" style="font-size:11px;padding:2px 7px;border-color:#94a3b8;color:#334155">🎯 点图校准</button></div></div>`);
           }
           pmk.addTo(layerGroup);
           if (!markersByClean.has(cl)) markersByClean.set(cl, pmk);
@@ -1372,6 +1387,21 @@ const RouteMap = (() => {
           }
         };
       });
+      popEl.querySelectorAll('[data-rm-pick-coord]').forEach(btn => {
+        btn.onclick = ev => {
+          ev.stopPropagation();
+          const [encCl, encLbl] = String(btn.dataset.rmPickCoord || '').split('|');
+          const cl = decodeURIComponent(encCl || '');
+          const lbl = decodeURIComponent(encLbl || cl);
+          if (!cl) return;
+          pickingCoordFor = { clean: cl, label: lbl };
+          map.closePopup();
+          mapDiv.style.cursor = 'crosshair';
+          statusEl.innerHTML = `<span style="color:#fde68a">🎯 校准模式：请在地图上点击「${escHtml(lbl)}」的准确位置</span> <button type="button" id="rm-cancel-pick" style="margin-left:8px;padding:1px 7px;border-radius:4px;border:1px solid rgba(255,255,255,.3);background:transparent;color:#fff;font-size:11px;cursor:pointer">取消</button>`;
+          const cBtn = statusEl.querySelector('#rm-cancel-pick');
+          if (cBtn) cBtn.onclick = () => { pickingCoordFor = null; mapDiv.style.cursor = ''; redrawLayers(false); };
+        };
+      });
       popEl.querySelectorAll('[data-rm-stay-pick]').forEach(btn => {
         btn.onclick = ev => {
           ev.stopPropagation();
@@ -1384,6 +1414,26 @@ const RouteMap = (() => {
           }
         };
       });
+    });
+
+    map.on('click', ev => {
+      if (!pickingCoordFor || !ev || !ev.latlng) return;
+      const { clean, label } = pickingCoordFor;
+      pickingCoordFor = null;
+      mapDiv.style.cursor = '';
+      const prev = (ws.geoCache && ws.geoCache[clean]) || {};
+      ws.geoCache[clean] = {
+        ...prev,
+        lat: Number(ev.latlng.lat.toFixed(6)),
+        lng: Number(ev.latlng.lng.toFixed(6)),
+        coordSys: useGcj02 ? 'gcj02' : 'wgs84',
+        src: 'manual',
+        gisChecked: true,
+        localChecked: true
+      };
+      if (onPersist) onPersist();
+      redrawLayers(false);
+      if (typeof showToast === 'function') showToast(`✓ 已校准「${label}」的地图位置`);
     });
 
     // 绑定天数切换、多选开关与全屏按钮（全屏时将容器临时挂载至 document.body，彻底规避 iOS Safari 滚动区 fixed 裁切）
@@ -1449,10 +1499,11 @@ const RouteMap = (() => {
       const isOverseas = card.regionId !== 'china';
       const needsLookup = name => {
         const hit = ws.geoCache[name];
-        if (!(hit && typeof hit === 'object' && isReasonableCoord(hit.lat, hit.lng, card))) return true;
+        if (!(hit && typeof hit === 'object' && isReasonableCoord(hit.lat, hit.lng, card, true))) return true;
+        if (hit.src === 'manual') return false;
         if (forceRegeo && hit.src !== 'amap') return true;
-        // 尚未经真实地理库（高德/OSM）校验过的 AI 估算坐标，自动送服务端升级精校
-        if ((hit.src === 'ai' || hit.src === 'ai_geo' || !hit.src) && !hit.gisChecked) return true;
+        // 尚未经真实地理库（高德/Wikipedia/OSM）校验过的 AI 估算坐标，自动送服务端升级精校
+        if ((hit.src === 'ai' || hit.src === 'ai_geo' || hit.src === 'ai_approx' || !hit.src) && !hit.gisChecked) return true;
         return isOverseas && !hit.localName && !hit.localChecked;
       };
       if (hotelName && needsLookup(cleanPlaceName(hotelName))) {
@@ -1493,12 +1544,22 @@ const RouteMap = (() => {
           if (!p || !p.name || p.isBuiltin) return;
           const cl = cleanPlaceName(p.name);
           if (!cl || SKIP_RE.test(cl)) return;
-          if (p.lat != null && p.lng != null && isReasonableCoord(Number(p.lat), Number(p.lng), card) && !ws.geoCache[cl]) {
-            ws.geoCache[cl] = { lat: Number(p.lat), lng: Number(p.lng), coordSys: 'wgs84', src: 'ai', localName: p.localName || '' };
+          if (p.lat != null && p.lng != null && isReasonableCoord(Number(p.lat), Number(p.lng), card, Boolean(p.isRemote)) && !ws.geoCache[cl]) {
+            const gSrc = String(p.geoSrc || 'ai_approx');
+            const isVerified = ['amap', 'wiki', 'osm', 'photon', 'manual', 'pool'].includes(gSrc);
+            ws.geoCache[cl] = {
+              lat: Number(p.lat),
+              lng: Number(p.lng),
+              coordSys: p.coordSys === 'gcj02' ? 'gcj02' : 'wgs84',
+              src: gSrc,
+              gisChecked: isVerified,
+              localChecked: Boolean(p.localName),
+              localName: p.localName || ''
+            };
           }
           if (needsLookup(cl) && !queue.some(q => q.clean === cl)) {
             const cachedLoc = (ws.geoCache[cl] && ws.geoCache[cl].localName) || p.localName || '';
-            queue.push({ clean: cl, query: cachedLoc || p.mapQuery || cl, localName: cachedLoc, mapQuery: p.mapQuery || '' });
+            queue.push({ clean: cl, query: cachedLoc || p.mapQuery || cl, localName: cachedLoc, mapQuery: p.mapQuery || '', isRemote: Boolean(p.isRemote) });
           }
         });
       }
