@@ -932,6 +932,7 @@ const CastWorkspace = (() => {
     let showMoreMenu = false;
     let showManualAdd = false;
     let deckCollapsed = false;
+    const collapsedDays = {};
     let showReadyBanner = false;
     let pickedPlace = null; // 触屏/点选放入态：先点篮子卡或日程卡拿起，再点目标日期放入
 
@@ -1380,42 +1381,37 @@ const CastWorkspace = (() => {
               <div class="ws-sec-block-hd">
                 <span class="ws-step-badge is-gold">2</span>
                 <div class="ws-sec-block-t">
-                  <h3 class="serif">逐日行程排布（${lockedDaysCnt}/${ws.days}天）</h3>
+                  <h3 class="serif">逐日行程排布（共 ${ws.days} 天）</h3>
                 </div>
+                <button type="button" class="ws-btn-ghost" id="ws-toggle-all-days" style="padding:4px 10px;font-size:12px">
+                  ${ws.dayItems.every(x => collapsedDays[x.day]) ? '全部展开 ▾' : '全部收起 ▴'}
+                </button>
               </div>
               <div class="ws-days-list">
                 ${ws.dayItems.map((d, di) => {
                   const dayNum = d.day;
-                  const isLocked = !!(ws.dayLocked[dayNum] || ws.dayLocked[String(dayNum)]);
+                  const isCollapsed = !!collapsedDays[dayNum];
                   const dw = wxCached && wxCached.days ? wxCached.days.find(x => x.day === dayNum) : null;
                   const dayISO = addDaysISO(ws.startDate, di);
                   const load = calcDayLoad(ws, dayNum, false);
+                  const briefTxt = d.anchors.length
+                    ? `${d.anchors.map(a => (typeof RouteMap !== 'undefined' && RouteMap.cleanPlaceName) ? (RouteMap.cleanPlaceName(a) || a) : a).slice(0, 3).join(' → ')}${d.anchors.length > 3 ? ` 等${d.anchors.length}处` : `（${d.anchors.length}处）`}`
+                    : '☕ 自由活动';
                   return `
-                  <div class="ws-day-card ${isLocked ? 'is-locked' : ''} ${pickedPlace && !isLocked ? 'is-pick-target' : ''}" data-drop-day="${dayNum}">
-                    <div class="ws-day-hd">
+                  <div class="ws-day-card ${isCollapsed ? 'is-collapsed' : ''} ${pickedPlace ? 'is-pick-target' : ''}" data-drop-day="${dayNum}">
+                    <div class="ws-day-hd" data-toggle-day="${dayNum}" style="cursor:pointer">
                       <strong>Day ${dayNum}</strong>
                       <span>${formatCNDateWithWeekday(dayISO)}</span>
                       <span class="ws-day-wx-pill" data-day-wx="${dayNum}">${dw ? `${dw.ico} ${dw.tMin}°~${dw.tMax}° ${dw.text}` : ''}</span>
-                      <button type="button" class="ws-finalize-switch ${isLocked ? 'is-locked' : ''}" data-lock-day="${dayNum}" title="${isLocked ? '点击解锁修改' : '点击敲定本日行程'}">
-                        ${isLocked ? '✓ 已敲定' : '敲定本日'}
+                      <button type="button" class="ws-day-collapse-btn" data-toggle-day="${dayNum}" title="${isCollapsed ? '展开编辑本日' : '收起本日方便浏览其他天'}">
+                        ${isCollapsed ? '展开 ▾' : '收起 ▴'}
                       </button>
                     </div>
-                    ${renderDayLogisticsBar(card, ws, di)}
-                    ${renderDayStaminaBar(load, stProf)}
-                    ${isLocked ? `
-                      <div class="ws-locked-list">
-                        ${d.anchors.length ? d.anchors.map((a, ai) => {
-                          const im = findItemMeta(ws, a);
-                          return `
-                          <div class="ws-locked-row">
-                            <span class="ws-locked-idx">${ai + 1}</span>
-                            <span class="ws-locked-txt">${escHtml(a)}</span>
-                            <span class="ws-pc-st ${im.stamina === 0 ? 'is-zero' : (im.stamina >= 5 ? 'is-high' : '')}">⚡${im.stamina}</span>
-                            <a class="ws-ms-link" href="${buildPlaceNavUrl(card, a)}" data-native-nav="${escHtml(a)}" target="_blank" rel="noopener">📍 导航</a>
-                            <button type="button" class="ws-ms-link" data-ride-nav="${escHtml(a)}" title="一键打车前往">🚕</button>
-                          </div>`;
-                        }).join('') : `<div style="font-size:12.5px;color:#9cf5df;padding:4px 2px">✓ 本日已敲定为自由休整日</div>`}
-                      </div>` : `
+                    ${isCollapsed ? `
+                      <div class="ws-day-brief" data-toggle-day="${dayNum}">${escHtml(briefTxt)}</div>
+                    ` : `
+                      ${renderDayLogisticsBar(card, ws, di)}
+                      ${renderDayStaminaBar(load, stProf)}
                       <div class="ws-anc-list">
                         ${d.anchors.map((a, ai) => {
                           const im = findItemMeta(ws, a);
@@ -1431,6 +1427,7 @@ const CastWorkspace = (() => {
                               ${ai < d.anchors.length - 1 ? `<button type="button" data-move-anc="${di}:${ai}:1" title="下移">↓</button>` : ''}
                             </div>
                             <a class="ws-ms-link" href="${buildPlaceNavUrl(card, a)}" data-native-nav="${escHtml(a)}" target="_blank" rel="noopener" title="手机拉起地图导航">📍</a>
+                            <button type="button" class="ws-ms-link" data-ride-nav="${escHtml(a)}" title="一键打车前往">🚕</button>
                             <button type="button" class="ws-del-btn" data-del-anc="${di}:${ai}" title="移出本日">×</button>
                           </div>`;
                         }).join('') || `<div class="ws-drop-hint">${pickedPlace ? `点击放入 Day ${dayNum}` : '☕ 默认自由活动'}</div>`}
@@ -1453,43 +1450,38 @@ const CastWorkspace = (() => {
                     <div class="ws-sec-block-hd">
                       <span class="ws-step-badge is-gold">2</span>
                       <div class="ws-sec-block-t">
-                        <h3 class="serif">J人精密时刻表（${lockedDaysCnt}/${ws.days}天）</h3>
+                        <h3 class="serif">J人精密时刻表（共 ${ws.days} 天）</h3>
                       </div>
+                      <button type="button" class="ws-btn-ghost" id="ws-toggle-all-days" style="padding:4px 10px;font-size:12px">
+                        ${Array.from({ length: ws.days }, (_, i) => i + 1).every(dn => collapsedDays[dn]) ? '全部展开 ▾' : '全部收起 ▴'}
+                      </button>
                     </div>
                     <div class="ws-days-list">
                       ${Array.from({ length: ws.days }, (_, di) => {
                         const dayNum = di + 1;
-                        const isLocked = !!(ws.dayLocked[dayNum] || ws.dayLocked[String(dayNum)]);
+                        const isCollapsed = !!collapsedDays[dayNum];
                         const dayISO = addDaysISO(ws.startDate, di);
                         const dw = wxCached && wxCached.days ? wxCached.days.find(x => x.day === dayNum) : null;
                         const rows = (ws.jSchedule || []).filter(x => Number(x.day) === dayNum).sort((a, b) => String(a.time || '').localeCompare(String(b.time || '')));
                         const load = calcDayLoad(ws, dayNum, true);
+                        const briefTxt = rows.length
+                          ? `${rows.map(r => r.title).slice(0, 3).join(' → ')}${rows.length > 3 ? ` 等${rows.length}处` : `（${rows.length}处）`}`
+                          : '☕ 自由活动';
                         return `
-                        <div class="ws-day-card ${isLocked ? 'is-locked' : ''} ${pickedPlace && !isLocked ? 'is-pick-target' : ''}" data-drop-day="${dayNum}">
-                          <div class="ws-day-hd">
+                        <div class="ws-day-card ${isCollapsed ? 'is-collapsed' : ''} ${pickedPlace ? 'is-pick-target' : ''}" data-drop-day="${dayNum}">
+                          <div class="ws-day-hd" data-toggle-day="${dayNum}" style="cursor:pointer">
                             <strong>Day ${dayNum}</strong>
                             <span>${formatCNDateWithWeekday(dayISO)}</span>
                             <span class="ws-day-wx-pill" data-day-wx="${dayNum}">${dw ? `${dw.ico} ${dw.tMin}°~${dw.tMax}° ${dw.text}` : ''}</span>
-                            <button type="button" class="ws-finalize-switch ${isLocked ? 'is-locked' : ''}" data-lock-day="${dayNum}" title="${isLocked ? '点击解锁修改' : '点击敲定本日行程'}">
-                              ${isLocked ? '✓ 已敲定' : '敲定本日'}
+                            <button type="button" class="ws-day-collapse-btn" data-toggle-day="${dayNum}" title="${isCollapsed ? '展开编辑本日' : '收起本日方便浏览其他天'}">
+                              ${isCollapsed ? '展开 ▾' : '收起 ▴'}
                             </button>
                           </div>
-                          ${renderDayLogisticsBar(card, ws, di)}
-                          ${renderDayStaminaBar(load, stProf)}
-                          ${isLocked ? `
-                            <div class="ws-locked-list">
-                              ${rows.length ? rows.map(r => {
-                                const im = findItemMeta(ws, `${r.title} ${r.note}`, r);
-                                return `
-                                <div class="ws-locked-row">
-                                  <span class="tut-time-tag">${escHtml(r.time || '--:--')}</span>
-                                  <span class="ws-locked-txt"><strong>${escHtml(r.title)}</strong>${r.note ? ` <em style="color:#a79e8d;font-style:normal;font-size:11.5px">· ${escHtml(r.note)}</em>` : ''}</span>
-                                  <span class="ws-pc-st ${im.stamina === 0 ? 'is-zero' : (im.stamina >= 5 ? 'is-high' : '')}">⚡${im.stamina}</span>
-                                  <a class="ws-ms-link" href="${buildPlaceNavUrl(card, r.title)}" data-native-nav="${escHtml(r.title)}" target="_blank" rel="noopener">📍 导航</a>
-                                  <button type="button" class="ws-ms-link" data-ride-nav="${escHtml(r.title)}" title="一键打车前往">🚕</button>
-                                </div>`;
-                              }).join('') : `<div style="font-size:12.5px;color:#9cf5df;padding:4px 2px">✓ 本日已敲定为自由休整日</div>`}
-                            </div>` : `
+                          ${isCollapsed ? `
+                            <div class="ws-day-brief" data-toggle-day="${dayNum}">${escHtml(briefTxt)}</div>
+                          ` : `
+                            ${renderDayLogisticsBar(card, ws, di)}
+                            ${renderDayStaminaBar(load, stProf)}
                             <div class="ws-anc-list">
                               ${rows.map(r => {
                                 const im = findItemMeta(ws, `${r.title} ${r.note}`, r);
@@ -1726,9 +1718,8 @@ const CastWorkspace = (() => {
               <span class="ws-dock-lbl">直达放入：</span>
               ${Array.from({ length: ws.days }, (_, idx) => {
                 const dn = idx + 1;
-                const lk = !!(ws.dayLocked[dn] || ws.dayLocked[String(dn)]);
                 const isSame = pickedPlace._fromDay === dn;
-                return `<button type="button" class="ws-dock-day ${lk ? 'is-locked' : ''} ${isSame ? 'is-same' : ''}" data-dock-day="${dn}" ${lk ? 'disabled' : ''}>${lk ? `🔒 D${dn}` : (isSame ? `D${dn}·当前` : `→ D${dn}`)}</button>`;
+                return `<button type="button" class="ws-dock-day ${isSame ? 'is-same' : ''}" data-dock-day="${dn}">${isSame ? `D${dn}·当前` : `→ D${dn}`}</button>`;
               }).join('')}
             </div>
           </div>` : ''}`;
@@ -1773,10 +1764,6 @@ const CastWorkspace = (() => {
             });
           },
           onAssignPlace: !readyMode ? (place, dayNum) => {
-            if (ws.dayLocked[dayNum] || ws.dayLocked[String(dayNum)]) {
-              showToast(`Day ${dayNum} 已敲定，请先解锁`);
-              return;
-            }
             addPlaceToDay(ws, place, dayNum, null);
             pickedPlace = null;
             persist();
@@ -1784,10 +1771,6 @@ const CastWorkspace = (() => {
             showToast(`已分配至 Day ${dayNum}：${place.name}`);
           } : null,
           onAssignBatch: !readyMode ? (placesList, dayNum) => {
-            if (ws.dayLocked[dayNum] || ws.dayLocked[String(dayNum)]) {
-              showToast(`Day ${dayNum} 已敲定，请先解锁`);
-              return;
-            }
             const list = Array.isArray(placesList) ? placesList.filter(Boolean) : [];
             if (!list.length) return;
             list.forEach(p => addPlaceToDay(ws, p, dayNum, null));
@@ -1797,14 +1780,6 @@ const CastWorkspace = (() => {
             showToast(`已按序放入 Day ${dayNum}（${list.length}处）`);
           } : null,
           onMoveStop: !readyMode ? (fromD, stopIdx, toD) => {
-            if (ws.dayLocked[fromD] || ws.dayLocked[String(fromD)]) {
-              showToast(`Day ${fromD} 已敲定，请先解锁再调整`);
-              return;
-            }
-            if (ws.dayLocked[toD] || ws.dayLocked[String(toD)]) {
-              showToast(`Day ${toD} 已敲定，请先解锁再移入`);
-              return;
-            }
             if (curIsJ) {
               const rows = (ws.jSchedule || [])
                 .filter(x => Number(x.day) === fromD && String(x.title || '').trim())
@@ -1836,10 +1811,6 @@ const CastWorkspace = (() => {
             }
           } : null,
           onToggleStopDay: !readyMode ? (stopInfo, targetDay, shouldAdd) => {
-            if (ws.dayLocked[targetDay] || ws.dayLocked[String(targetDay)]) {
-              showToast(`Day ${targetDay} 已敲定，请先解锁`);
-              return;
-            }
             const cl = stopInfo.clean;
             const deck = Array.isArray(ws.placeDeck) ? ws.placeDeck : [];
             const dm = deck.find(p => p && (p.name === cl || RouteMap.cleanPlaceName(p.name) === cl));
@@ -2303,10 +2274,6 @@ const CastWorkspace = (() => {
 
       // 逐日卡片接收区（支持拖入大篮子卡、拖入日程项精准插队/跨天移动、点击放下拿起卡）
       function handleDropToDay(dayNum, insertIdx, rawJson) {
-        if (ws.dayLocked[dayNum] || ws.dayLocked[String(dayNum)]) {
-          showToast(`Day ${dayNum} 已敲定，请先点右上角按钮解锁修改`);
-          return;
-        }
         let payload = null;
         try { payload = JSON.parse(rawJson || ''); } catch (_) {}
         if (!payload) return;
@@ -2360,10 +2327,6 @@ const CastWorkspace = (() => {
         };
         dayEl.onclick = e => {
           if (!pickedPlace || e.target.closest('button,input,a,.ws-drag-grip')) return;
-          if (ws.dayLocked[dayNum] || ws.dayLocked[String(dayNum)]) {
-            showToast(`Day ${dayNum} 已敲定，请先点右上角按钮解锁`);
-            return;
-          }
           if (pickedPlace._movePayload) {
             const mp = pickedPlace._movePayload;
             pickedPlace = null;
@@ -2446,10 +2409,6 @@ const CastWorkspace = (() => {
 
       function placePickedToDay(dayNum) {
         if (!pickedPlace) return;
-        if (ws.dayLocked[dayNum] || ws.dayLocked[String(dayNum)]) {
-          showToast(`Day ${dayNum} 已敲定，请先点右上角按钮解锁`);
-          return;
-        }
         if (pickedPlace._movePayload) {
           const mp = pickedPlace._movePayload;
           pickedPlace = null;
@@ -2523,22 +2482,25 @@ const CastWorkspace = (() => {
         const stBadge = el.querySelector('.ws-pc-st');
         if (stBadge) { stBadge.style.cursor = 'pointer'; stBadge.onclick = togglePick; }
       });
-      // 逐日「敲定本日 / 修改」切换按键联动总完成度
-      ov.querySelectorAll('[data-lock-day]').forEach(b => {
-        b.onclick = e => {
+      // 每日规划框收起 / 展开（方便划动阅读其他天，不做单日锁死）
+      ov.querySelectorAll('[data-toggle-day]').forEach(el => {
+        el.onclick = e => {
+          if (e.target.closest('input,a')) return;
           e.stopPropagation();
-          const dayNum = Number(b.dataset.lockDay);
-          const prevLocked = !!(ws.dayLocked[dayNum] || ws.dayLocked[String(dayNum)]);
-          ws.dayLocked[dayNum] = !prevLocked;
-          let newLockedCnt = 0;
-          for (let d = 1; d <= ws.days; d++) if (ws.dayLocked[d] || ws.dayLocked[String(d)]) newLockedCnt++;
-          const nowAllReady = ws.milestones.length > 0 && ws.milestones.every(m => m.done) && newLockedCnt === ws.days;
-          if (nowAllReady) showReadyBanner = true;
-          else { showReadyBanner = false; ws.readyToDepart = false; }
-          persist(); render();
-          showToast(!prevLocked ? `✓ Day ${dayNum} 已敲定（总筹备度已同步推进）` : `Day ${dayNum} 已切回编辑态`);
+          const dn = Number(el.dataset.toggleDay);
+          if (!dn) return;
+          collapsedDays[dn] = !collapsedDays[dn];
+          render(false, true);
         };
       });
+      const toggleAllDaysBtn = ov.querySelector('#ws-toggle-all-days');
+      if (toggleAllDaysBtn) {
+        toggleAllDaysBtn.onclick = () => {
+          const allCol = Array.from({ length: ws.days }, (_, i) => i + 1).every(dn => collapsedDays[dn]);
+          for (let dn = 1; dn <= ws.days; dn++) collapsedDays[dn] = !allCol;
+          render(false, true);
+        };
+      }
       const resetDays = ov.querySelector('#ws-reset-days');
       if (resetDays) resetDays.onclick = () => { ws.dayItems = null; ws.dayItems = ensureDayItems(card, ws); persist(); render(); };
       const jSync = ov.querySelector('#ws-j-sync');

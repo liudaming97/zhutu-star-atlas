@@ -2137,3 +2137,18 @@ body.ws-open #map-bg-wrap { visibility: hidden !important; }
 .rm-pin.is-multi-day { min-width: 52px; padding: 0 7px; letter-spacing: -0.02em; }
 .rm-pop-day-btn.is-checked { font-weight: 800; box-shadow: 0 0 0 1px rgba(255,255,255,0.28); }
 .rm-pop-day-btn.is-add { background: rgba(15, 23, 42, 0.72); color: #e2e8f0; border-style: dashed; }
+
+/* 每日规划框可收起/展开紧凑样式（不再单日锁定） */
+.ws-day-collapse-btn {
+  margin-left: auto; padding: 3px 10px; border-radius: 99px; font-size: 11.5px; font-weight: 600;
+  cursor: pointer; white-space: nowrap;
+  background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.16); color: #d8d0be;
+}
+.ws-day-collapse-btn:hover { border-color: rgba(242, 212, 138, 0.55); color: #fff4d2; }
+.ws-day-card.is-collapsed { padding-bottom: 10px; }
+.ws-day-brief {
+  margin-top: 6px; padding: 6px 10px; border-radius: 8px; cursor: pointer;
+  font-size: 12.5px; color: #cfc6b4; line-height: 1.4;
+  background: rgba(255, 255, 255, 0.035); border: 1px dashed rgba(255, 255, 255, 0.10);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}

@@ -991,7 +991,7 @@ const RouteMap = (() => {
               ${Array.from({ length: days }, (_, di) => {
                 const dn = di + 1;
                 const isIn = assignedDays.includes(dn);
-                const lk = !!(ws.dayLocked && (ws.dayLocked[dn] || ws.dayLocked[String(dn)]));
+                const lk = false;
                 const dc = DAY_COLORS[di % DAY_COLORS.length];
                 return `<button type="button" class="rm-pop-day-btn ${lk ? 'is-lk' : (isIn ? 'is-checked' : 'is-add')}" data-rm-toggle-day="${encodeURIComponent(s.clean)}|${encodeURIComponent(s.label)}|${dn}|${isIn ? '0' : '1'}" style="border-color:${dc};${isIn && !lk ? `background:${dc};color:#08101b` : ''}" ${lk ? 'disabled' : ''}>${lk ? '🔒' : (isIn ? '✓' : '＋')}D${dn}</button>`;
               }).join('')}
@@ -1001,7 +1001,7 @@ const RouteMap = (() => {
               ${Array.from({ length: days }, (_, di) => {
                 const dn = di + 1;
                 if (dn === d) return '';
-                const lk = !!(ws.dayLocked && (ws.dayLocked[dn] || ws.dayLocked[String(dn)]));
+                const lk = false;
                 const dc = DAY_COLORS[di % DAY_COLORS.length];
                 return `<button type="button" class="rm-pop-day-btn ${lk ? 'is-lk' : 'is-fill'}" data-rm-move="${d}:${s.idx}:${dn}" style="border-color:${dc};background:${lk ? '' : dc}" ${lk ? 'disabled' : ''}>${lk ? '🔒' : ''}D${dn}</button>`;
               }).join('')}
@@ -1118,7 +1118,7 @@ const RouteMap = (() => {
                 <span>分配到：</span>
                 ${Array.from({ length: days }, (_, di) => {
                   const dn = di + 1;
-                  const lk = !!(ws.dayLocked && (ws.dayLocked[dn] || ws.dayLocked[String(dn)]));
+                  const lk = false;
                   const dc = DAY_COLORS[di % DAY_COLORS.length];
                   return `<button type="button" class="rm-pop-day-btn ${lk ? 'is-lk' : 'is-fill'}" data-rm-assign="${pi}:${dn}" style="border-color:${dc};background:${lk ? '' : dc}" ${lk ? 'disabled' : ''}>${lk ? '🔒' : ''}D${dn}</button>`;
                 }).join('')}
@@ -1283,7 +1283,7 @@ const RouteMap = (() => {
           <span>按序放入：</span>
           ${Array.from({ length: days }, (_, di) => {
             const dn = di + 1;
-            const lk = !!(ws.dayLocked && (ws.dayLocked[dn] || ws.dayLocked[String(dn)]));
+            const lk = false;
             const dc = DAY_COLORS[di % DAY_COLORS.length];
             return `<button type="button" class="rm-pop-day-btn ${lk ? 'is-lk' : 'is-fill'}" data-rm-batch-day="${dn}" style="border-color:${dc};background:${lk ? '' : dc}" ${lk ? 'disabled' : ''}>${lk ? '🔒' : ''}D${dn}</button>`;
           }).join('')}
