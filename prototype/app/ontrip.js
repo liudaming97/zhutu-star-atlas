@@ -296,55 +296,20 @@ const OnTripToday = (() => {
 
           <div class="ot-sec">
             <div class="ot-sec-hd">
-              <strong class="serif">📷 旅途随拍 · AI 识图与命名（直通归来点亮）</strong>
-              <span style="font-size:11.5px;color:#9cf5df">已存 ${photoEntries.length}/12 张 · ${draft.notes.length} 条手记</span>
+              <strong class="serif">✍ 随手记 & 记一笔</strong>
+              <span style="font-size:11.5px;color:#9cf5df">已存 ${photoEntries.length} 张带地标实拍 · ${draft.notes.length} 条手记</span>
             </div>
-            ${photoEntries.length < 12 ? `
-              <div class="ot-snap-actions">
-                <label class="ot-snap-btn" style="position:relative;overflow:hidden">
-                  <input type="file" id="ot-cam-in" accept="image/*" capture="environment" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none"/>
-                  <span>📸 现场随拍（AI自动命名）</span>
-                </label>
-                <label class="ot-snap-btn is-album" style="position:relative;overflow:hidden">
-                  <input type="file" id="ot-photo-in" accept="image/*" multiple style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none"/>
-                  <span>🖼 从相册选图</span>
-                </label>
-              </div>` : ''}
             ${photoEntries.length ? `
-              <div class="ot-photo-cards">
-                ${photoEntries.map(({ idx, item, src }) => {
-                  const isLoad = item.aiStatus === 'loading';
-                  const isErr = item.aiStatus === 'error';
-                  const tags = Array.isArray(item.tags) ? item.tags : [];
-                  return `
-                  <div class="ot-photo-card ${isLoad ? 'is-loading' : ''}">
-                    <div class="ot-photo-thumb" data-ot-preview="${idx}" title="点击查看大图">
-                      <img src="${src}" alt="${escHtml(item.title || '旅途随拍')}"/>
-                      <span class="ot-photo-day">D${item.day || dayNum}</span>
-                    </div>
-                    <div class="ot-photo-info">
-                      <div class="ot-photo-head">
-                        <input type="text" class="ot-photo-title-inp" data-ot-ptitle="${idx}" maxlength="24"
-                          value="${escHtml(item.title || '')}"
-                          placeholder="${isLoad ? '✦ AI 正在识别画面并命名…' : '输入或等待 AI 命名'}"/>
-                        <button type="button" class="ws-del-btn" data-ot-delp="${idx}" title="删除照片">×</button>
-                      </div>
-                      <input type="text" class="ot-photo-cap-inp" data-ot-pcap="${idx}" maxlength="48"
-                        value="${escHtml(item.caption || '')}"
-                        placeholder="随拍短注 / 现场印象（可修改）"/>
-                      <div class="ot-photo-meta">
-                        ${isLoad ? `<span class="ot-ai-badge">✦ AI 识图中…</span>`
-                          : isErr ? `<span class="ot-ai-badge is-err" title="${escHtml(item.aiErr || '')}">⚠ 识图未完成</span>`
-                          : item.spot ? `<span class="ot-ai-badge">📍 ${escHtml(item.spot)}</span>` : ''}
-                        ${tags.map(tg => `<span class="ot-tag-chip">${escHtml(tg)}</span>`).join('')}
-                        <button type="button" class="ot-reid-btn" data-ot-reid="${idx}" ${isLoad ? 'disabled' : ''}>${isLoad ? '识别中…' : '✦ AI识图'}</button>
-                      </div>
-                    </div>
-                  </div>`;
-                }).join('')}
-              </div>` : `<div style="font-size:12px;color:#a79e8d;margin-bottom:10px;line-height:1.5">拍下眼前的风景、街角或地道美食，AI 会结合本日行程自动识别主体并命名归档。</div>`}
+              <div class="ot-photo-mini-strip">
+                ${photoEntries.map(({ idx, item, src }) => `
+                  <div class="ot-pm-item">
+                    <img src="${src}" alt="${escHtml(item.spot || item.title || '实拍')}" data-ot-preview="${idx}"/>
+                    <span class="ot-pm-spot">${escHtml(item.spot || item.title || `D${item.day || dayNum}`)}</span>
+                    <button type="button" class="ot-pm-del" data-ot-delp="${idx}" title="删除照片">×</button>
+                  </div>`).join('')}
+              </div>` : ''}
             <div class="ot-add-line">
-              <input type="text" id="ot-note-in" class="arc-input" maxlength="60" placeholder="记一句当下感受（如：这家拉面汤底绝了 / 傍晚风很舒服）..."/>
+              <input type="text" id="ot-note-in" class="arc-input" maxlength="60" placeholder="记一句当下感受（如：晚霞绝了 / 这家面很地道）..."/>
               <button type="button" class="seg-pill on" id="ot-note-add">记一句</button>
             </div>
             ${draft.notes.length ? `
@@ -478,11 +443,13 @@ const OnTripToday = (() => {
           return;
         }
         if (boundSpot && typeof showToast === 'function') {
-          showToast(`已上传 ${added.length} 张照片并自动标记「📍 ${boundSpot}」`);
+          showToast(`已保存 ${added.length} 张实拍并绑定「📍 ${boundSpot}」`);
         }
         persist(); render();
-        for (const { obj, dataUrl } of added) {
-          runAIForPhoto(obj, dataUrl);
+        if (!boundSpot) {
+          for (const { obj, dataUrl } of added) {
+            runAIForPhoto(obj, dataUrl);
+          }
         }
       }
 
