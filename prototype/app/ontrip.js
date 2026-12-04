@@ -176,12 +176,38 @@ const OnTripToday = (() => {
       }));
     }
 
+    function summarizeActivity(it) {
+      const deck = Array.isArray(ws.placeDeck) ? ws.placeDeck : [];
+      const cl = (typeof RouteMap !== 'undefined' && RouteMap.cleanPlaceName) ? (RouteMap.cleanPlaceName(it.title) || it.title) : it.title;
+      const dm = deck.find(p => p && (p.name === cl || it.title.includes(p.name))) || null;
+      const full = `${it.title || ''} ${it.note || ''} ${(dm && dm.cat) || ''}`;
+      // 优先抽取直观的“动作+对象”核心活动简称（如看麋鹿、看丹顶鹤、观滩涂日落、逛水街等）
+      const rules = [
+        [/麋鹿/, '看麋鹿'], [/丹顶鹤/, '观丹顶鹤'], [/湿地|滩涂/, '观湿地滩涂'],
+        [/日落|夕阳|晚霞/, '追日落'], [/日出|晨光/, '看日出'], [/极光/, '追极光'],
+        [/温泉|私汤|泡汤/, '泡温泉'], [/博物馆|纪念馆|美术馆|画廊|展馆/, '逛展看馆'],
+        [/古镇|古村|老街|水街|商业街|步行街|街区/, '逛老街'], [/夜市|美食|小吃|食堂|餐厅|早茶/, '吃地道美食'],
+        [/咖啡|茶馆|茶室|书店/, '慢坐喝茶咖啡'], [/瀑布|峡谷|徒步|步道|山脊|登顶|登山/, '山野轻徒步'],
+        [/冰川|雪山|滑雪/, '雪山冰川'], [/浮潜|深潜|出海|跳岛|海滩|沙滩/, '出海看海'],
+        [/古堡|城堡|宫殿|神庙|教堂|寺|遗址|古城/, '访古迹地标'], [/动物|草原|企鹅|鲸/, '看野生动物'],
+        [/乐园|游船|缆车|火车|电车/, '特色观光体验'], [/酒庄|葡萄园|市集|集市/, '逛集市品风物']
+      ];
+      for (const [re, lbl] of rules) {
+        if (re.test(full)) return lbl;
+      }
+      if (dm && dm.cat && dm.cat !== '地点') return dm.cat.slice(0, 8);
+      if (it.note) {
+        const seg = String(it.note).split(/[·•。，,；;]/).map(s => s.trim()).find(s => s.length >= 2 && s.length <= 10 && !/区$|镇$|路$|街$|市$/.test(s));
+        if (seg) return seg;
+      }
+      return '自由探索';
+    }
+
     function render() {
       const prevScroll = ov.scrollTop || 0;
       const dayNum = curDayIdx + 1;
       const dayISO = addDaysISO(ws.startDate, curDayIdx);
       const items = getItemsForDay(dayNum);
-      const doneCnt = items.filter(it => draft.checked[it.key]).length;
       const hotel = (ws.bookings && ws.bookings.hotel) || '';
       const transport = (ws.bookings && ws.bookings.transport) || '';
       const totalSpent = (ws.jExpenses || []).reduce((acc, x) => acc + (Number(x.amount) || 0), 0);
@@ -190,6 +216,11 @@ const OnTripToday = (() => {
         item: p,
         src: AtlasEngine.resolvePhoto(typeof p === 'string' ? p : p.ref)
       })).filter(x => x.src);
+      const getSpotPhotos = it => {
+        const cl = (typeof RouteMap !== 'undefined' && RouteMap.cleanPlaceName) ? (RouteMap.cleanPlaceName(it.title) || it.title) : it.title;
+        return photoEntries.filter(pe => (pe.item.stopKey && pe.item.stopKey === it.key) || (pe.item.spot && (pe.item.spot === cl || pe.item.spot === it.title)));
+      };
+      const snappedStopsCnt = items.filter(it => getSpotPhotos(it).length > 0).length;
 
       ov.innerHTML = `
         <div class="planner-modal pl-clean-modal ot-modal" style="max-width:640px">
@@ -226,25 +257,37 @@ const OnTripToday = (() => {
 
           <div class="ot-sec">
             <div class="ot-sec-hd">
-              <strong class="serif">今日行动清单（${doneCnt} / ${items.length}）</strong>
+              <strong class="serif">今日站点（已出片 ${snappedStopsCnt} / ${items.length}）</strong>
               <button type="button" class="mini-btn" id="ot-edit-ws">✎ 去工作台调路线</button>
             </div>
             <div class="ot-item-list">
               ${items.map(it => {
-                const ck = !!draft.checked[it.key];
+                const cl = (typeof RouteMap !== 'undefined' && RouteMap.cleanPlaceName) ? (RouteMap.cleanPlaceName(it.title) || it.title) : it.title;
+                const actShort = summarizeActivity(it);
+                const spotPhs = getSpotPhotos(it);
+                const hasPh = spotPhs.length > 0;
+                const coverSrc = hasPh ? spotPhs[0].src : '';
                 return `
-                  <div class="ot-item-row ${ck ? 'is-done' : ''}">
-                    <label class="ot-item-chk">
-                      <input type="checkbox" data-ot-ck="${escHtml(it.key)}" ${ck ? 'checked' : ''}/>
-                      ${it.time ? `<span class="tut-time-tag">${escHtml(it.time)}</span>` : ''}
-                      <div>
-                        <strong>${escHtml(it.title)}</strong>
-                        ${it.note ? `<em>${escHtml(it.note)}</em>` : ''}
+                  <div class="ot-item-row ${hasPh ? 'has-photo' : ''}">
+                    <div class="ot-spot-left">
+                      <strong class="ot-spot-name">${escHtml(cl)}</strong>
+                      <span class="ot-spot-act">✦ ${escHtml(actShort)}</span>
+                    </div>
+                    <div class="ot-spot-right">
+                      <div class="ot-spot-mini-row">
+                        <a class="ot-mini-act" href="${buildNavUrl(card, cl)}" data-ot-nav="${escHtml(cl)}" target="_blank" rel="noopener">📍 导航</a>
+                        <button type="button" class="ot-mini-act is-ride" data-ot-ride="${escHtml(cl)}" title="一键打车">🚕 打车</button>
                       </div>
-                    </label>
-                    <div style="display:flex;gap:5px;flex-shrink:0">
-                      <a class="ws-ms-link" href="${buildNavUrl(card, it.title)}" data-ot-nav="${escHtml(it.title)}" target="_blank" rel="noopener">📍 导航</a>
-                      <button type="button" class="ws-ms-link" data-ot-ride="${escHtml(it.title)}" title="一键打车">🚕</button>
+                      <label class="ot-spot-upload ${hasPh ? 'is-filled' : ''}" title="上传该景点照片（自动带地名标识进档案）">
+                        <input type="file" accept="image/*" multiple data-ot-spot-upload="${escHtml(it.key)}" data-ot-spot-name="${escHtml(cl)}" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none"/>
+                        ${hasPh ? `
+                          <img src="${coverSrc}" alt="${escHtml(cl)}"/>
+                          <span class="ot-spot-up-badge">📷 ${spotPhs.length} · ＋</span>
+                        ` : `
+                          <span class="ot-spot-up-ico">📷</span>
+                          <span class="ot-spot-up-txt">传此地照片</span>
+                        `}
+                      </label>
                     </div>
                   </div>`;
               }).join('')}
@@ -382,24 +425,25 @@ const OnTripToday = (() => {
         try {
           const stopNames = getItemsForDay(photoObj.day || dayNum).map(x => x.title);
           const meta = await requestPhotoAI(srcUrl, card, photoObj.day || dayNum, stopNames);
-          if (meta.title) photoObj.title = meta.title;
-          if (meta.spot) photoObj.spot = meta.spot;
+          if (meta.title && !photoObj.boundByStop) photoObj.title = meta.title;
+          else if (meta.title && photoObj.spot && !photoObj.caption) photoObj.caption = meta.title;
+          if (meta.spot && !photoObj.spot) photoObj.spot = meta.spot;
           if (meta.caption) photoObj.caption = meta.caption;
           if (Array.isArray(meta.tags)) photoObj.tags = meta.tags;
           photoObj.aiStatus = 'done';
           persist();
           if (document.body.contains(ov)) render();
-          if (typeof showToast === 'function' && meta.title) showToast(`✦ AI 已命名：「${meta.title}」`);
+          if (typeof showToast === 'function' && (photoObj.spot || meta.title)) showToast(`✦ 已归档：「${photoObj.spot || meta.title}」`);
         } catch (err) {
           photoObj.aiStatus = 'error';
           photoObj.aiErr = err.message || '识图超时';
           persist();
           if (document.body.contains(ov)) render();
-          if (typeof showToast === 'function') showToast(`AI 识图未完成（可手动命名或重试）：${photoObj.aiErr}`);
+          if (typeof showToast === 'function') showToast(photoObj.spot ? `已保存「${photoObj.spot}」实拍照片` : `AI 识图未完成（可手动命名或重试）：${photoObj.aiErr}`);
         }
       }
 
-      async function handleSnapFiles(fileList, inputEl) {
+      async function handleSnapFiles(fileList, inputEl, boundSpot = '', stopKey = '') {
         const files = Array.from(fileList || []).slice(0, Math.max(0, 12 - draft.photos.length));
         if (inputEl) inputEl.value = '';
         if (!files.length) return;
@@ -413,10 +457,12 @@ const OnTripToday = (() => {
               id: 'ph_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
               ref,
               day: dayNum,
-              title: '',
-              spot: '',
+              stopKey: stopKey || '',
+              boundByStop: Boolean(boundSpot),
+              title: boundSpot || '',
+              spot: boundSpot || '',
               caption: '',
-              tags: [],
+              tags: boundSpot ? [boundSpot] : [],
               aiStatus: 'loading',
               aiErr: '',
               at: Date.now()
@@ -431,12 +477,18 @@ const OnTripToday = (() => {
           showToast('照片读取或压缩失败，请换一张 JPG/PNG 照片重试');
           return;
         }
+        if (boundSpot && typeof showToast === 'function') {
+          showToast(`已上传 ${added.length} 张照片并自动标记「📍 ${boundSpot}」`);
+        }
         persist(); render();
         for (const { obj, dataUrl } of added) {
           runAIForPhoto(obj, dataUrl);
         }
       }
 
+      ov.querySelectorAll('[data-ot-spot-upload]').forEach(inp => {
+        inp.onchange = e => handleSnapFiles(e.target.files, inp, inp.dataset.otSpotName || '', inp.dataset.otSpotUpload || '');
+      });
       const camIn = ov.querySelector('#ot-cam-in');
       if (camIn) camIn.onchange = e => handleSnapFiles(e.target.files, camIn);
       const phIn = ov.querySelector('#ot-photo-in');

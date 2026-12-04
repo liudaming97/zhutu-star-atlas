@@ -115,7 +115,10 @@ function renderFullCardHTML(card, opts = {}) {
   const lastLog = col && col.logs && col.logs[0];
   const logCount = col && col.logs ? col.logs.length : 0;
   const photosHtml = lastLog && lastLog.photos && lastLog.photos.length
-    ? `<div class="back-photos">${lastLog.photos.map(src => `<img src="${AtlasEngine.resolvePhoto(src)}" class="back-photo-img" alt="实拍"/>`).join('')}</div>` : '';
+    ? `<div class="back-photos">${lastLog.photos.map((src, pi) => {
+        const sp = lastLog.photoSpots && lastLog.photoSpots[pi];
+        return `<span style="position:relative;display:inline-block"><img src="${AtlasEngine.resolvePhoto(src)}" class="back-photo-img" alt="${sp || '实拍'}" title="${sp || ''}"/>${sp ? `<em style="position:absolute;left:2px;right:2px;bottom:2px;font-style:normal;font-size:9px;line-height:1.2;padding:1px 3px;border-radius:3px;background:rgba(6,10,20,.78);color:#9cf5df;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">📍${sp}</em>` : ''}</span>`;
+      }).join('')}</div>` : '';
   const metaBits = lastLog ? [
     lastLog.date,
     lastLog.actualDays ? `${lastLog.actualDays}天` : '',

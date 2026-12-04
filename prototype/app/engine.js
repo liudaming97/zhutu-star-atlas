@@ -315,7 +315,7 @@ const AtlasEngine = (() => {
 
   function storePhotos(list) {
     if (!Array.isArray(list)) return [];
-    const arr = list.slice(0, 3);
+    const arr = list.slice(0, 6);
     if (typeof PhotoVault === 'undefined') return arr;
     return arr.map(p => (typeof p === 'string' && p.startsWith('data:image/')) ? PhotoVault.savePhoto(p) : p).filter(Boolean);
   }
@@ -495,7 +495,7 @@ const AtlasEngine = (() => {
     return rewardMsg;
   }
 
-  function lightUpCard({ uid = null, cardId, dateStr, actualBudget, actualDays = null, companions = '', personalNote, stampTag, photos = [], isBackfill = false }) {
+  function lightUpCard({ uid = null, cardId, dateStr, actualBudget, actualDays = null, companions = '', personalNote, stampTag, photos = [], photoSpots = [], isBackfill = false }) {
     const c = getCard(cardId);
     if (!c) return { ok: false, msg: '卡片不存在。' };
     if (uid) {
@@ -530,6 +530,7 @@ const AtlasEngine = (() => {
       personalNote: (personalNote || '').trim().slice(0, 60),
       stampTag: stampTag || '',
       photos: storePhotos(photos),
+      photoSpots: Array.isArray(photoSpots) ? photoSpots.slice(0, 6) : [],
       litChromaId: hitRune ? hitRune.id : null,
       isBackfill
     });

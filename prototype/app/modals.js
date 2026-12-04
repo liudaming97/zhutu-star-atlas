@@ -256,11 +256,17 @@ function openLightUpModal({ uid = null, card, isBackfill = false, onDone }) {
       prefillCost = String(Math.round(totalExp / Math.max(1, (ws.companions && ws.companions.count) || 1)));
     }
     const td = ws.tripDraft;
+    var uploadedPhotoSpots = [];
     if (td) {
       if (Array.isArray(td.photos) && td.photos.length) {
-        uploadedPhotos = td.photos
-          .map(p => AtlasEngine.resolvePhoto(typeof p === 'string' ? p : (p && p.ref)))
-          .filter(Boolean).slice(0, 6);
+        const pairs = td.photos
+          .map(p => ({
+            src: AtlasEngine.resolvePhoto(typeof p === 'string' ? p : (p && p.ref)),
+            spot: (p && typeof p === 'object') ? String(p.spot || p.title || '').trim() : ''
+          }))
+          .filter(x => x.src).slice(0, 6);
+        uploadedPhotos = pairs.map(x => x.src);
+        uploadedPhotoSpots = pairs.map(x => x.spot);
       }
       if (Array.isArray(td.notes) && td.notes.length) {
         prefillNote = td.notes.map(n => n.text).join('；').slice(0, 40);
@@ -382,6 +388,7 @@ function openLightUpModal({ uid = null, card, isBackfill = false, onDone }) {
       personalNote: overlay.querySelector('#lu-note').value,
       stampTag: selectedStamp,
       photos: uploadedPhotos,
+      photoSpots: typeof uploadedPhotoSpots !== 'undefined' ? uploadedPhotoSpots : [],
       isBackfill
     });
     overlay.remove();
