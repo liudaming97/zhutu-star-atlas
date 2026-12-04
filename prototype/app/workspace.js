@@ -928,6 +928,41 @@ const CastWorkspace = (() => {
       const pool = (typeof window !== 'undefined' && window.ATLAS_PLACE_POOLS && Array.isArray(window.ATLAS_PLACE_POOLS[card.id]))
         ? window.ATLAS_PLACE_POOLS[card.id] : [];
       if (!pool.length) return 0;
+      if (!ws.geoCache || typeof ws.geoCache !== 'object') ws.geoCache = {};
+      // 同步升级：若老存档已有同名点且未被用户手动点图校准，自动升级为常规池最新高德/GIS精校坐标
+      if (!forceRestore && Array.isArray(ws.placeDeck) && ws.placeDeck.length > 0) {
+        const poolByNm = new Map(pool.filter(x => x && x.name).map(x => [String(x.name).trim(), x]));
+        let upgraded = false;
+        ws.placeDeck.forEach(item => {
+          if (!item || !item.name) return;
+          const fresh = poolByNm.get(String(item.name).trim());
+          if (!fresh || fresh.lat == null || fresh.lng == null) return;
+          const fSrc = String(fresh.geoSrc || '');
+          const isHigher = fSrc === 'amap' || (['wiki', 'osm'].includes(fSrc) && !['amap', 'wiki', 'osm', 'manual'].includes(String(item.geoSrc || '')));
+          const cleanNm = (typeof RouteMap !== 'undefined' && RouteMap.cleanPlaceName) ? (RouteMap.cleanPlaceName(item.name) || item.name) : item.name;
+          const curGeo = ws.geoCache[cleanNm];
+          if (curGeo && curGeo.src === 'manual') return;
+          if (isHigher || !curGeo || curGeo.src !== fSrc) {
+            if (isHigher) {
+              item.lat = Number(fresh.lat);
+              item.lng = Number(fresh.lng);
+              item.coordSys = fresh.coordSys === 'gcj02' ? 'gcj02' : 'wgs84';
+              item.geoSrc = fSrc;
+              ws.geoCache[cleanNm] = {
+                lat: Number(fresh.lat),
+                lng: Number(fresh.lng),
+                localName: fresh.localName || item.localName || '',
+                coordSys: item.coordSys,
+                src: fSrc,
+                gisChecked: true,
+                localChecked: Boolean(fresh.localName || item.localName)
+              };
+              upgraded = true;
+            }
+          }
+        });
+        if (upgraded) AtlasEngine.updateSlotWorkspace(card.id, ws);
+      }
       if (!forceRestore && (ws.poolSeeded || (ws.placeDeck && ws.placeDeck.length > 0))) return 0;
       if (!Array.isArray(ws.placeDeck)) ws.placeDeck = [];
       if (!ws.geoCache || typeof ws.geoCache !== 'object') ws.geoCache = {};

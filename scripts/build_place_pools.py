@@ -521,12 +521,79 @@ def regeo_cached_pools(cards, cache, workers=4):
     return upgraded
 
 
+def regeo_cn_via_api(cards, cache, workers=6):
+    cn_cards = [c for c in cards if c.get('regionId') == 'china' and cache.get(c['id'])]
+    print(f'Upgrading {len(cn_cards)} China cards via live /api/ai-plan Amap POI (workers={workers})...', flush=True)
+    amap_hits = 0
+    total_pts = 0
+    done = 0
+
+    def run_card(card):
+        cid = card['id']
+        arr = cache.get(cid) or []
+        items = [{'name': p['name'], 'localName': '', 'mapQuery': '', 'isRemote': bool(p.get('isRemote'))} for p in arr if p.get('name')]
+        if not items:
+            return cid, 0, 0, None
+        payload = {
+            'mode': 'geocode_batch',
+            'destination': card['title'],
+            'localDest': '',
+            'isOverseas': False,
+            'centerLat': card['lat'],
+            'centerLng': card['lng'],
+            'geoRadiusDeg': card.get('geoRadiusDeg') or 1.5,
+            'items': items
+        }
+        try:
+            res = http_json(API_ENDPOINT, data=payload, timeout=35, retries=2)
+            if not res.get('ok') or not isinstance(res.get('coords'), list):
+                return cid, 0, len(arr), res.get('msg') or 'bad_resp'
+            by_name = {str(x.get('name') or '').strip(): x for x in res['coords'] if isinstance(x, dict) and x.get('name')}
+            hit_n = 0
+            for p in arr:
+                nm = str(p.get('name') or '').strip()
+                c = by_name.get(nm)
+                if not c:
+                    continue
+                src = str(c.get('src') or '')
+                if src == 'amap' or (src in ('wiki', 'osm') and p.get('geoSrc') not in ('amap', 'wiki', 'osm')):
+                    p['lat'] = round(float(c['lat']), 5)
+                    p['lng'] = round(float(c['lng']), 5)
+                    p['coordSys'] = 'gcj02' if c.get('coordSys') == 'gcj02' else 'wgs84'
+                    p['geoSrc'] = src
+                if p.get('geoSrc') == 'amap':
+                    hit_n += 1
+            arr.sort(key=lambda x: (0 if x.get('geoSrc') == 'amap' else (1 if x.get('geoSrc') in ('wiki', 'osm') else 2)))
+            return cid, hit_n, len(arr), None
+        except Exception as e:
+            return cid, 0, len(arr), str(e)
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
+        futs = {ex.submit(run_card, c): c for c in cn_cards}
+        for fut in concurrent.futures.as_completed(futs):
+            c = futs[fut]
+            cid, hit_n, tot_n, err = fut.result()
+            done += 1
+            amap_hits += hit_n
+            total_pts += tot_n
+            if err:
+                print(f'[{done}/{len(cn_cards)}] FAIL {cid} {c["title"]}: {err}', flush=True)
+            else:
+                print(f'[{done}/{len(cn_cards)}] OK {cid} {c["title"]}: Amap {hit_n}/{tot_n}', flush=True)
+            if done % 10 == 0 or done == len(cn_cards):
+                CACHE_FILE.write_text(json.dumps(cache, ensure_ascii=False, indent=2), encoding='utf-8')
+    CACHE_FILE.write_text(json.dumps(cache, ensure_ascii=False, indent=2), encoding='utf-8')
+    print(f'China Amap upgrade finished: {amap_hits}/{total_pts} ({amap_hits*100/max(1,total_pts):.1f}%) Amap meter-level verified!', flush=True)
+    return amap_hits
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--ids', help='Comma-separated card IDs for sample run')
     ap.add_argument('--workers', type=int, default=4)
     ap.add_argument('--refresh', action='store_true', help='Re-fetch even if cached')
     ap.add_argument('--regeo-only', action='store_true', help='Only re-geocode unverified cached places')
+    ap.add_argument('--regeo-cn-api', action='store_true', help='Upgrade China cards via live /api/ai-plan Amap POI')
     ap.add_argument('--export-only', action='store_true')
     args = ap.parse_args()
 
@@ -543,6 +610,11 @@ def main():
 
     limit_ids = [x.strip() for x in args.ids.split(',') if x.strip()] if args.ids else None
     cards = load_target_cards(limit_ids)
+
+    if args.regeo_cn_api:
+        regeo_cn_via_api(cards, cache, workers=args.workers)
+        write_output_js(cache)
+        return
 
     if args.regeo_only:
         up = regeo_cached_pools(cards, cache, workers=args.workers)
