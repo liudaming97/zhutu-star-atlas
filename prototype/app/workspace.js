@@ -387,26 +387,16 @@ const CastWorkspace = (() => {
     return picked;
   }
 
-  /* 2. 一键生成并导出 RFC 5545 .ics 系统日历提醒文件（按天独立日程 + 可复制导航词/距离/游玩时长/酒店 + 多端兼容） */
+  /* 2. 一键生成并导出 RFC 5545 .ics 系统日历提醒文件（按天独立日程 + 极简可复制导航地名 + 跨端零 \n 乱码） */
   function exportTripICS(card, ws) {
     if (!ws.startDate) {
       if (typeof showToast === 'function') showToast('请先在「拼假与同行」中设定出发日期');
       return;
     }
+    const ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? navigator.userAgent : '';
+    const isAndroid = /Android|HarmonyOS|OpenHarmony/i.test(ua);
     const ymd = iso => iso.replaceAll('-', '');
     const esc = s => String(s || '').replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/,/g, '\\,').replace(/;/g, '\\;');
-    const escHtmlTxt = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    const foldLine = line => {
-      if (line.length <= 72) return line;
-      const out = [];
-      let cur = line;
-      while (cur.length > 72) {
-        out.push(cur.slice(0, 72));
-        cur = ' ' + cur.slice(72);
-      }
-      out.push(cur);
-      return out.join('\r\n');
-    };
     const stamp = new Date().toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
     const isJ = (AtlasEngine.getProfileStats().profile.planStyle || 'P') === 'J';
     const isOverseas = card.regionId !== 'china';
@@ -415,31 +405,21 @@ const CastWorkspace = (() => {
     const geoCache = (ws && ws.geoCache) || {};
 
     const cleanName = raw => (RM && RM.cleanPlaceName) ? (RM.cleanPlaceName(raw) || String(raw || '').trim()) : String(raw || '').trim();
-    const lookupMeta = raw => {
+    const resolveCopyName = raw => {
       const cl = cleanName(raw);
       const dm = deck.find(p => p && (p.name === cl || cleanName(p.name) === cl || String(raw || '').includes(p.name))) || null;
       const gc = geoCache[cl] || geoCache[String(raw || '').trim()] || null;
       const locNm = String((gc && gc.localName) || (dm && dm.localName) || '').trim();
-      const lat = (gc && Number.isFinite(Number(gc.lat))) ? Number(gc.lat) : (dm && Number.isFinite(Number(dm.lat)) ? Number(dm.lat) : null);
-      const lng = (gc && Number.isFinite(Number(gc.lng))) ? Number(gc.lng) : (dm && Number.isFinite(Number(dm.lng)) ? Number(dm.lng) : null);
-      const im = findItemMeta(ws, raw, dm);
-      const durMap = { 0: '自由休整', 1: '约 1 小时', 2: '约 1.5–2 小时', 3: '约 2–3 小时', 4: '约半日（3–4 小时）', 5: '大半日 / 全天', 6: '全天深度' };
-      const duration = (dm && dm.duration) || durMap[im.stamina] || '约 2 小时';
-      const area = (dm && dm.area) || '';
-      const bookTip = (dm && dm.bookTip) || '';
       const navCopy = isOverseas
         ? (locNm || (dm && dm.mapQuery) || cl)
         : (cl.includes(card.title) ? cl : `${card.title} ${cl}`);
-      const navUrl = RM ? RM.buildNavUrl(card, isOverseas ? (locNm || cl) : cl) : buildPlaceNavUrl(card, navCopy);
-      return { raw: String(raw || '').trim(), cl, locNm, lat, lng, duration, area, bookTip, navCopy, navUrl };
+      return { cl, navCopy };
     };
 
-    const fmtDistLine = (prev, cur, prevLabel) => {
-      if (!RM || prev == null || prev.lat == null || cur.lat == null) return '';
-      const km = RM.haversineKm(prev.lat, prev.lng, cur.lat, cur.lng);
-      if (!Number.isFinite(km) || km < 0.08) return `   ↳ 距${prevLabel}：同片区（步行可达）`;
-      const tr = RM.recommendTransit(km);
-      return `   ↳ 距${prevLabel}：约 ${tr.distTxt}（${tr.icon} ${tr.mode}）`;
+    const joinDescLines = arr => {
+      const cleanArr = arr.filter(Boolean);
+      // 部分国产安卓系统日历（如 ColorOS）解析 .ics 时不反转义 \n 会直接印出字面 \n；安卓用清爽视觉分隔防乱码，iOS/桌面端用标准 \n 真换行
+      return isAndroid ? cleanArr.join('   ｜   ') : cleanArr.join('\n');
     };
 
     const lines = [
@@ -450,23 +430,21 @@ const CastWorkspace = (() => {
       'METHOD:PUBLISH'
     ];
     const pushEvent = ({ uid, dtStart, dtEnd, summary, location, descLines, alarmTrigger, alarmText }) => {
-      const plain = descLines.filter(Boolean).join('\n');
-      const html = descLines.filter(Boolean).map(l => escHtmlTxt(l)).join('<br/>');
+      const plain = joinDescLines(descLines);
       lines.push(
         'BEGIN:VEVENT',
         `UID:${uid}`,
         `DTSTAMP:${stamp}`,
         dtStart,
         dtEnd,
-        foldLine(`SUMMARY:${esc(summary)}`),
-        location ? foldLine(`LOCATION:${esc(location)}`) : '',
-        foldLine(`DESCRIPTION:${esc(plain)}`),
-        foldLine(`X-ALT-DESC;FMTTYPE=text/html:${esc(`<!DOCTYPE html><html><body>${html}</body></html>`)}`),
+        `SUMMARY:${esc(summary)}`,
+        location ? `LOCATION:${esc(location)}` : '',
+        `DESCRIPTION:${esc(plain)}`,
         ...(alarmTrigger ? [
           'BEGIN:VALARM',
           `TRIGGER:${alarmTrigger}`,
           'ACTION:DISPLAY',
-          foldLine(`DESCRIPTION:${esc(alarmText || summary)}`),
+          `DESCRIPTION:${esc(alarmText || summary)}`,
           'END:VALARM'
         ] : []),
         'END:VEVENT'
@@ -476,7 +454,7 @@ const CastWorkspace = (() => {
     const totalDays = Math.max(1, Number(ws.days) || 1);
     const mainHotel = String((ws.bookings && ws.bookings.hotel) || '').trim();
     const mainTrans = String((ws.bookings && ws.bookings.transport) || '').trim();
-    const mainHotelMeta = mainHotel ? lookupMeta(mainHotel) : null;
+    const mainHotelCopy = mainHotel ? resolveCopyName(mainHotel).navCopy : '';
 
     // 1. 启程精准闹钟待办（若填写了出发时刻）
     if (ws.departTime && /^\d{2}:\d{2}$/.test(ws.departTime)) {
@@ -490,72 +468,51 @@ const CastWorkspace = (() => {
         summary: `✈ 启程：前往【${card.title}】（${totalDays}天）`,
         location: mainTrans || card.gateway || card.title,
         descLines: [
-          `目的地：${card.title}${card.localName ? `（${card.localName}）` : ''}`,
-          `同行：${ws.companions.mode} ${ws.companions.count}人（${(ws.companions.members || []).join('、')}）`,
           mainTrans ? `大交通：${mainTrans}` : '',
-          mainHotel ? `主住宿：${mainHotel}（导航复制：${mainHotelMeta.navCopy}）` : '',
-          '提示：提前核对证件、充电宝与登机/乘车口。'
+          mainHotelCopy ? `住宿：${mainHotelCopy}` : ''
         ],
         alarmTrigger: '-PT2H',
         alarmText: `距出发前往【${card.title}】还有 2 小时，请带好证件与行李！`
       });
     }
 
-    // 2. 按天生成独立每日日程事件（使用本地时间 09:00-21:00 避免全天事件 UTC 偏移 08:00，每站附可直接复制的导航词、距离与游玩时长）
+    // 2. 按天生成独立每日日程事件：备注极简清爽，仅保留用于复制的导航地名与住宿名
     for (let d = 1; d <= totalDays; d++) {
       const dayISO = addDaysISO(ws.startDate, d - 1);
       const dayHotel = String((ws.dayHotels && (ws.dayHotels[d] || ws.dayHotels[String(d)])) || mainHotel || '').trim();
-      const dayHotelMeta = dayHotel ? lookupMeta(dayHotel) : null;
+      const dayHotelCopy = dayHotel ? resolveCopyName(dayHotel).navCopy : '';
       let rawStops = [];
       if (isJ) {
         rawStops = (ws.jSchedule || [])
           .filter(x => Number(x.day) === d && String(x.title || '').trim())
           .sort((a, b) => String(a.time || '').localeCompare(String(b.time || '')))
-          .map(r => ({ text: r.title, time: r.time || '', note: r.note || '' }));
+          .map(r => ({ text: r.title, time: r.time || '' }));
       } else {
         const dObj = (ws.dayItems || []).find(x => Number(x.day) === d) || (ws.dayItems && ws.dayItems[d - 1]);
         rawStops = ((dObj && Array.isArray(dObj.anchors)) ? dObj.anchors : [])
           .filter(a => String(a || '').trim())
-          .map(a => ({ text: String(a).trim(), time: '', note: '' }));
+          .map(a => ({ text: String(a).trim(), time: '' }));
       }
 
-      const stopMetas = rawStops.map(s => ({ ...s, meta: lookupMeta(s.text) }));
-      const briefRoute = stopMetas.length
-        ? stopMetas.map(s => s.meta.cl).slice(0, 4).join(' → ')
-        : '自由休整 / 随性漫步';
-      const firstLoc = stopMetas.length
-        ? stopMetas[0].meta.navCopy
-        : (dayHotelMeta ? dayHotelMeta.navCopy : (card.localName || card.title));
+      const stopItems = rawStops.map(s => ({ ...s, ...resolveCopyName(s.text) }));
+      const briefRoute = stopItems.length
+        ? stopItems.map(s => s.cl).slice(0, 4).join(' → ')
+        : '自由休整';
+      const firstLoc = stopItems.length
+        ? stopItems[0].navCopy
+        : (dayHotelCopy || card.localName || card.title);
 
-      const dayLines = [
-        `【${card.title} · Day ${d}/${totalDays}】${dayISO}`,
-        `同行：${ws.companions.mode} ${ws.companions.count}人`,
-        (d === 1 || d === totalDays) && mainTrans ? `✈ 大交通：${mainTrans}` : '',
-        dayHotel && d < totalDays ? `🏨 当晚住宿：${dayHotel}（导航复制：${dayHotelMeta.navCopy}）` : '',
-        '━━━━━━━━━━━━━━'
-      ];
-
-      if (!stopMetas.length) {
-        dayLines.push('☕ 今日未排固定打卡点：全天自由休整 / 随性漫步。');
+      const dayLines = [];
+      if (!stopItems.length) {
+        dayLines.push('自由休整');
       } else {
-        let prevNode = (d > 1 && dayHotelMeta && dayHotelMeta.lat != null) ? { ...dayHotelMeta, _lbl: '酒店' } : null;
-        stopMetas.forEach((s, idx) => {
-          const m = s.meta;
-          const timeTag = s.time ? `[${s.time}] ` : '';
-          dayLines.push(`${idx + 1}. ${timeTag}${m.cl}`);
-          dayLines.push(`   📍 导航复制：${m.navCopy}`);
-          const infoBits = [
-            `⏱ 建议游玩：${m.duration}`,
-            m.area ? `片区：${m.area}` : '',
-            m.bookTip ? `预约：${m.bookTip}` : '',
-            s.note ? `备注：${s.note}` : ''
-          ].filter(Boolean);
-          if (infoBits.length) dayLines.push(`   ${infoBits.join(' ｜ ')}`);
-          const distStr = fmtDistLine(prevNode, m, prevNode ? prevNode._lbl : '上一站');
-          if (distStr) dayLines.push(distStr);
-          dayLines.push(`   🗺 地图链接：${m.navUrl}`);
-          if (m.lat != null) prevNode = { ...m, _lbl: '上一站' };
+        stopItems.forEach((s, idx) => {
+          const prefix = s.time ? `${idx + 1}. ${s.time} ` : `${idx + 1}. `;
+          dayLines.push(`${prefix}${s.navCopy}`);
         });
+      }
+      if (dayHotelCopy && d < totalDays) {
+        dayLines.push(`住宿：${dayHotelCopy}`);
       }
 
       pushEvent({
@@ -581,7 +538,7 @@ const CastWorkspace = (() => {
         dtEnd: `DTEND:${ymd(targetISO)}T100000`,
         summary: `【${card.title} 筹备】${m.title}`,
         location: '',
-        descLines: [`距出发还有 ${m.offsetDays} 天`, `负责人：${m.owner || '我'}`],
+        descLines: [`距出发 ${m.offsetDays} 天`, `负责人：${m.owner || '我'}`],
         alarmTrigger: '-PT15M',
         alarmText: `铸途星图提醒：${m.title}`
       });
@@ -595,7 +552,7 @@ const CastWorkspace = (() => {
     a.download = `铸途星图-${card.title}-逐日行程日历.ics`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1500);
-    if (typeof showToast === 'function') showToast(`已导出 ${totalDays} 天逐日日历（含可复制导航名、距离与游玩时长）`);
+    if (typeof showToast === 'function') showToast(`已导出 ${totalDays} 天极简逐日日历（仅保留可复制导航地名）`);
   }
 
   function loadImgSafe(src) {
