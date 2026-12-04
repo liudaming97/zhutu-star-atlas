@@ -1,6 +1,6 @@
 /* 《铸途星图》PWA 离线缓存 Service Worker（App Shell 网络优先降级 + 卡面图片按需缓存） */
-const SHELL_CACHE = 'zhutu-shell-v6-40';
-const ASSET_CACHE = 'zhutu-assets-v6-40';
+const SHELL_CACHE = 'zhutu-shell-v6-41';
+const ASSET_CACHE = 'zhutu-assets-v6-41';
 
 const CORE_SHELL = [
   './',

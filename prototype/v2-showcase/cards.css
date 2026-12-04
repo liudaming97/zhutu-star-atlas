@@ -111,6 +111,16 @@ body {
   --filigree: rgba(252, 224, 148, 0.85);
 }
 
+/* 5. 钻石 ADAMAS：人生级远征棱镜冰钻虹彩 */
+.tier-diamond {
+  --m1: #f5fcff; --m2: #98e4ff; --m3: #2a4c78;
+  --cast-ink: #e8f8ff;
+  --glow: rgba(146, 232, 255, 0.68);
+  --filter-id: url(#relief-silver);
+  --tag-tx: #d6f6ff;
+  --filigree: rgba(224, 248, 255, 0.96);
+}
+
 /* 基础极窄神性卡托底座（配合内方外雕透明高精灵浮雕边框，零露图、零遮字） */
 .bezel {
   position: absolute; inset: 0; border-radius: 12px; padding: 6px;
@@ -141,6 +151,11 @@ body {
   background: linear-gradient(145deg, #3a2b14 0%, #171006 55%, #32240e 100%);
   box-shadow: 0 26px 56px rgba(0, 0, 0, 0.88), 0 0 46px rgba(250, 214, 118, 0.56);
 }
+.tier-diamond .bezel {
+  padding: 6px;
+  background: linear-gradient(135deg, #1b3658 0%, #0d152a 48%, #281b4b 100%);
+  box-shadow: 0 28px 62px rgba(0, 0, 0, 0.90), 0 0 54px rgba(132, 232, 255, 0.62), 0 0 24px rgba(214, 168, 255, 0.42);
+}
 
 /* 实体透明 PNG 内方外雕高精灵浮雕卡框（内窗严格对齐画心零露图，外侧羽翼与宝石向外破框绽放） */
 .craft-frame-overlay {
@@ -164,6 +179,10 @@ body {
 .craft-frame-overlay.frame-gold {
   left: -10.5%; top: -7.2%; width: 121%; height: 114.4%;
   filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.90)) drop-shadow(0 0 13px rgba(255, 222, 132, 0.58));
+}
+.craft-frame-overlay.frame-diamond {
+  left: -8.2%; top: -5.4%; width: 116.4%; height: 110.8%;
+  filter: brightness(1.18) saturate(1.32) hue-rotate(-14deg) drop-shadow(0 2px 7px rgba(0, 0, 0, 0.92)) drop-shadow(0 0 15px rgba(138, 236, 255, 0.78));
 }
 .state-cast .craft-frame-overlay {
   filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.92)) saturate(0.55) brightness(0.84);
@@ -199,7 +218,11 @@ body {
 .star-crown-wrap.crown-stone  { width: 104px; top: -26px; }
 .star-crown-wrap.crown-bronze { width: 132px; top: -40px; }
 .star-crown-wrap.crown-silver { width: 162px; top: -54px; }
-.star-crown-wrap.crown-gold   { width: 188px; top: -78px; }
+.star-crown-wrap.crown-gold    { width: 188px; top: -78px; }
+.star-crown-wrap.crown-diamond {
+  width: 196px; top: -74px;
+  filter: brightness(1.22) saturate(1.38) hue-rotate(-16deg) drop-shadow(0 6px 12px rgba(0, 0, 0, 0.92)) drop-shadow(0 0 18px rgba(142, 238, 255, 0.85));
+}
 .craft-crown-img {
   width: 100%; height: auto; display: block; user-select: none;
   animation: crownBreath 4.2s ease-in-out infinite;

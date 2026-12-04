@@ -2,10 +2,11 @@
 const STORAGE_KEY = 'zhu_tu_atlas_save_v1';
 
 const TIER_META = {
-  stone:  { name: '岩石 · 周末池', short: '岩石', latin: 'PETRA',    slots: 2, days: 14,  extendDays: 7,   castText: '粗岩素坯 · 待启程' },
-  bronze: { name: '青铜 · 短假池', short: '青铜', latin: 'AES',      slots: 1, days: 30,  extendDays: 15,  castText: '青铜铸模 · 待启程' },
-  silver: { name: '白银 · 长假池', short: '白银', latin: 'ARGENTUM', slots: 1, days: 90,  extendDays: 45,  castText: '白银素坯 · 待启程' },
-  gold:   { name: '黄金 · 超长假池', short: '黄金', latin: 'AURUM',  slots: 1, days: 365, extendDays: 180, castText: '纯金铸模 · 待启程' }
+  stone:   { name: '岩石 · 周末池', short: '岩石', latin: 'PETRA',    slots: 2,  days: 14,  extendDays: 7,   castText: '粗岩素坯 · 待启程' },
+  bronze:  { name: '青铜 · 短假池', short: '青铜', latin: 'AES',      slots: 1,  days: 30,  extendDays: 15,  castText: '青铜铸模 · 待启程' },
+  silver:  { name: '白银 · 长假池', short: '白银', latin: 'ARGENTUM', slots: 1,  days: 90,  extendDays: 45,  castText: '白银素坯 · 待启程' },
+  gold:    { name: '黄金 · 超长假池', short: '黄金', latin: 'AURUM',  slots: 1,  days: 365, extendDays: 180, castText: '纯金铸模 · 待启程' },
+  diamond: { name: '钻石 · 人生级', short: '钻石', latin: 'ADAMAS',   slots: 99, days: 0,   extendDays: 0,   noDeadline: true, selfPick: true, castText: '星钻原胚 · 人生远征' }
 };
 
 const CAT_META = {
@@ -51,8 +52,56 @@ const AtlasEngine = (() => {
 
   let state = load();
   rebuildCardIndex();
+  if (migrateDedupAndTiers(state)) {
+    save();
+  }
   if (typeof PhotoVault !== 'undefined' && PhotoVault.migrateStatePhotos(state)) {
     save();
+  }
+
+  function migrateDedupAndTiers(s) {
+    const dedup = (window.ATLAS_DB && window.ATLAS_DB.dedupMap) || {};
+    let changed = false;
+    // 1. 迁移旧去重拓展包卡 ID 到保留主卡
+    Object.keys(dedup).forEach(oldId => {
+      const newId = dedup[oldId];
+      if (s.collection && s.collection[oldId]) {
+        if (!s.collection[newId]) s.collection[newId] = s.collection[oldId];
+        delete s.collection[oldId];
+        changed = true;
+      }
+      if (Array.isArray(s.activeSlots)) {
+        s.activeSlots.forEach(sl => {
+          if (sl.cardId === oldId) { sl.cardId = newId; changed = true; }
+        });
+      }
+      if (Array.isArray(s.binders)) {
+        s.binders.forEach(b => {
+          if (Array.isArray(b.cardIds) && b.cardIds.includes(oldId)) {
+            b.cardIds = [...new Set(b.cardIds.map(id => (id === oldId ? newId : id)))];
+            changed = true;
+          }
+        });
+      }
+    });
+    // 2. 同步在途卡最新品阶（如升级为钻石卡后自动取消倒计时）并去重同 cardId 槽位
+    if (Array.isArray(s.activeSlots)) {
+      const seen = new Set();
+      const next = [];
+      s.activeSlots.forEach(sl => {
+        const c = cardMap[sl.cardId];
+        if (!c || seen.has(sl.cardId)) { changed = true; return; }
+        seen.add(sl.cardId);
+        if (sl.tier !== c.tier) {
+          sl.tier = c.tier;
+          if (c.tier === 'diamond') sl.deadlineAt = null;
+          changed = true;
+        }
+        next.push(sl);
+      });
+      if (next.length !== s.activeSlots.length) s.activeSlots = next;
+    }
+    return changed;
   }
 
   function load() {
@@ -141,7 +190,7 @@ const AtlasEngine = (() => {
         return true;
       } else {
         if (c.tier !== poolKey) return false;
-        if (c.seasonMode === 'exclusive_only' && !activeRune) return false;
+        if (poolKey !== 'diamond' && c.seasonMode === 'exclusive_only' && !activeRune) return false;
         if (isLit) return false;
         return true;
       }
@@ -245,8 +294,9 @@ const AtlasEngine = (() => {
   function lockCard(cardId) {
     const c = getCard(cardId);
     if (!c) return { ok: false, msg: '卡片不存在。' };
-    const meta = TIER_META[c.tier];
-    if (getActiveByTier(c.tier).length >= meta.slots) {
+    if (isActive(cardId)) return { ok: false, msg: `【${c.title}】已在星仪契约台中。` };
+    const meta = TIER_META[c.tier] || TIER_META.gold;
+    if (!meta.noDeadline && getActiveByTier(c.tier).length >= meta.slots) {
       return { ok: false, msg: `【${meta.name}】在途卡槽已满（上限 ${meta.slots} 槽），请先点亮或暂封归匣后再锁新卡。` };
     }
     const now = Date.now();
@@ -255,7 +305,7 @@ const AtlasEngine = (() => {
       cardId,
       tier: c.tier,
       lockedAt: now,
-      deadlineAt: now + meta.days * 86400000,
+      deadlineAt: meta.noDeadline ? null : (now + meta.days * 86400000),
       extendedCount: 0
     });
     state.draft = null;
@@ -287,7 +337,7 @@ const AtlasEngine = (() => {
   }
 
   function buildDefaultMilestones(card) {
-    const isLong = card.tier === 'gold' || card.tier === 'silver';
+    const isLong = card.tier === 'diamond' || card.tier === 'gold' || card.tier === 'silver';
     const needVisa = card.regionId && card.regionId !== 'china';
     if (isLong) {
       const list = [];
@@ -400,9 +450,10 @@ const AtlasEngine = (() => {
   function extendSlot(uid) {
     const slot = state.activeSlots.find(s => s.uid === uid);
     if (!slot) return { ok: false, msg: '未找到在途卡槽。' };
+    const meta = TIER_META[slot.tier] || TIER_META.gold;
+    if (meta.noDeadline || !slot.deadlineAt) return { ok: false, msg: '钻石人生级目标无期限限制，无需延期。' };
     if (slot.extendedCount >= 2) return { ok: false, msg: '单张契约最多启用 2 次缓期封蜡。' };
     if (state.tokens.extend <= 0) return { ok: false, msg: '缓期封蜡（延期令）不足。' };
-    const meta = TIER_META[slot.tier];
     slot.deadlineAt += meta.extendDays * 86400000;
     slot.extendedCount++;
     state.tokens.extend--;
@@ -424,7 +475,7 @@ const AtlasEngine = (() => {
 
   function rewardAfterLit(tier) {
     let rewardMsg = '';
-    if (tier === 'silver' || tier === 'gold') {
+    if (tier === 'silver' || tier === 'gold' || tier === 'diamond') {
       const key = state.tokens.recast <= state.tokens.extend ? 'recast' : 'extend';
       if (state.tokens[key] < 6) {
         state.tokens[key]++;
@@ -745,7 +796,7 @@ const AtlasEngine = (() => {
     state.activeSlots = [
       { uid: 'S09_demo', cardId: 'S09', tier: 'stone',  lockedAt: now - 2 * 86400000,  deadlineAt: now + 12 * 86400000,  extendedCount: 0 },
       { uid: 'B03_demo', cardId: 'B03', tier: 'bronze', lockedAt: now - 5 * 86400000,  deadlineAt: now + 25 * 86400000,  extendedCount: 0 },
-      { uid: 'G01_demo', cardId: 'G01', tier: 'gold',   lockedAt: now - 10 * 86400000, deadlineAt: now + 355 * 86400000, extendedCount: 0 }
+      { uid: 'G01_demo', cardId: 'G01', tier: 'diamond', lockedAt: now - 10 * 86400000, deadlineAt: null, extendedCount: 0 }
     ];
     state.collection = {
       S01: {

@@ -98,11 +98,11 @@ const PosterStudio = (() => {
     ctx.fillText(card.subtitle, cx + cw / 2, cy + ch - 38);
 
     if (frmImg) {
-      const cfg = { stone: [-0.005,-0.005,1.01,1.01], bronze: [-0.145,-0.08,1.29,1.16], silver: [-0.078,-0.05,1.156,1.1], gold: [-0.105,-0.072,1.21,1.144] }[card.tier] || [-0.005,-0.005,1.01,1.01];
+      const cfg = { stone: [-0.005,-0.005,1.01,1.01], bronze: [-0.145,-0.08,1.29,1.16], silver: [-0.078,-0.05,1.156,1.1], gold: [-0.105,-0.072,1.21,1.144], diamond: [-0.082,-0.054,1.164,1.108] }[card.tier] || [-0.005,-0.005,1.01,1.01];
       ctx.drawImage(frmImg, cx + cw * cfg[0], cy + ch * cfg[1], cw * cfg[2], ch * cfg[3]);
     }
     if (crnImg) {
-      const sc = { stone: 0.36, bronze: 0.45, silver: 0.55, gold: 0.64 }[card.tier] || 0.5;
+      const sc = { stone: 0.36, bronze: 0.45, silver: 0.55, gold: 0.64, diamond: 0.66 }[card.tier] || 0.5;
       const kw = cw * sc, kh = kw * (crnImg.height / crnImg.width);
       ctx.drawImage(crnImg, cx + cw / 2 - kw / 2, cy - kh * 0.64, kw, kh);
     }
@@ -245,7 +245,7 @@ const PosterStudio = (() => {
     const furthest = [...litCards].sort((a, b) => distFromShanghai(b.lat, b.lng) - distFromShanghai(a.lat, a.lng))[0];
     const furKm = distFromShanghai(furthest.lat, furthest.lng);
     const persona = inferPersona(litCards);
-    const tierRank = { gold: 4, silver: 3, bronze: 2, stone: 1 };
+    const tierRank = { diamond: 5, gold: 4, silver: 3, bronze: 2, stone: 1 };
     const top3 = [...litCards].sort((a, b) => (tierRank[b.tier] - tierRank[a.tier]) || (b.stars - a.stars)).slice(0, 3);
 
     const W = 900, H = 1520;

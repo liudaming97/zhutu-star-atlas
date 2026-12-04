@@ -43,7 +43,8 @@ const ExpeditionMap = (() => {
     stone:  { hi: '#e6dfd0', mid: '#6e675b', glow: 'rgba(92, 82, 66, 0.68)' },
     bronze: { hi: '#8be2c6', mid: '#2b6b5c', glow: 'rgba(34, 118, 98, 0.76)' },
     silver: { hi: '#f4faff', mid: '#5b82ad', glow: 'rgba(66, 128, 196, 0.80)' },
-    gold:   { hi: '#fff1b3', mid: '#c4811a', glow: 'rgba(204, 126, 20, 0.88)' }
+    gold:    { hi: '#fff1b3', mid: '#c4811a', glow: 'rgba(204, 126, 20, 0.88)' },
+    diamond: { hi: '#e6fbff', mid: '#48c6f2', glow: 'rgba(116, 224, 255, 0.94)' }
   };
 
   let wrap = null, mapDiv = null, canvas = null, ctx = null;
@@ -314,7 +315,7 @@ const ExpeditionMap = (() => {
     for (const c of all) {
       if (seen.has(c.id)) continue;
       if (!AtlasEngine.isCardUnlockedByPack(c, false)) continue;
-      const tierWeight = c.tier === 'gold' ? 4 : c.tier === 'silver' ? 3 : c.tier === 'bronze' ? 2 : 1;
+      const tierWeight = c.tier === 'diamond' ? 5 : c.tier === 'gold' ? 4 : c.tier === 'silver' ? 3 : c.tier === 'bronze' ? 2 : 1;
       regulars.push({ card: c, kind: 'regular', rune: null, topRare: false, prio: c.stars * 10 + tierWeight });
       seen.add(c.id);
     }
@@ -766,20 +767,21 @@ const ExpeditionMap = (() => {
         drawDiamondStar(p.x, p.y, r * 1.15, '#13947e', '#effffb');
         labelQueue.push({ prio: m.topRare ? 85 : 55, text: m.card.title, x: p.x, y: p.y + r + 15, fill: '#0c594b', bold: m.card.stars === 5, size: 12 });
       } else {
-        const is5 = m.card.stars === 5;
+        const is5 = m.card.stars === 5 || m.card.tier === 'diamond';
+        const isDiamond = m.card.tier === 'diamond';
         const isGold = m.card.tier === 'gold';
         const isSilver = m.card.tier === 'silver';
-        const r = isHov ? 7.2 : (is5 ? 5.2 : 4.0);
+        const r = isHov ? 7.4 : (isDiamond ? 5.8 : is5 ? 5.2 : 4.0);
         // 柔和底影让星点从地形上稳稳跳出来
         ctx.fillStyle = 'rgba(32, 18, 6, 0.35)';
         ctx.beginPath(); ctx.arc(p.x + 1, p.y + 1.8, r + 0.8, 0, Math.PI * 2); ctx.fill();
         if (is5) {
-          const fill = isHov ? '#d9481e' : (isGold ? '#e8a828' : isSilver ? '#5698d4' : '#2d8c76');
-          drawDiamondStar(p.x, p.y, r * 1.18, fill, '#fff7df');
+          const fill = isHov ? '#d9481e' : (isDiamond ? '#3ecfff' : isGold ? '#e8a828' : isSilver ? '#5698d4' : '#2d8c76');
+          drawDiamondStar(p.x, p.y, r * 1.18, fill, isDiamond ? '#f2fdff' : '#fff7df');
           labelQueue.push({
-            prio: isGold ? 76 : (isSilver ? 68 : 50),
+            prio: isDiamond ? 82 : (isGold ? 76 : (isSilver ? 68 : 50)),
             text: m.card.title, x: p.x, y: p.y + r + 15,
-            fill: isGold ? '#5c3306' : '#2c2218', bold: isGold, size: isGold ? 12.5 : 11.5
+            fill: isDiamond ? '#0b4a66' : (isGold ? '#5c3306' : '#2c2218'), bold: isDiamond || isGold, size: (isDiamond || isGold) ? 12.5 : 11.5
           });
         } else {
           ctx.fillStyle = isHov ? '#c43e1c' : (isGold ? '#b87a1a' : isSilver ? '#486c94' : '#734a22');

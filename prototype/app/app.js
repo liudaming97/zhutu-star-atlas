@@ -169,6 +169,7 @@ function renderDrawStage(root) {
     { k: 'bronze',   label: '青铜 · 短假' },
     { k: 'silver',   label: '白银 · 长假' },
     { k: 'gold',     label: '黄金 · 超长假' },
+    { k: 'diamond',  label: '💎 钻石 · 人生级', cls: 'diamond' },
     { k: 'seasonal', label: `✦ ${f.month}月当季限定`, cls: 'seasonal' }
   ];
 
@@ -202,6 +203,34 @@ function renderDrawStage(root) {
         <button class="craft-btn craft-bronze" id="btn-recast" style="min-width:250px">
           ${iconSpan('reroll')}<span>重铸星盘（余 ${s.tokens.recast}）</span>
         </button>
+      </div>`;
+  } else if (f.poolKey === 'diamond') {
+    const allDiamonds = AtlasEngine.getAllCards().filter(c => c.tier === 'diamond');
+    const availDiamonds = allDiamonds.filter(c => {
+      const col = AtlasEngine.getCol(c.id);
+      return !(col && col.status === 'lit') && !AtlasEngine.isActive(c.id);
+    });
+    bodyHtml = `
+      <div class="diamond-selfpick-head">
+        <div>
+          <strong class="serif" style="font-size:17px;color:#e6fbff">💎 钻石 · 人生级远征（不设时限 · 自由自选）</strong>
+          <div style="font-size:12.5px;color:#b8ddec;margin-top:3px">人生必赴的超长远征与完整大环线：无需抽卡限制，点击任意卡片即可直接落印入列，永不封匣</div>
+        </div>
+        ${availDiamonds.length >= 3 ? `<button type="button" class="seg-pill on" id="btn-draw">✦ 随机摇 3 张找灵感</button>` : ''}
+      </div>
+      <div class="diamond-selfpick-grid">
+        ${(availDiamonds.length ? availDiamonds : allDiamonds).map((card, idx) => {
+          const isLit = !!(AtlasEngine.getCol(card.id) && AtlasEngine.getCol(card.id).status === 'lit');
+          const act = AtlasEngine.isActive(card.id);
+          return `
+            <div class="grand-slot" data-slot-idx="${idx}">
+              ${renderFullCardHTML(card, { domId: `dia_${card.id}`, state: 'preview', activeMonth: f.month, pickMode: !isLit && !act })}
+              <div class="slot-quick-actions">
+                <button type="button" class="seg-pill slot-detail-btn" data-inspect-card="${card.id}" data-inspect-month="${f.month}" data-inspect-mode="${!isLit && !act ? 'pick' : 'view'}">ℹ 详情</button>
+                ${isLit ? `<span class="seg-pill">✦ 已点亮</span>` : (act ? `<span class="seg-pill on">⏳ 在途筹备中</span>` : `<button type="button" class="seg-pill on" data-selfpick-card="${card.id}">💎 自选入列</button>`)}
+              </div>
+            </div>`;
+        }).join('')}
       </div>`;
   } else {
     bodyHtml = `
@@ -262,6 +291,9 @@ function renderDrawStage(root) {
     showToast(UI.drawFilter.allowRevisitChroma ? '已允许当季池重游刷未解锁炫彩' : '已过滤所有已去过/补录地点');
     renderApp();
   };
+  root.querySelectorAll('[data-selfpick-card]').forEach(b => {
+    b.onclick = () => handlePickCard(b.dataset.selfpickCard);
+  });
   root.querySelectorAll('[data-inspect-card]').forEach(b => {
     b.onclick = () => {
       const card = AtlasEngine.getCard(b.dataset.inspectCard);
@@ -310,28 +342,29 @@ function renderDrawStage(root) {
 function renderActiveVault(root) {
   const s = AtlasEngine.getState();
   const now = Date.now();
-  const tierKeys = ['stone', 'bronze', 'silver', 'gold'];
+  const tierKeys = ['stone', 'bronze', 'silver', 'gold', 'diamond'];
 
   const slotStripHtml = `
     <div class="vault-slot-strip">
       ${tierKeys.map(tk => {
         const tm = TIER_META[tk];
         const used = AtlasEngine.getActiveByTier(tk).length;
-        const full = used >= tm.slots;
+        const full = !tm.noDeadline && used >= tm.slots;
         return `
-          <button type="button" class="vault-tier-pill tier-${tk} ${full ? 'is-full' : ''}" data-go-tier="${tk}" title="${full ? `${tm.short}槽位已满` : `点击前往${tm.name}选卡`}">
+          <button type="button" class="vault-tier-pill tier-${tk} ${full ? 'is-full' : ''}" data-go-tier="${tk}" title="${full ? `${tm.short}槽位已满` : `点击前往${tm.name}`}">
             <span class="vtp-dot"></span>
-            <span class="vtp-name">${tm.short}契约槽</span>
-            <strong>${used} / ${tm.slots}</strong>
-            ${!full ? '<em class="vtp-add">＋ 选卡</em>' : '<em class="vtp-full">已满</em>'}
+            <span class="vtp-name">${tm.noDeadline ? '💎 钻石人生' : `${tm.short}契约槽`}</span>
+            <strong>${tm.noDeadline ? `${used} 项` : `${used} / ${tm.slots}`}</strong>
+            ${tm.noDeadline ? '<em class="vtp-add">＋ 自选</em>' : (!full ? '<em class="vtp-add">＋ 选卡</em>' : '<em class="vtp-full">已满</em>')}
           </button>`;
       }).join('')}
     </div>`;
 
   function renderSlotCard(slot) {
     const card = AtlasEngine.getCard(slot.cardId);
-    const ti = TIER_META[slot.tier];
-    const leftDays = Math.max(0, Math.ceil((slot.deadlineAt - now) / 86400000));
+    const ti = TIER_META[slot.tier] || TIER_META.gold;
+    const isNoDeadline = Boolean(ti.noDeadline || !slot.deadlineAt);
+    const leftDays = isNoDeadline ? null : Math.max(0, Math.ceil((slot.deadlineAt - now) / 86400000));
     const prog = AtlasEngine.getSlotProgress(slot);
     const isReady = !!(slot.plan && slot.plan.readyToDepart);
     const readyDateTxt = slot.plan && slot.plan.startDate
@@ -355,7 +388,7 @@ function renderActiveVault(root) {
       <div class="grand-slot">
         ${renderFullCardHTML(card, { domId: `act_${slot.uid}`, state: 'cast', castPlanMode: true })}
         ${forgeBarHtml}
-        <div class="clean-meta-line">⏳ 距封匣余 <strong style="color:#fce3a2">${leftDays} 天</strong> · ${ti.name}</div>
+        <div class="clean-meta-line">${isNoDeadline ? `💎 <strong style="color:#a8ecff">人生级远征 · 不设时限</strong> · ${ti.name}` : `⏳ 距封匣余 <strong style="color:#fce3a2">${leftDays} 天</strong> · ${ti.name}`}</div>
         <div class="clean-actions">
           <button type="button" class="craft-round" data-inspect-card="${card.id}" title="查看风物详情与图集" style="font-size:15px;font-weight:700">ℹ</button>
           <button class="craft-btn craft-gold" data-lit="${slot.uid}" data-cid="${card.id}">${iconSpan('awaken')}<span>完成浇筑</span></button>
@@ -432,6 +465,9 @@ function renderActiveVault(root) {
       goView('draw');
     };
   });
+  root.querySelectorAll('[data-selfpick-card]').forEach(b => {
+    b.onclick = () => handlePickCard(b.dataset.selfpickCard);
+  });
   root.querySelectorAll('[data-inspect-card]').forEach(b => {
     b.onclick = () => {
       const card = AtlasEngine.getCard(b.dataset.inspectCard);
@@ -470,11 +506,11 @@ function renderAtlasGallery(root) {
     if (f.cat !== 'all' && c.category !== f.cat) return false;
     if (f.status === 'lit' && !isLit) return false;
     if (f.status === 'unlit' && isLit) return false;
-    if (f.search && !`${c.title} ${c.subtitle} ${c.id}`.toLowerCase().includes(f.search.toLowerCase())) return false;
+    if (f.search && !`${c.title} ${c.subtitle} ${c.localName || ''} ${c.gateway || ''} ${c.id}`.toLowerCase().includes(f.search.toLowerCase())) return false;
     return true;
   });
 
-  const TIER_RANK = { gold: 4, silver: 3, bronze: 2, stone: 1 };
+  const TIER_RANK = { diamond: 5, gold: 4, silver: 3, bronze: 2, stone: 1 };
   const getLitDate = id => {
     const col = s.collection[id];
     if (!col || col.status !== 'lit' || !col.logs || !col.logs.length) return '';
@@ -513,7 +549,7 @@ function renderAtlasGallery(root) {
     </div>`;
 
   const isCompact = UI.atlasDensity === 'compact';
-  const TIER_SHORT = { stone: '石', bronze: '铜', silver: '银', gold: '金' };
+  const TIER_SHORT = { stone: '石', bronze: '铜', silver: '银', gold: '金', diamond: '钻' };
   const BATCH_SIZE = isCompact ? 36 : 24;
 
   function renderGalCardHTML(c) {
@@ -873,11 +909,12 @@ function openAtlasFilterDrawer() {
     </div>
     <div class="drawer-row"><span>假期品阶</span>
       <select id="af-t">
-        <option value="all" ${f.tier==='all'?'selected':''}>全部四阶</option>
+        <option value="all" ${f.tier==='all'?'selected':''}>全部五阶</option>
         <option value="stone" ${f.tier==='stone'?'selected':''}>岩石 · 周末</option>
         <option value="bronze" ${f.tier==='bronze'?'selected':''}>青铜 · 短假</option>
         <option value="silver" ${f.tier==='silver'?'selected':''}>白银 · 长假</option>
         <option value="gold" ${f.tier==='gold'?'selected':''}>黄金 · 超长假</option>
+        <option value="diamond" ${f.tier==='diamond'?'selected':''}>💎 钻石 · 人生级</option>
       </select>
     </div>
     <label style="display:flex;align-items:center;gap:8px;font-size:14px;margin:14px 0 6px;cursor:pointer">

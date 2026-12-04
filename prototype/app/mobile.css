@@ -247,7 +247,14 @@ html, body {
   .grand-slot .star-crown-wrap.crown-stone  { width: 86px;  top: -20px; }
   .grand-slot .star-crown-wrap.crown-bronze { width: 108px; top: -31px; }
   .grand-slot .star-crown-wrap.crown-silver { width: 126px; top: -41px; }
-  .grand-slot .star-crown-wrap.crown-gold   { width: 148px; top: -58px; }
+  .grand-slot .star-crown-wrap.crown-gold    { width: 148px; top: -58px; }
+  .grand-slot .star-crown-wrap.crown-diamond { width: 152px; top: -56px; }
+  .diamond-selfpick-head { margin: 4px 12px 8px; padding: 10px 13px; }
+  .diamond-selfpick-grid {
+    grid-template-columns: repeat(auto-fill, minmax(238px, 1fr));
+    gap: 54px 18px; padding: 38px 14px 28px;
+    justify-items: center;
+  }
   /* 手机端卡内文字安全区（彻底防止窄画幅文字撞框） */
   .grand-slot .top-hud { top: 18px; left: 16px; right: 16px; }
   .grand-slot .tier-stone .top-hud { top: 26px; left: 24px; right: 24px; }
@@ -374,7 +381,8 @@ html, body {
   .grand-slot .star-crown-wrap.crown-stone  { width: 54px; top: -13px; }
   .grand-slot .star-crown-wrap.crown-bronze { width: 68px; top: -20px; }
   .grand-slot .star-crown-wrap.crown-silver { width: 80px; top: -27px; }
-  .grand-slot .star-crown-wrap.crown-gold   { width: 96px; top: -38px; }
+  .grand-slot .star-crown-wrap.crown-gold    { width: 96px; top: -38px; }
+  .grand-slot .star-crown-wrap.crown-diamond { width: 100px; top: -36px; }
   .grand-slot .top-hud { top: 10px; left: 10px; right: 10px; }
   .grand-slot .tier-stone .top-hud { top: 14px; left: 14px; right: 14px; }
   .grand-slot .medallion, .grand-slot .rune-slot { font-size: 9px; padding: 2px 6px; }

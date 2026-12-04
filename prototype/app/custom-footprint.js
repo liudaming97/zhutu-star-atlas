@@ -169,6 +169,7 @@ function openCustomFootprintModal(preset = {}, onDone = null) {
               <option value="bronze" ${curTier==='bronze'?'selected':''}>青铜 · 短假池</option>
               <option value="silver" ${curTier==='silver'?'selected':''}>白银 · 长假池</option>
               <option value="gold" ${curTier==='gold'?'selected':''}>黄金 · 超长假池</option>
+              <option value="diamond" ${curTier==='diamond'?'selected':''}>钻石 · 人生级</option>
             </select>
           </div>
           <div class="drawer-row" style="margin:0">

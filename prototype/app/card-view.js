@@ -62,10 +62,10 @@ function renderFullCardHTML(card, opts = {}) {
     : (activeMonth ? AtlasEngine.getActiveRuneForMonth(card, activeMonth) : (card.runes && card.runes[0]));
 
   const runeStyle = activeRune ? `--rune-accent:${activeRune.accent};--rune-glow:${activeRune.glow};` : '';
-  const crownHtml = card.stars === 5 ? renderStarCrownSVG(domId, card.tier) : '';
-  const cornerHtml = card.stars >= 4 ? renderCornerFiligrees(card.tier, card.stars) : '';
+  const crownHtml = (card.stars === 5 || card.tier === 'diamond') ? renderStarCrownSVG(domId, card.tier) : '';
+  const cornerHtml = (card.stars >= 4 || card.tier === 'diamond') ? renderCornerFiligrees(card.tier, card.stars) : '';
   const bezelHtml = renderBezelEngravingSVG(domId, card.tier, card.stars);
-  const silverGlint = card.tier === 'silver' ? `<div class="silver-glint"></div>` : '';
+  const silverGlint = (card.tier === 'silver' || card.tier === 'diamond') ? `<div class="silver-glint"></div>` : '';
   const atmoFx = activeRune ? (activeRune.fx || 'gold_dust') : 'gold_dust';
   const atmoLbl = activeRune ? (activeRune.label || '').replaceAll('"', '') : '';
   const atmoHtml = ((state === 'chroma' || chromaId) && activeRune)
@@ -171,8 +171,9 @@ function renderFullCardHTML(card, opts = {}) {
                   <div class="kv"><span>上海门到门</span><strong>${card.travelHours.toFixed(1)} h</strong></div>
                   <div class="kv"><span>最低合理天数</span><strong>${card.minDays} 天</strong></div>
                   <div class="kv"><span>平季参考预算</span><strong>¥${card.budgetCNY.toLocaleString()} (${card.budgetBand})</strong></div>
-                  <div class="kv"><span>契约时限</span><strong>${ti.days} 天</strong></div>
+                  <div class="kv"><span>契约时限</span><strong>${ti.noDeadline ? '不限期 · 人生级' : `${ti.days} 天`}</strong></div>
                 </div>
+                ${card.gateway ? `<div class="kv" style="margin-top:6px"><span>落地枢纽 / 当地名</span><strong>✈ ${card.gateway}${card.localName ? ` · ${card.localName.split(',')[0]}` : ''}</strong></div>` : ''}
                 <div class="kv" style="margin-top:6px">
                   <span>形态赛道 / 最佳航季</span>
                   <strong>${ci.book} (${card.subTrack} · ${card.stars}★) · ${card.bestSeason}</strong>

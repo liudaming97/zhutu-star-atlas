@@ -1,10 +1,11 @@
 /* 分级觉醒点亮光效引擎：四阶品阶光效 × 5★星冠全息加冕 × 季节炫彩全屏天象 */
 const AwakenFX = (() => {
   const TIER_SPEC = {
-    stone:  { rays: 0,  rings: 1, c1: '232,226,210', c2: '158,204,132', pCount: 36, speed: 1.0 },
-    bronze: { rays: 8,  rings: 2, c1: '126,238,202', c2: '224,158,76',  pCount: 58, speed: 1.35 },
-    silver: { rays: 12, rings: 2, c1: '216,242,255', c2: '112,188,255', pCount: 78, speed: 1.65 },
-    gold:   { rays: 18, rings: 3, c1: '255,232,148', c2: '255,168,48',  pCount: 110, speed: 2.0 }
+    stone:   { rays: 0,  rings: 1, c1: '232,226,210', c2: '158,204,132', pCount: 36,  speed: 1.0 },
+    bronze:  { rays: 8,  rings: 2, c1: '126,238,202', c2: '224,158,76',  pCount: 58,  speed: 1.35 },
+    silver:  { rays: 12, rings: 2, c1: '216,242,255', c2: '112,188,255', pCount: 78,  speed: 1.65 },
+    gold:    { rays: 18, rings: 3, c1: '255,232,148', c2: '255,168,48',  pCount: 110, speed: 2.0 },
+    diamond: { rays: 24, rings: 4, c1: '224,250,255', c2: '142,216,255', pCount: 140, speed: 2.25 }
   };
 
   function start(canvas, { tier, stars, rune }) {

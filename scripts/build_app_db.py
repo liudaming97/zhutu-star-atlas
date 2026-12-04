@@ -3,6 +3,11 @@
 import json, os, re
 from coords_map import get_coords
 from copy_bank import FLAVOR_BANK
+from tier_refinement import (
+    DIAMOND_CARD_IDS, DEDUP_DROP_TO_KEEP, ART_INHERIT_MAP,
+    CARD_PATCHES, NEW_SPLIT_GOLD_CARDS
+)
+from overseas_meta import OVERSEAS_META
 
 def discover_asset_art():
     mapping = {}
@@ -10,11 +15,13 @@ def discover_asset_art():
     if not os.path.isdir(asset_dir):
         return mapping
     for f in sorted(os.listdir(asset_dir)):
-        if not f.endswith('.jpg') or '_chroma_' in f or f.startswith(('map_region_', 'ui_btn_')):
+        if not f.endswith(('.webp', '.jpg')) or '_chroma_' in f or f.startswith(('map_region_', 'ui_btn_', 'craft_')):
             continue
-        m = re.match(r'^([A-Z]+\d+)_.*\.jpg$', f)
+        m = re.match(r'^([A-Z]+\d+)_.*\.(webp|jpg)$', f)
         if m:
-            mapping.setdefault(m.group(1), f'../assets/{f}')
+            cid, ext = m.group(1), m.group(2)
+            if cid not in mapping or ext == 'webp':
+                mapping[cid] = f'../assets/{f}'
     return mapping
 
 BENCH_OVERRIDES = {
@@ -222,8 +229,15 @@ def infer_accent(fx):
         'maple':       ('#ff9f5a', 'rgba(248,132,62,.70)')
     }.get(fx, ('#fce3a2', 'rgba(242,196,94,.65)'))
 
+CHINA_FORCE_KEYS = (
+    '哈尔滨', '长白山', '延吉', '三亚', '万宁', '涠洲岛', '澳门', '香港', '台北', '花莲',
+    '垦丁', '台南', '漠河', '伊春', '海口', '陵水', '北海', '丹东', '大连', '威海', '青岛', '烟台'
+)
+
 def infer_region(lat, lng, title=''):
-    if any(k in title for k in ['大溪地','斐济','帕劳','关岛','塞班','库克','澳','新西兰','悉尼','墨尔本','塔斯马尼亚','大堡礁','乌鲁鲁']):
+    if any(k in title for k in CHINA_FORCE_KEYS):
+        return 'china'
+    if any(k in title for k in ['大溪地','斐济','帕劳','关岛','塞班','库克','澳','新西兰','悉尼','墨尔本','塔斯马尼亚','大堡礁','乌鲁鲁','珀斯','霍巴特','奥克兰']):
         return 'oceania'
     if lat < -8 and (lng > 110 or lng < -130):
         return 'oceania'
@@ -451,9 +465,11 @@ def main():
             'styleCode': ov.get('styleCode', infer_style(c))
         })
 
-    # 追加 8 大空白/远途拓展包精选高辨识度目的地
+    # 追加 8 大空白/远途拓展包精选高辨识度目的地（自动过滤已与母库合并去重的冗余项）
     for row in EXTRA_EXPANSION_CARDS:
         eid, title, sub, tier, cat, sub_track, min_d, stars, lat, lng, hrs, bud, band, best_s, rune_lbl, tags, pid = row
+        if eid in DEDUP_DROP_TO_KEEP:
+            continue
         fx = infer_fx(rune_lbl)
         acc, glow = infer_accent(fx)
         rid = PACK_REGION_MAP.get(pid, 'europe')
@@ -471,6 +487,58 @@ def main():
             'art': auto_art.get(eid), 'styleCode': infer_style(c_tmp)
         })
 
+    # 追加由原黄金复合大区拆出的单枢纽新卡
+    for row in NEW_SPLIT_GOLD_CARDS:
+        eid, title, sub, tier, cat, sub_track, min_d, stars, lat, lng, hrs, bud, band, best_s, rune_lbl, tags, pid, art_p = row
+        fx = infer_fx(rune_lbl)
+        acc, glow = infer_accent(fx)
+        rid = infer_region(lat, lng, title)
+        c_tmp = {'id': eid, 'title': title, 'subtitle': sub, 'tier': tier, 'category': cat, 'subTrack': sub_track, 'highlight': sub}
+        cards.append({
+            'id': eid, 'title': title, 'subtitle': sub, 'tier': tier,
+            'category': cat, 'subTrack': sub_track, 'minDays': min_d, 'stars': stars,
+            'isDefaultActive': True, 'regionId': rid, 'packId': pid,
+            'lat': lat, 'lng': lng, 'travelHours': hrs, 'transportNote': '飞+铁 / 单枢纽直抵',
+            'budgetCNY': bud, 'budgetBand': band, 'seasonMode': 'rune_boost',
+            'bestSeason': best_s,
+            'runes': [{'id': 'rune_1', 'label': rune_lbl, 'activeMonths': [6,7,8,9] if '6' in best_s else [10,11,12,1,2,3], 'monthsText': best_s, 'fx': fx, 'accent': acc, 'glow': glow, 'chromaArt': None}],
+            'highlight': sub, 'softTags': tags,
+            'flavorText': default_flavor(c_tmp), 'ritualTask': default_ritual(c_tmp),
+            'art': auto_art.get(eid) or art_p, 'styleCode': infer_style(c_tmp)
+        })
+
+    # 统一应用黄金拆解收敛补丁、原画继承、钻石卡升级与海外当地语言/枢纽元数据
+    for card in cards:
+        cid = card['id']
+        if card.get('art') and card['art'].endswith('.jpg'):
+            webp_candidate = card['art'][:-4] + '.webp'
+            if os.path.isfile(os.path.join('prototype/app', webp_candidate)):
+                card['art'] = webp_candidate
+        for r in card.get('runes', []):
+            if r.get('chromaArt') and r['chromaArt'].endswith('.jpg'):
+                wc = r['chromaArt'][:-4] + '.webp'
+                if os.path.isfile(os.path.join('prototype/app', wc)):
+                    r['chromaArt'] = wc
+        if cid in ART_INHERIT_MAP and not card.get('art'):
+            card['art'] = ART_INHERIT_MAP[cid]
+        if cid in CARD_PATCHES:
+            patch = CARD_PATCHES[cid]
+            for k, v in patch.items():
+                card[k] = v
+        if cid in DIAMOND_CARD_IDS:
+            card['tier'] = 'diamond'
+            card['isDefaultActive'] = True
+            card['packId'] = None
+        if cid in OVERSEAS_META:
+            loc, gw, rad = OVERSEAS_META[cid]
+            card['localName'] = loc
+            card['gateway'] = gw
+            card['geoRadiusDeg'] = rad
+        else:
+            card['localName'] = ''
+            card['gateway'] = ''
+            card['geoRadiusDeg'] = 1.5 if card['tier'] in ('stone', 'bronze') else 2.5
+
     packs_out = []
     for pm in EXPANSION_PACKS_META:
         pcards = [x for x in cards if x.get('packId') == pm['id']]
@@ -482,10 +550,11 @@ def main():
 
     os.makedirs('prototype/app', exist_ok=True)
     out = {
-        'version': 'v1.1',
+        'version': 'v1.2',
         'summary': raw.get('summary', {}),
         'stamps': ['独行', '同游', '微雨', '放晴', '微醺', '徒步', '误机插曲', '还会再来'],
         'linkLines': LINK_LINES,
+        'dedupMap': DEDUP_DROP_TO_KEEP,
         'packs': packs_out,
         'cards': cards
     }

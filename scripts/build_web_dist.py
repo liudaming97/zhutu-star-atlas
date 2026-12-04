@@ -16,8 +16,6 @@ def rewrite_paths(text: str) -> str:
 
 
 def main():
-    if os.path.exists(DIST):
-        shutil.rmtree(DIST)
     os.makedirs(os.path.join(DIST, 'v2-showcase'), exist_ok=True)
     os.makedirs(os.path.join(DIST, 'assets'), exist_ok=True)
     os.makedirs(os.path.join(DIST, 'icons'), exist_ok=True)
