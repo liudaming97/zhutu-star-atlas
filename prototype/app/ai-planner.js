@@ -7,7 +7,7 @@ const AIPlanner = (() => {
     return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
 
-  function fetchWithTimeout(url, init = {}, ms = 35000) {
+  function fetchWithTimeout(url, init = {}, ms = 55000) {
     const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const timer = ctrl ? setTimeout(() => ctrl.abort(), ms) : null;
     return fetch(url, ctrl ? { ...init, signal: ctrl.signal } : init)
@@ -648,7 +648,7 @@ const AIPlanner = (() => {
             angle: guideAngle.trim(),
             apiKey: userKey.trim() || undefined
           })
-        }, 32000);
+        }, 45000);
         const j = await resp.json().catch(() => ({}));
         if (!resp.ok || !j.ok || !Array.isArray(j.guides)) {
           guidesErr = j.msg || `搜索公开游记失败 (${resp.status})`;

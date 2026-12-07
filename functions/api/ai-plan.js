@@ -248,6 +248,8 @@ async function callGeminiWithFallback(engineCtx, models, prompt, opts = {}) {
     validate = null,
     temperature = 0.45,
     maxTokens = 2048,
+    timeoutMs = 28000,
+    preferFast = false,
     imageBase64 = '',
     imageMime = 'image/jpeg',
     images = []
@@ -309,16 +311,26 @@ async function callGeminiWithFallback(engineCtx, models, prompt, opts = {}) {
         max_tokens: maxTokens
       };
       if (expectJson && !hasImg) reqBody.response_format = { type: 'json_object' };
+      if (!hasImg) reqBody.enable_thinking = false;
 
-      const qResp = await fetchUpstream(`${ctx.qwenBaseUrl}/chat/completions`, {
+      const sendQwen = async bodyObj => fetchUpstream(`${ctx.qwenBaseUrl}/chat/completions`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${ctx.qwenKey}`
         },
-        body: JSON.stringify(reqBody)
-      }, hasImg ? 20000 : 15000);
-      const qPayload = await qResp.json().catch(() => ({}));
+        body: JSON.stringify(bodyObj)
+      }, hasImg ? Math.max(timeoutMs, 28000) : timeoutMs);
+
+      let qResp = await sendQwen(reqBody);
+      let qPayload = await qResp.json().catch(() => ({}));
+      // 兼容不支持 enable_thinking 参数的旧模型/代理端点：若 400 则去掉该参数立刻重试一次
+      if (!qResp.ok && qResp.status === 400 && reqBody.enable_thinking === false) {
+        const retryBody = { ...reqBody };
+        delete retryBody.enable_thinking;
+        qResp = await sendQwen(retryBody);
+        qPayload = await qResp.json().catch(() => ({}));
+      }
       if (qResp.ok) {
         return tryParseResult(model, 'qwen', extractOpenAIText(qPayload));
       }
@@ -335,7 +347,11 @@ async function callGeminiWithFallback(engineCtx, models, prompt, opts = {}) {
 
   const runQwenEngine = async () => {
     if (!ctx.qwenKey) return null;
-    const qModels = hasImg ? (ctx.qwenVlModels || ['qwen-vl-max', 'qwen-vl-plus']) : (ctx.qwenTextModels || ['qwen-plus', 'qwen-turbo']);
+    const baseTextModels = ctx.qwenTextModels || ['qwen-plus', 'qwen-turbo'];
+    const fastTextModels = [...new Set(['qwen-turbo', ...baseTextModels])].slice(0, 2);
+    const qModels = hasImg
+      ? (ctx.qwenVlModels || ['qwen-vl-max', 'qwen-vl-plus'])
+      : (preferFast ? fastTextModels : baseTextModels);
     for (const m of qModels) {
       const hit = await callQwenModel(m);
       if (hit) {
@@ -407,16 +423,13 @@ async function callGeminiWithFallback(engineCtx, models, prompt, opts = {}) {
 
   const runGeminiEngine = async () => {
     if (!apiKey) return null;
-    const gModels = ctx.geminiModels || models || ['gemini-3.5-flash-lite'];
+    const gModels = (ctx.geminiModels || models || ['gemini-3.5-flash-lite']).slice(0, 2);
     for (const model of gModels) {
-      const order = expectJson ? [callGenerateContent, callInteractions] : [callInteractions, callGenerateContent];
-      for (const fn of order) {
-        const hit = await fn(model);
-        if (hit) {
-          if (hit.ok) return hit;
-          if (hit.authError && !ctx.qwenKey) return hit;
-          if (hit.authError) { errs.push(hit.err); return null; }
-        }
+      const hit = await callGenerateContent(model);
+      if (hit) {
+        if (hit.ok) return hit;
+        if (hit.authError && !ctx.qwenKey) return hit;
+        if (hit.authError) { errs.push(hit.err); return null; }
       }
     }
     return null;
@@ -485,6 +498,7 @@ async function callQwenWebSearch(ctx, prompt) {
         parameters: {
           result_format: 'message',
           enable_search: true,
+          enable_thinking: false,
           search_options: {
             enable_source: true,
             forced_search: true,
@@ -863,7 +877,9 @@ export async function onRequestPost({ request, env }) {
       arrayKey: 'places',
       validate: d => Boolean(d && Array.isArray(d.places) && d.places.length > 0),
       temperature: 0.35,
-      maxTokens: 4096
+      maxTokens: 3072,
+      timeoutMs: 26000,
+      preferFast: true
     });
     if (!res.ok) return jsonResp({ ok: false, msg: `地点卡片获取失败：${res.err}` }, res.authError ? 401 : 502);
     // 服务端直接并发过真实 GIS（高德/Wikipedia/OSM）精校，避免 AI 估算漂移点直接上屏
@@ -975,7 +991,9 @@ export async function onRequestPost({ request, env }) {
         arrayKey: 'coords',
         validate: d => Boolean(d && Array.isArray(d.coords)),
         temperature: 0.1,
-        maxTokens: 2048
+        maxTokens: 2048,
+        timeoutMs: 22000,
+        preferFast: true
       });
       if (res.ok && res.parsed && Array.isArray(res.parsed.coords)) {
         const aiRows = res.parsed.coords.filter(it => it && it.name);
@@ -1161,7 +1179,9 @@ ${String(body.dayPlan || '尚未排具体景点，请按该目的地经典核心
       arrayKey: 'items',
       validate: d => Boolean(d && Array.isArray(d.items) && d.items.length > 0),
       temperature: 0.25,
-      maxTokens: 2048
+      maxTokens: 2048,
+      timeoutMs: 24000,
+      preferFast: true
     });
     if (!res.ok) return jsonResp({ ok: false, msg: `智能清单生成失败：${res.err}` }, res.authError ? 401 : 502);
     return jsonResp({ ok: true, model: res.model, checklist: res.parsed });
@@ -1295,7 +1315,9 @@ ${compactLines}
       arrayKey: 'picks',
       validate: d => Boolean(d && Array.isArray(d.picks)),
       temperature: 0.25,
-      maxTokens: 3072
+      maxTokens: 2560,
+      timeoutMs: 28000,
+      preferFast: true
     });
     if (!res.ok) return jsonResp({ ok: false, msg: `定制池筛选失败：${res.err}` }, res.authError ? 401 : 502);
 
@@ -1434,8 +1456,9 @@ ${sourceBlocks}
     expectJson: true,
     arrayKey: 'days',
     validate: d => Boolean(d && Array.isArray(d.days) && d.days.length > 0),
-    temperature: 0.65,
-    maxTokens: 6144
+    temperature: 0.6,
+    maxTokens: 4096,
+    timeoutMs: 36000
   });
   if (!res.ok) return jsonResp({ ok: false, code: 'UPSTREAM_ERROR', msg: `AI 行程生成失败：${res.err}` }, res.authError ? 401 : 502);
   console.log(JSON.stringify({ event: 'ai_plan_ok', model: res.model, dest: body.destination, days: body.days, ms: Date.now() - t0 }));
