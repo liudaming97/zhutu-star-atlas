@@ -435,6 +435,104 @@ async function callGeminiWithFallback(engineCtx, models, prompt, opts = {}) {
   return { ok: false, err: errs.slice(0, 4).join(' | ') || '所有候选模型均未响应' };
 }
 
+/* 通义千问联网真实检索（优先原生 DashScope API 获取真实 search_info.search_results，绝不编造 404 链接） */
+async function callQwenWebSearch(ctx, prompt) {
+  if (!ctx || !ctx.qwenKey) return { ok: false, err: '未配置阿里云百炼 DASHSCOPE_API_KEY，无法联网检索攻略' };
+  const model = (ctx.qwenTextModels && ctx.qwenTextModels[0]) || 'qwen-plus';
+  let origin = 'https://dashscope.aliyuncs.com';
+  try { origin = new URL(ctx.qwenBaseUrl).origin; } catch (_) {}
+
+  const extractResults = payload => {
+    const raw = (payload && payload.output && payload.output.search_info && payload.output.search_info.search_results)
+      || (payload && payload.search_info && payload.search_info.search_results)
+      || [];
+    const seen = new Set();
+    const out = [];
+    for (const item of (Array.isArray(raw) ? raw : [])) {
+      const url = String((item && item.url) || '').trim();
+      const title = String((item && item.title) || '').trim();
+      if (!url || !/^https?:\/\//i.test(url) || seen.has(url)) continue;
+      seen.add(url);
+      let host = '';
+      try { host = new URL(url).hostname.replace(/^www\./i, ''); } catch (_) {}
+      out.push({
+        index: Number(item.index) || (out.length + 1),
+        title: title || host || '公开攻略',
+        url,
+        site: String(item.site_name || host || '').trim(),
+        snippet: String(item.snippet || item.content || '').trim()
+      });
+    }
+    return out;
+  };
+
+  // 1. 优先百炼原生接口（稳定返回 output.search_info.search_results 真实来源列表）
+  try {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 24000);
+    const resp = await fetch(`${origin}/api/v1/services/aigc/text-generation/generation`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${ctx.qwenKey}` },
+      signal: ctrl.signal,
+      body: JSON.stringify({
+        model,
+        input: {
+          messages: [
+            { role: 'system', content: '你是严谨的旅行游记策展助手。请先联网检索真实、可公开访问的深度游记与实用攻略网页，再结合检索到的真实来源逐篇提炼看点摘要。' },
+            { role: 'user', content: prompt }
+          ]
+        },
+        parameters: {
+          result_format: 'message',
+          enable_search: true,
+          search_options: {
+            enable_source: true,
+            forced_search: true,
+            search_strategy: 'standard'
+          },
+          temperature: 0.35
+        }
+      })
+    }).finally(() => clearTimeout(t));
+    const j = await resp.json().catch(() => ({}));
+    if (resp.ok) {
+      const results = extractResults(j);
+      const text = String((j && j.output && j.output.choices && j.output.choices[0] && j.output.choices[0].message && j.output.choices[0].message.content) || (j && j.output && j.output.text) || '').trim();
+      if (results.length) return { ok: true, model, results, text };
+    }
+  } catch (_) {}
+
+  // 2. 兼容模式兜底（支持自定义兼容代理或国际节点）
+  try {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 24000);
+    const resp = await fetch(`${ctx.qwenBaseUrl}/chat/completions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${ctx.qwenKey}` },
+      signal: ctrl.signal,
+      body: JSON.stringify({
+        model,
+        messages: [
+          { role: 'system', content: '你是严谨的旅行游记策展助手，请联网检索真实游记攻略网页并整理摘要。' },
+          { role: 'user', content: prompt }
+        ],
+        enable_search: true,
+        search_options: { enable_source: true, forced_search: true, search_strategy: 'standard' },
+        temperature: 0.35
+      })
+    }).finally(() => clearTimeout(t));
+    const j = await resp.json().catch(() => ({}));
+    if (resp.ok) {
+      const results = extractResults(j);
+      const text = extractOpenAIText(j);
+      if (results.length) return { ok: true, model, results, text };
+    }
+    return { ok: false, err: (j && j.error && j.error.message) || `联网检索未返回有效攻略来源 (${resp.status})` };
+  } catch (e) {
+    return { ok: false, err: e.name === 'AbortError' ? '联网检索超时，请重试' : (e.message || '网络异常') };
+  }
+}
+
 function buildPlanPrompt(body) {
   const days = Math.max(1, Math.min(14, Number(body.days) || 3));
   const paceDesc = body.pace === 'J'
@@ -1096,7 +1194,132 @@ ${String(body.dayPlan || '尚未排具体景点，请按该目的地经典核心
     return jsonResp({ ok: true, model: res.model, transRec: res.parsed });
   }
 
-  // 3.8 三方攻略导入模式（支持链接合规读取 + 复制正文 + 1-3张攻略截图多模态识别 → 批量输出真实地点与坐标）
+  // 3.78 联网搜索真实公开游记与攻略链接（URL 100% 来自搜索引擎真实返回，用户可点开阅读并一键提取地点入图）
+  if (body.mode === 'search_guides') {
+    const dest = String(body.destination || '').trim();
+    const localDest = String(body.localDest || '').trim();
+    const isOverseas = Boolean(body.isOverseas || localDest);
+    const angle = String(body.angle || '').trim();
+    const days = Number(body.days) || 0;
+    if (!dest) return jsonResp({ ok: false, msg: '缺少目的地名称' }, 400);
+
+    const searchQ = [
+      dest,
+      isOverseas && localDest ? localDest.split(',')[0].trim() : '',
+      days ? `${days}天` : '',
+      angle || '深度游记 自由行攻略 必去小众 美食路线'
+    ].filter(Boolean).join(' ');
+
+    const searchPrompt = `请联网检索关于【${dest}】${angle ? `（侧重方向：${angle}）` : ''}的真实、高质公开旅游游记与深度攻略网页（检索词参考：${searchQ}）。
+优先检索马蜂窝、穷游、携程游记、知乎、豆瓣、个人旅行博客或官方旅游局等可直接打开浏览的真实攻略帖。
+检索完成后，请严格按搜索结果的编号（index），为每篇真实有价值的攻略提炼一句简短看点摘要（≤32字）和 1–2 个风格标签（如 深度小众/美食扫街/经典路线/亲子省心/徒步户外/摄影机位/避坑指南）。
+严格只输出合法 JSON（无 Markdown 代码块）：
+{"items":[{"index":1,"summary":"一句客观简短看点摘要(≤32字)","tags":["标签1","标签2"]}]}`;
+
+    const sRes = await callQwenWebSearch(apiKey, searchPrompt);
+    if (!sRes.ok) return jsonResp({ ok: false, msg: sRes.err || '联网搜攻略失败' }, 502);
+
+    let metaByIdx = new Map();
+    try {
+      const parsed = extractJson(sRes.text, 'items');
+      if (parsed && Array.isArray(parsed.items)) {
+        parsed.items.forEach(it => {
+          if (it && it.index != null) metaByIdx.set(Number(it.index), it);
+        });
+      }
+    } catch (_) {}
+
+    const preferHostRe = /mafengwo|qyer|zhihu|ctrip|douban|japan-guide|lonelyplanet|tripadvisor|timeout|wikivoyage|sohu|163|sina|qq\.com|weixin|baike/i;
+    const blockHostRe = /xiaohongshu|xhslink|douyin|tiktok|instagram/i;
+
+    const guides = sRes.results
+      .filter(r => !/baidu\.com\/s\?|google\.com\/search|bing\.com\/search/i.test(r.url))
+      .map(r => {
+        const m = metaByIdx.get(r.index) || {};
+        const mayBlock = blockHostRe.test(r.url);
+        const preferred = preferHostRe.test(r.url);
+        return {
+          index: r.index,
+          title: r.title.slice(0, 64),
+          url: r.url,
+          site: r.site || '',
+          summary: String(m.summary || r.snippet || '').trim().slice(0, 72),
+          tags: Array.isArray(m.tags) ? m.tags.map(x => String(x || '').trim()).filter(Boolean).slice(0, 2) : [],
+          mayBlock,
+          _rank: (preferred ? 2 : 0) - (mayBlock ? 2 : 0) + (m.summary ? 1 : 0)
+        };
+      })
+      .sort((a, b) => b._rank - a._rank)
+      .slice(0, 8)
+      .map(({ _rank, ...rest }) => rest);
+
+    if (!guides.length) {
+      return jsonResp({ ok: false, msg: '暂未搜到可直接阅读的公开游记链接，可换个关键词重试' }, 404);
+    }
+    console.log(JSON.stringify({ event: 'search_guides_ok', model: sRes.model, dest, cnt: guides.length, ms: Date.now() - t0 }));
+    return jsonResp({ ok: true, model: sRes.model, guides });
+  }
+
+  // 3.79 语义定制抽卡池模式（结合当前真实月份、全球气候与用户心愿，从候选卡库精准筛出主题池与理由）
+  if (body.mode === 'semantic_pool') {
+    const query = String(body.query || '').trim().slice(0, 160);
+    const cards = Array.isArray(body.cards) ? body.cards.filter(c => c && c.id && c.t).slice(0, 320) : [];
+    const month = Math.max(1, Math.min(12, Number(body.month) || (new Date().getMonth() + 1)));
+    const originCity = String(body.originCity || '上海').trim();
+    if (!query) return jsonResp({ ok: false, msg: '请输入你想去的方向或季节心愿' }, 400);
+    if (!cards.length) return jsonResp({ ok: false, msg: '当前可选卡库为空，请放宽筛选条件或扩大到全库' }, 400);
+
+    const compactLines = cards.map(c =>
+      `${c.id}|${c.t}|${c.tier}|${c.reg}|lat${c.lat}|${c.h}h|${c.d}d|季:${c.sea}${c.r ? `|符:${c.r}` : ''}|${c.sub}`
+    ).join('\n');
+
+    const semPrompt = `你是精通全球地理、气候季节与旅行体验的星图策展官。用户从【${originCity}】出发，当前/目标出行月份为【${month}月】，提出了以下定制抽卡心愿：
+【用户心愿】${query}
+
+请结合全球实时气候常识（温度/雨季/极光/花季/雪季/南北半球季节反转）、距${originCity}耗时与景观特色，从下方真实候选卡库中精准筛选出最契合该心愿的目的地卡片。
+
+【候选卡库（每行格式：ID|地名|品阶|大区|纬度|单程小时|最少天数|最佳季|当季符文|简介）】
+${compactLines}
+
+【严格规则】
+1. 只能从上述候选卡库中选择真实存在的 ID，严禁编造任何不在列表中的 ID。
+2. 气候与季节必须严格符合事实：例如 12 月冬季找「温暖避寒」优先选低纬度热带/亚热带或南半球正值夏季的暖地（如三亚、万宁、西双版纳、东南亚海岛、清迈、新加坡、迪拜、澳新、南非、毛里求斯等），严禁把 12 月零下的高寒地区混进来；同理看极光选高纬极光带、看樱花选春樱名城等。
+3. 宁缺毋滥，按契合度从高到低输出 3–24 张（若确实契合的极少，1–2 张也如实返回）。
+4. 每张卡附一句 ≤22 字的精准契合理由（如“12月均温26℃，上海直飞3.5h避寒海岛”），禁用 AI 虚词。
+
+严格只输出合法 JSON（无 Markdown 代码块）：
+{"poolTitle":"4-10字主题池名(如冬日暖阳避寒池)","summary":"一句≤36字的筛选思路说明","picks":[{"id":"卡片ID","reason":"≤22字契合理由"}]}`;
+
+    const res = await callGeminiWithFallback(apiKey, models, semPrompt, {
+      expectJson: true,
+      arrayKey: 'picks',
+      validate: d => Boolean(d && Array.isArray(d.picks)),
+      temperature: 0.25,
+      maxTokens: 3072
+    });
+    if (!res.ok) return jsonResp({ ok: false, msg: `定制池筛选失败：${res.err}` }, res.authError ? 401 : 502);
+
+    const validIdSet = new Set(cards.map(c => String(c.id)));
+    const seen = new Set();
+    const picks = [];
+    for (const p of (res.parsed.picks || [])) {
+      const id = String((p && p.id) || '').trim();
+      if (!id || !validIdSet.has(id) || seen.has(id)) continue;
+      seen.add(id);
+      picks.push({ id, reason: String((p && p.reason) || '').trim().slice(0, 34) });
+      if (picks.length >= 28) break;
+    }
+    console.log(JSON.stringify({ event: 'semantic_pool_ok', model: res.model, month, query: query.slice(0, 24), inCnt: cards.length, outCnt: picks.length, ms: Date.now() - t0 }));
+    return jsonResp({
+      ok: true,
+      model: res.model,
+      poolTitle: String(res.parsed.poolTitle || '专属心愿定制池').trim().slice(0, 18),
+      summary: String(res.parsed.summary || '').trim().slice(0, 60),
+      picks
+    });
+  }
+
+  // 3.8 三方攻略导入模式（支持链接合规读取 + 复制正文 + 1-3张攻略截图多模态识别 → 批量输出真实地点与高德/OSM精校坐标）
   if (body.mode === 'import_guide') {
     const dest = String(body.destination || '').trim();
     if (!dest) return jsonResp({ ok: false, msg: '缺少目的地名称' }, 400);
@@ -1163,7 +1386,7 @@ ${sourceBlocks}
 4. 已有地点可跳过避免重复：${existing.length ? existing.join('、') : '无'}。
 
 严格只输出合法 JSON（无 Markdown 代码块，字段值内禁用未转义双引号）：
-{"sourceNote":"一句话概括识别来源或提示","places":[{"name":"纯地名(中文≤12字，禁用时间词与动词)","localName":"海外必填当地官方外语/英文精确名，国内留空","area":"具体片区/街道","mapQuery":"地图精确搜索词(海外必填外语原名)","lat":35.01,"lng":135.76,"duration":"建议耗时","cat":"地标|Citywalk|夜市美食|运动休闲|展馆|远郊跳岛","stamina":2,"isRemote":false,"remoteTip":"远郊简述交通耗时否则留空","bookTip":"免预约|建议提前预约|需抢票"}]}`;
+{"sourceNote":"一句话概括识别来源或提示","places":[{"name":"纯地名(中文≤12字，禁用时间词与动词)","localName":"海外必填当地官方外语/英文精确名，国内留空","area":"具体片区/街道","mapQuery":"地图精确搜索词(海外必填外语原名)","lat":35.01,"lng":135.76,"duration":"建议耗时","cat":"观光参观|美食饮品|运动户外|购物娱乐|休闲放松","stamina":2,"isRemote":false,"remoteTip":"远郊简述交通耗时否则留空","bookTip":"免预约|建议提前预约|需抢票"}]}`;
 
     const res = await callGeminiWithFallback(apiKey, models, guidePrompt, {
       expectJson: true,
@@ -1174,7 +1397,26 @@ ${sourceBlocks}
       images: cleanImgs
     });
     if (!res.ok) return jsonResp({ ok: false, msg: `攻略识别失败：${res.err}` }, res.authError ? 401 : 502);
-    const list = (res.parsed && Array.isArray(res.parsed.places)) ? res.parsed.places : [];
+    const rawList = (res.parsed && Array.isArray(res.parsed.places)) ? res.parsed.places.filter(p => p && p.name) : [];
+    const cLat = Number(body.centerLat), cLng = Number(body.centerLng);
+    const hasCenter = Number.isFinite(cLat) && Number.isFinite(cLng);
+    let list = rawList;
+    if (rawList.length && hasCenter) {
+      const geoRes = await verifyPlacesGeoBatch(
+        rawList.map(p => ({ name: String(p.name).trim(), localName: String(p.localName || '').trim(), mapQuery: String(p.mapQuery || '').trim(), isRemote: Boolean(p.isRemote) })),
+        { dest, localDest, isOverseas, centerLat: cLat, centerLng: cLng, geoRadiusDeg: body.geoRadiusDeg },
+        env
+      );
+      list = rawList.map(p => {
+        const nm = String(p.name).trim();
+        const hit = geoRes.resultMap.get(nm);
+        if (hit) return { ...p, lat: hit.lat, lng: hit.lng, coordSys: hit.coordSys, geoSrc: hit.src };
+        const aiLat = Number(p.lat), aiLng = Number(p.lng);
+        const chk = geoRes.checkCoord(aiLat, aiLng, Boolean(p.isRemote));
+        if (chk.ok) return { ...p, lat: aiLat, lng: aiLng, coordSys: 'wgs84', geoSrc: 'ai_approx' };
+        return { ...p, lat: null, lng: null, coordSys: 'wgs84', geoSrc: 'unverified' };
+      });
+    }
     console.log(JSON.stringify({ event: 'import_guide_ok', model: res.model, dest, cnt: list.length, imgs: cleanImgs.length, urlStatus: urlInfo.status, ms: Date.now() - t0 }));
     return jsonResp({
       ok: true,

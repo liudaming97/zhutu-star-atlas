@@ -606,10 +606,17 @@ const AIPlanner = (() => {
           { key: 'shop',  ico: '🛍', label: '购物娱乐', full: '购物与娱乐', promptHint: '商圈百货、买手店、市集、乐园或剧场演出' },
           { key: 'relax', ico: '⛱️', label: '休闲放松', full: '休闲与放松', promptHint: '温泉私汤、SPA 按摩、足浴或疗愈放空' }
         ];
+    let modalTab = 'ai'; // 'ai' | 'guides'
     let withSchedule = false; // false=仅推荐地点池 | true=一并安排逐日排期
     let selectedCatKey = presetCat || '';
     let areaInput = focusArea || '';
     let noteInput = '';
+    let guideAngle = '';
+    let guides = [];
+    let guidesLoading = false;
+    let guidesErr = '';
+    let extractingIdx = -1;
+    let extractedGuideNote = '';
     let userKey = getSavedKey();
     let showKeyBox = false;
     let loading = false;
@@ -623,6 +630,120 @@ const AIPlanner = (() => {
     ov.className = 'planner-overlay';
     ov.style.zIndex = '360';
     document.body.appendChild(ov);
+
+    async function searchGuides() {
+      guidesLoading = true;
+      guidesErr = '';
+      render();
+      try {
+        const resp = await fetchWithTimeout('/api/ai-plan', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            mode: 'search_guides',
+            destination: card.title,
+            localDest: card.localName || '',
+            isOverseas: card.regionId !== 'china',
+            days: ws.days || card.minDays || 3,
+            angle: guideAngle.trim(),
+            apiKey: userKey.trim() || undefined
+          })
+        }, 32000);
+        const j = await resp.json().catch(() => ({}));
+        if (!resp.ok || !j.ok || !Array.isArray(j.guides)) {
+          guidesErr = j.msg || `搜索公开游记失败 (${resp.status})`;
+        } else {
+          guides = j.guides.map(g => ({ ...g, _extractedCnt: 0, _blocked: false }));
+          if (!guides.length) guidesErr = '未检索到可直接阅读的公开游记，可换个侧重关键词重试';
+        }
+      } catch (e) {
+        guidesErr = `网络异常：${e.message || e}`;
+      }
+      guidesLoading = false;
+      if (document.body.contains(ov)) render();
+    }
+
+    async function extractFromGuide(gIdx) {
+      const g = guides[gIdx];
+      if (!g || extractingIdx >= 0) return;
+      extractingIdx = gIdx;
+      guidesErr = '';
+      render();
+      const existingNames = [...new Set([
+        ...(ws.placeDeck || []).map(p => p.name),
+        ...(ws.dayItems || []).flatMap(d => d.anchors || []),
+        ...places.map(p => p.name)
+      ].filter(Boolean))];
+      try {
+        const resp = await fetchWithTimeout('/api/ai-plan', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            mode: 'import_guide',
+            destination: card.title,
+            localDest: card.localName || '',
+            isOverseas: card.regionId !== 'china',
+            centerLat: card.lat,
+            centerLng: card.lng,
+            geoRadiusDeg: card.geoRadiusDeg || 1.5,
+            rawText: g.url,
+            existingNames,
+            apiKey: userKey.trim() || undefined
+          })
+        }, 38000);
+        const j = await resp.json().catch(() => ({}));
+        if (!resp.ok || !j.ok || !Array.isArray(j.places)) {
+          if (j.code === 'URL_BLOCKED' || j.code === 'URL_EMPTY') {
+            g._blocked = true;
+            guidesErr = `《${g.title.slice(0, 22)}》所在平台限制自动抓取全文。你可以先点「查看原文」浏览，再复制正文或截图点「去手动导入」。`;
+          } else {
+            guidesErr = j.msg || `提取地点失败 (${resp.status})`;
+          }
+        } else {
+          const isOv = card.regionId !== 'china';
+          const existSet = new Set(places.map(p => String(p.name || '').trim()));
+          const incoming = j.places.filter(p => p && p.name).map(p => {
+            const isRem = !!p.isRemote || /远郊|跳岛|跨市|出海|全日/.test(`${p.cat || ''} ${p.duration || ''} ${p.remoteTip || ''}`);
+            const cleanNm = (typeof RouteMap !== 'undefined' && RouteMap.cleanPlaceName) ? (RouteMap.cleanPlaceName(p.name) || String(p.name).trim()) : String(p.name).trim();
+            const locNm = String(p.localName || '').trim();
+            return {
+              id: 'pl_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+              name: cleanNm,
+              localName: locNm,
+              area: String(p.area || '').trim(),
+              mapQuery: isOv ? (locNm || String(p.mapQuery || '').trim() || cleanNm) : String(p.mapQuery || `${card.title} ${cleanNm}`).trim(),
+              lat: p.lat != null && Number.isFinite(Number(p.lat)) ? Number(p.lat) : null,
+              lng: p.lng != null && Number.isFinite(Number(p.lng)) ? Number(p.lng) : null,
+              coordSys: p.coordSys === 'gcj02' ? 'gcj02' : 'wgs84',
+              geoSrc: String(p.geoSrc || 'ai_approx'),
+              duration: String(p.duration || '').trim(),
+              cat: String(p.cat || '观光参观').trim(),
+              stamina: inferStamina({ ...p, isRemote: isRem }),
+              isRemote: isRem,
+              remoteTip: String(p.remoteTip || (isRem ? '涉及远郊/跳岛/跨市交通，通常单日仅建议排 1 个' : '')).trim(),
+              bookTip: String(p.bookTip || '').trim(),
+              _picked: true,
+              _fromGuide: g.site || '公开游记'
+            };
+          }).filter(p => {
+            if (!p.name || existSet.has(p.name)) return false;
+            existSet.add(p.name);
+            return true;
+          });
+          g._extractedCnt = incoming.length;
+          places = [...places, ...incoming];
+          withSchedule = false;
+          extractedGuideNote = incoming.length
+            ? `✓ 已从《${g.title.slice(0, 22)}》提取 ${incoming.length} 处真实地点并自动勾选，可在下方确认后装入地图`
+            : `这篇游记中的地点均已在你的候选池中`;
+          if (typeof showToast === 'function') showToast(extractedGuideNote);
+        }
+      } catch (e) {
+        guidesErr = `提取异常：${e.message || e}`;
+      }
+      extractingIdx = -1;
+      if (document.body.contains(ov)) render();
+    }
 
     async function fetchDeck() {
       loading = true; errMsg = '';
@@ -748,53 +869,106 @@ const AIPlanner = (() => {
       const pickedCnt = places.filter(p => p._picked).length;
       const planPickedCnt = planState ? planState.days.reduce((sum, d) => sum + d.items.filter(it => it._picked).length, 0) : 0;
 
+      const guideAngleChips = ['深度小众', '美食扫街', '经典路线', '徒步户外', '亲子慢游'];
       ov.innerHTML = `
         <div class="planner-modal pl-clean-modal ai-plan-modal" style="max-width:760px">
           <div class="pl-head">
             <div>
-              <h2 class="serif">✦ 星图推荐 · ${escHtml(card.title)}</h2>
+              <h2 class="serif">✦ 地点探索与游记采风 · ${escHtml(card.title)}</h2>
             </div>
             <button type="button" class="pl-close" id="pd-x">×</button>
           </div>
 
-          <div class="ai-pref-box">
-            <div class="ai-chip-row" style="margin-bottom:8px">
-              <button type="button" class="mini-btn ${!selectedCatKey ? 'on' : ''}" data-pd-cat="">✦ 综合推荐</button>
-              ${CAT_LIST.map(c => `<button type="button" class="mini-btn ${selectedCatKey === c.key ? 'on' : ''}" data-pd-cat="${c.key}">${c.ico} ${c.label}</button>`).join('')}
-            </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap">
-              <input type="text" id="pd-area" class="arc-input" style="flex:1;min-width:150px" value="${escHtml(areaInput)}" placeholder="限定片区/商圈（选填）"/>
-              <input type="text" id="pd-note" class="arc-input" style="flex:1;min-width:150px" value="${escHtml(noteInput)}" placeholder="细分要求（如：室外红土网球场 / 泰式SPA / 深夜拉面）"/>
-            </div>
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:8px">
-              <label class="ai-sched-chk ${withSchedule ? 'is-on' : ''}">
-                <input type="checkbox" id="pd-with-sched" ${withSchedule ? 'checked' : ''}/>
-                <span>同步生成逐日日程</span>
-              </label>
-              <button type="button" class="craft-btn craft-gold" id="pd-run" style="padding:8px 18px;min-height:40px;font-size:13.5px;white-space:nowrap" ${loading ? 'disabled' : ''}>
-                ${loading ? '✦ 推演中...' : (withSchedule ? (planState ? '↻ 重新生成日程' : '✦ 推荐并生成日程') : (places.length ? '↻ 再补一批' : '✦ 开始推荐'))}
-              </button>
-            </div>
-            ${showKeyBox ? `
-              <div class="ai-key-box">
-                <div style="display:flex;gap:8px;flex-wrap:wrap">
-                  <input type="password" id="pd-key" class="arc-input" style="flex:1" value="${escHtml(userKey)}" placeholder="sk-... 或 AIzaSy..."/>
-                  <button type="button" class="mini-btn on" id="pd-save-key">保存本机 Key</button>
-                </div>
-              </div>` : ''}
+          <div style="display:flex;gap:8px;margin-bottom:10px">
+            <button type="button" class="mini-btn ${modalTab === 'ai' ? 'on' : ''}" data-pd-tab="ai" style="flex:1;padding:7px 10px;font-size:13px">✦ AI 定向补点</button>
+            <button type="button" class="mini-btn ${modalTab === 'guides' ? 'on' : ''}" data-pd-tab="guides" style="flex:1;padding:7px 10px;font-size:13px">📚 搜真实游记攻略${guides.length ? ` (${guides.length})` : ''}</button>
           </div>
 
-          ${errMsg ? `<div class="ai-err-box">⚠ ${escHtml(errMsg)}</div>` : ''}
-          ${loading ? `<div class="ai-loading-box"><div class="ai-spinner"></div><p class="serif">${withSchedule ? `正在为【${escHtml(card.title)}】编排 ${ws.days || 3} 天顺路日程...` : `正在筛选【${escHtml(card.title)}】真实地点...`}</p></div>` : ''}
+          ${modalTab === 'ai' ? `
+            <div class="ai-pref-box">
+              <div class="ai-chip-row" style="margin-bottom:8px">
+                <button type="button" class="mini-btn ${!selectedCatKey ? 'on' : ''}" data-pd-cat="">✦ 综合推荐</button>
+                ${CAT_LIST.map(c => `<button type="button" class="mini-btn ${selectedCatKey === c.key ? 'on' : ''}" data-pd-cat="${c.key}">${c.ico} ${c.label}</button>`).join('')}
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <input type="text" id="pd-area" class="arc-input" style="flex:1;min-width:150px" value="${escHtml(areaInput)}" placeholder="限定片区/商圈（选填）"/>
+                <input type="text" id="pd-note" class="arc-input" style="flex:1;min-width:150px" value="${escHtml(noteInput)}" placeholder="细分要求（如：室外红土网球场 / 泰式SPA / 深夜拉面）"/>
+              </div>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:8px">
+                <label class="ai-sched-chk ${withSchedule ? 'is-on' : ''}">
+                  <input type="checkbox" id="pd-with-sched" ${withSchedule ? 'checked' : ''}/>
+                  <span>同步生成逐日日程</span>
+                </label>
+                <button type="button" class="craft-btn craft-gold" id="pd-run" style="padding:8px 18px;min-height:40px;font-size:13.5px;white-space:nowrap" ${loading ? 'disabled' : ''}>
+                  ${loading ? '✦ 推演中...' : (withSchedule ? (planState ? '↻ 重新生成日程' : '✦ 推荐并生成日程') : (places.length ? '↻ 再补一批' : '✦ 开始推荐'))}
+                </button>
+              </div>
+              ${showKeyBox ? `
+                <div class="ai-key-box">
+                  <div style="display:flex;gap:8px;flex-wrap:wrap">
+                    <input type="password" id="pd-key" class="arc-input" style="flex:1" value="${escHtml(userKey)}" placeholder="sk-... 或 AIzaSy..."/>
+                    <button type="button" class="mini-btn on" id="pd-save-key">保存本机 Key</button>
+                  </div>
+                </div>` : ''}
+            </div>
+            ${errMsg ? `<div class="ai-err-box">⚠ ${escHtml(errMsg)}</div>` : ''}
+            ${loading ? `<div class="ai-loading-box"><div class="ai-spinner"></div><p class="serif">${withSchedule ? `正在为【${escHtml(card.title)}】编排 ${ws.days || 3} 天顺路日程...` : `正在筛选【${escHtml(card.title)}】真实地点...`}</p></div>` : ''}
+          ` : `
+            <div class="ai-pref-box">
+              <div class="ai-chip-row" style="margin-bottom:8px">
+                ${guideAngleChips.map(ch => `<button type="button" class="mini-btn ${guideAngle === ch ? 'on' : ''}" data-gd-angle="${ch}">${ch}</button>`).join('')}
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+                <input type="text" id="gd-angle-in" class="arc-input" style="flex:1;min-width:170px" value="${escHtml(guideAngle)}" placeholder="想看哪类游记？（如：3天不踩雷 / 小众秘境 / 本地人吃什么）"/>
+                <button type="button" class="craft-btn craft-gold" id="gd-search-btn" style="padding:8px 16px;min-height:40px;font-size:13.5px;white-space:nowrap" ${guidesLoading ? 'disabled' : ''}>
+                  ${guidesLoading ? '🔍 检索中...' : (guides.length ? '↻ 换一批游记' : '🔍 搜真实游记')}
+                </button>
+              </div>
+              <div style="font-size:11.5px;color:#a89f8e;margin-top:6px">实时联网检索公开游记原帖：可先点「查看原文」细读，满意后一键把攻略里的真实地点提取进地图</div>
+            </div>
+            ${guidesErr ? `
+              <div class="ai-err-box" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+                <span>⚠ ${escHtml(guidesErr)}</span>
+                <button type="button" class="mini-btn on" id="gd-fallback-manual">📋 去粘贴正文/传截图导入</button>
+              </div>` : ''}
+            ${extractedGuideNote ? `<div style="font-size:12px;color:#9cf5df;background:rgba(45,212,191,.12);border:1px solid rgba(45,212,191,.3);border-radius:8px;padding:7px 10px;margin:6px 0">${escHtml(extractedGuideNote)}</div>` : ''}
+            ${guidesLoading ? `<div class="ai-loading-box"><div class="ai-spinner"></div><p class="serif">正在实时联网搜寻【${escHtml(card.title)}】真实公开游记与深度攻略…</p></div>` : ''}
+            ${!guidesLoading && guides.length ? `
+              <div class="ai-result-wrap" style="max-height:38vh;overflow-y:auto;margin-bottom:8px">
+                <div style="display:flex;flex-direction:column;gap:8px">
+                  ${guides.map((g, gi) => `
+                    <div style="padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.04);border:1px solid ${g._extractedCnt > 0 ? 'rgba(94,234,212,.42)' : 'rgba(255,255,255,.1)'}">
+                      <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px">
+                        <div style="min-width:0;flex:1">
+                          <div style="font-weight:700;color:#fff6e2;font-size:13.5px;line-height:1.4">${escHtml(g.title)}</div>
+                          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:4px;font-size:11px;color:#94a3b8">
+                            ${g.site ? `<span style="color:#fde68a">🌐 ${escHtml(g.site)}</span>` : ''}
+                            ${(g.tags || []).map(t => `<span style="padding:1px 6px;border-radius:4px;background:rgba(255,255,255,.07);color:#cbd5e1">${escHtml(t)}</span>`).join('')}
+                            ${g.mayBlock ? `<span style="color:#fda4af">需原站查看</span>` : ''}
+                            ${g._extractedCnt > 0 ? `<span style="color:#86efac;font-weight:600">✓ 已提取 ${g._extractedCnt} 处</span>` : ''}
+                          </div>
+                          ${g.summary ? `<div style="font-size:12px;color:#d6ccb8;margin-top:5px;line-height:1.45">${escHtml(g.summary)}</div>` : ''}
+                        </div>
+                      </div>
+                      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+                        <a class="ws-ms-link" href="${escHtml(g.url)}" target="_blank" rel="noopener noreferrer" style="padding:4px 10px;font-size:12px">🔗 查看原文</a>
+                        <button type="button" class="mini-btn ${g._extractedCnt > 0 ? '' : 'on'}" data-gd-extract="${gi}" style="padding:4px 10px;font-size:12px" ${extractingIdx >= 0 ? 'disabled' : ''}>
+                          ${extractingIdx === gi ? '⏳ 正在提取真实地点并精校坐标…' : (g._blocked ? '↻ 重试提取' : (g._extractedCnt > 0 ? '↻ 重新提取' : '＋ 提取此篇地点入图'))}
+                        </button>
+                      </div>
+                    </div>`).join('')}
+                </div>
+              </div>` : ''}
+          `}
 
           ${!withSchedule && places.length && !loading ? `
             <div class="ai-result-wrap">
-              <div style="font-size:12px;color:#9cf5df;margin-bottom:8px">✦ ${places.length} 处真实地点 · ${escHtml(modelUsed)}</div>
+              <div style="font-size:12px;color:#9cf5df;margin-bottom:8px">✦ 已备选 ${places.length} 处真实地点${modelUsed ? ` · ${escHtml(modelUsed)}` : ''}（勾选后点下方装入地图）</div>
               <div class="ai-cand-grid">
                 ${places.map((p, idx) => `
                   <div class="ai-cand-card ${p._picked ? 'is-picked' : ''}" data-pd-toggle="${idx}">
                     <div class="ai-cand-top">
-                      <span class="ai-cand-time">${escHtml(p.cat)} · ⚡${p.stamina}精力${p.duration ? ` · ${escHtml(p.duration)}` : ''}</span>
+                      <span class="ai-cand-time">${escHtml(p.cat)} · ⚡${p.stamina}精力${p.duration ? ` · ${escHtml(p.duration)}` : ''}${p._fromGuide ? ` · 📚${escHtml(p._fromGuide)}` : ''}</span>
                       <span class="ai-cand-chk">${p._picked ? '✓ 已选' : '＋ 选入'}</span>
                     </div>
                     <div class="ai-cand-title">${escHtml(p.name)}</div>
@@ -855,14 +1029,28 @@ const AIPlanner = (() => {
       ov.onclick = e => { if (e.target === ov) close(); };
       ov.querySelector('#pd-x').onclick = close;
       ov.querySelector('#pd-close').onclick = close;
+      ov.querySelectorAll('[data-pd-tab]').forEach(btn => {
+        btn.onclick = () => {
+          const next = btn.dataset.pdTab || 'ai';
+          if (modalTab === next) return;
+          modalTab = next;
+          if (modalTab === 'guides' && !guides.length && !guidesLoading) {
+            searchGuides();
+          } else {
+            render();
+          }
+        };
+      });
       const withSchedChk = ov.querySelector('#pd-with-sched');
       if (withSchedChk) withSchedChk.onchange = () => {
         withSchedule = !!withSchedChk.checked;
         errMsg = '';
         render();
       };
-      ov.querySelector('#pd-area').oninput = e => { areaInput = e.target.value; };
-      ov.querySelector('#pd-note').oninput = e => { noteInput = e.target.value; };
+      const pdAreaEl = ov.querySelector('#pd-area');
+      if (pdAreaEl) pdAreaEl.oninput = e => { areaInput = e.target.value; };
+      const pdNoteEl = ov.querySelector('#pd-note');
+      if (pdNoteEl) pdNoteEl.oninput = e => { noteInput = e.target.value; };
       ov.querySelectorAll('[data-pd-cat]').forEach(btn => {
         btn.onclick = () => {
           const k = btn.dataset.pdCat || '';
@@ -870,9 +1058,33 @@ const AIPlanner = (() => {
           ov.querySelectorAll('[data-pd-cat]').forEach(b => b.classList.toggle('on', (b.dataset.pdCat || '') === selectedCatKey));
         };
       });
-      ov.querySelector('#pd-run').onclick = fetchDeck;
+      const pdRunBtn = ov.querySelector('#pd-run');
+      if (pdRunBtn) pdRunBtn.onclick = fetchDeck;
       const sk = ov.querySelector('#pd-save-key');
       if (sk) sk.onclick = () => { userKey = ov.querySelector('#pd-key').value.trim(); saveUserKey(userKey); showKeyBox = false; render(); };
+
+      const gdAngleIn = ov.querySelector('#gd-angle-in');
+      if (gdAngleIn) {
+        gdAngleIn.oninput = e => { guideAngle = e.target.value; };
+        gdAngleIn.onkeydown = e => { if (e.key === 'Enter') searchGuides(); };
+      }
+      ov.querySelectorAll('[data-gd-angle]').forEach(btn => {
+        btn.onclick = () => {
+          const val = btn.dataset.gdAngle || '';
+          guideAngle = (guideAngle === val) ? '' : val;
+          searchGuides();
+        };
+      });
+      const gdSearchBtn = ov.querySelector('#gd-search-btn');
+      if (gdSearchBtn) gdSearchBtn.onclick = searchGuides;
+      ov.querySelectorAll('[data-gd-extract]').forEach(btn => {
+        btn.onclick = () => extractFromGuide(Number(btn.dataset.gdExtract));
+      });
+      const gdManualBtn = ov.querySelector('#gd-fallback-manual');
+      if (gdManualBtn) gdManualBtn.onclick = () => {
+        close();
+        openGuideImportModal({ card, ws, onAddPlaces });
+      };
 
       // 原地局部切换选中态，0 闪烁 0 跳顶！
       ov.querySelectorAll('[data-pd-toggle]').forEach(el => {
@@ -1199,6 +1411,9 @@ const AIPlanner = (() => {
             localDest: card.localName || '',
             gateway: card.gateway || '',
             isOverseas: card.regionId !== 'china',
+            centerLat: card.lat,
+            centerLng: card.lng,
+            geoRadiusDeg: card.geoRadiusDeg || 1.5,
             rawText: txt,
             images: images.map(x => ({ base64: x.base64, mime: 'image/jpeg' })),
             existingNames,
@@ -1762,5 +1977,37 @@ const AIPlanner = (() => {
     else render();
   }
 
-  return { openModal, openBookingParserModal, openPlaceDeckModal, openStayRecommendModal, openTransportRecommendModal, openGuideImportModal, openEntryRefineModal, fetchStayCandidates, fetchSmartChecklist, buildMapSearchUrl };
+  async function fetchSemanticPool({ query, month, originCity = '上海', cards = [] }) {
+    const compact = (cards || []).map(c => ({
+      id: c.id,
+      t: c.title,
+      tier: c.tier,
+      reg: c.regionId || 'china',
+      lat: Number(c.lat || 0).toFixed(1),
+      h: c.travelHours || 3,
+      d: c.minDays || 2,
+      sea: c.bestSeason || '',
+      r: Array.isArray(c.runes) ? c.runes.map(x => `${x.label}(${x.monthsText || ''})`).join('/') : '',
+      sub: `${c.subtitle || ''} ${(c.highlight || '').slice(0, 36)}`.trim()
+    }));
+    const resp = await fetchWithTimeout('/api/ai-plan', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        mode: 'semantic_pool',
+        query,
+        month,
+        originCity,
+        cards: compact,
+        apiKey: getSavedKey() || undefined
+      })
+    }, 32000);
+    const j = await resp.json().catch(() => ({}));
+    if (!resp.ok || !j.ok || !Array.isArray(j.picks)) {
+      throw new Error((j && j.msg) || `定制池筛选失败 (${resp.status})`);
+    }
+    return j;
+  }
+
+  return { openModal, openBookingParserModal, openPlaceDeckModal, openStayRecommendModal, openTransportRecommendModal, openGuideImportModal, openEntryRefineModal, fetchStayCandidates, fetchSmartChecklist, fetchSemanticPool, buildMapSearchUrl };
 })();

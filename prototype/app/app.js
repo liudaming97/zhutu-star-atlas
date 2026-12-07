@@ -15,6 +15,17 @@ const UI = {
     cats: [],
     seasonalTier: 'all'
   },
+  customPool: {
+    query: '',
+    month: new Date().getMonth() + 1,
+    tierLimit: 'all', // 'all' | 'stone' | 'bronze' | 'silver' | 'gold_dia'
+    expandAll283: false,
+    loading: false,
+    err: '',
+    poolTitle: '',
+    summary: '',
+    picks: [] // [{ id, reason }]
+  },
   atlasFilter: {
     status: 'lit', // 默认只显示已拥有，点击“显示未拥有”切换为 all
     tier: 'all',
@@ -170,23 +181,65 @@ function renderDrawStage(root) {
     { k: 'silver',   label: '白银 · 长假' },
     { k: 'gold',     label: '黄金 · 超长假' },
     { k: 'diamond',  label: '💎 钻石 · 人生级', cls: 'diamond' },
-    { k: 'seasonal', label: `✦ ${f.month}月当季限定`, cls: 'seasonal' }
+    { k: 'seasonal', label: `✦ ${f.month}月当季限定`, cls: 'seasonal' },
+    { k: 'custom',   label: '✨ 定制池', cls: 'custom' }
   ];
+
+  const getCustomPresets = m => {
+    const winter = [11, 12, 1, 2].includes(m);
+    const spring = [3, 4, 5].includes(m);
+    const summer = [6, 7, 8].includes(m);
+    const list = [];
+    if (winter) {
+      list.push(
+        { label: '☀ 冬季避寒暖地', q: `${m}月温暖避寒，气温舒适不冷的海岛或暖城` },
+        { label: '🌌 追极光/冰雪奇观', q: `${m}月看极光或顶级冰雪雾凇奇观` },
+        { label: '♨ 温泉私汤慢度假', q: `${m}月适合泡温泉私汤、慢节奏放空疗愈` }
+      );
+    } else if (spring) {
+      list.push(
+        { label: '🌸 赏樱与春日花海', q: `${m}月赏樱花、油菜花海或春茶古韵` },
+        { label: '🌿 江南踏青与山水', q: `${m}月气候宜人、适合轻徒步踏青的山水古城` }
+      );
+    } else if (summer) {
+      list.push(
+        { label: '🌲 清凉避暑胜地', q: `${m}月凉爽避暑的草原、雪山、林海或高原` },
+        { label: '🏝 玻璃海潜水跳岛', q: `${m}月海水通透、适合潜水冲浪与跳岛度假` }
+      );
+    } else {
+      list.push(
+        { label: '🍁 红枫秋色天花板', q: `${m}月红枫银杏胡杨林等顶级秋色` },
+        { label: '🏔 秋高气爽看雪山', q: `${m}月能见度高、适合看日照金山与徒步` }
+      );
+    }
+    list.push(
+      { label: '🍜 吃货碳水/美食之都', q: '美食密度极高、适合周末或短假专程去吃的地方' },
+      { label: '🏝 海岛躺平/潜水', q: '热带海岛度假、玻璃海潜水或沙滩放空' },
+      { label: '🌸 樱花季提前看', q: '以绝美樱花闻名的海内外目的地（不限本月）' },
+      { label: '🌌 极光奇观清单', q: '能看到北极光或极地奇观的目的地' }
+    );
+    return list.slice(0, 6);
+  };
 
   let bodyHtml = '';
   if (s.draft && s.draft.options && s.draft.options.length) {
     const dMonth = s.draft.filterCfg.month;
     const isSeasonalDraft = (s.draft.filterCfg && s.draft.filterCfg.poolKey === 'seasonal') || f.poolKey === 'seasonal';
+    const isCustomDraft = s.draft.filterCfg && s.draft.filterCfg.poolKey === 'custom';
+    const customReasonMap = new Map((UI.customPool.picks || []).map(p => [p.id, p.reason]));
     bodyHtml = `
+      ${isCustomDraft ? `<div style="margin-bottom:10px;display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap"><span class="seg-pill on">✨ ${UI.customPool.poolTitle || '定制池'} · 随机 3 选 1</span><button type="button" class="seg-pill" id="btn-back-custom-grid">← 返回定制池全览</button></div>` : ''}
       <div class="grand-cards-row">
         ${s.draft.options.map((opt, idx) => {
           const card = AtlasEngine.getCard(opt.cardId);
           const activeRune = AtlasEngine.getActiveRuneForMonth(card, dMonth);
           const drawState = (isSeasonalDraft && activeRune) ? 'chroma' : 'preview';
           const drawChromaId = (isSeasonalDraft && activeRune) ? activeRune.id : null;
+          const cReason = isCustomDraft ? (customReasonMap.get(card.id) || '') : '';
           return `
             <div class="grand-slot" data-slot-idx="${idx}">
               ${renderFullCardHTML(card, { domId: `hex_${idx}_${card.id}`, state: drawState, chromaId: drawChromaId, activeMonth: dMonth, pickMode: true })}
+              ${cReason ? `<div class="custom-reason-pill">✦ ${cReason}</div>` : ''}
               <div class="slot-quick-actions">
                 <button type="button" class="seg-pill slot-detail-btn" data-inspect-card="${card.id}" data-inspect-month="${dMonth}" data-inspect-mode="pick" title="查看风物详情与实拍图集">ℹ 详情</button>
                 <button class="craft-round" data-reroll="${idx}" title="${opt.rerolled ? '已轮换' : '轮换此张'}" ${opt.rerolled ? 'disabled' : ''}>
@@ -204,6 +257,78 @@ function renderDrawStage(root) {
           ${iconSpan('reroll')}<span>重铸星盘（余 ${s.tokens.recast}）</span>
         </button>
       </div>`;
+  } else if (f.poolKey === 'custom') {
+    const cp = UI.customPool;
+    const presets = getCustomPresets(cp.month);
+    const tierOpts = [
+      { id: 'all',      label: '不限时长' },
+      { id: 'stone',    label: '周末(岩石)' },
+      { id: 'bronze',   label: '短假(青铜)' },
+      { id: 'silver',   label: '长假(白银)' },
+      { id: 'gold_dia', label: '超长假(金/钻)' }
+    ];
+    const matchedCards = (cp.picks || []).map(p => ({ card: AtlasEngine.getCard(p.id), reason: p.reason })).filter(x => x.card);
+    const availCustomIds = matchedCards.filter(({ card }) => {
+      const col = AtlasEngine.getCol(card.id);
+      return !(col && col.status === 'lit') && !AtlasEngine.isActive(card.id);
+    }).map(x => x.card.id);
+    bodyHtml = `
+      <div class="custom-pool-panel">
+        <div class="custom-pool-row">
+          <select id="cp-month" class="custom-pool-month" title="选择计划出行月份">
+            ${Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}" ${cp.month === i + 1 ? 'selected' : ''}>${i + 1}月出行</option>`).join('')}
+          </select>
+          <input type="text" id="cp-query" class="custom-pool-input" value="${String(cp.query || '').replaceAll('"', '&quot;')}" placeholder="描述你想去的地方：如“12月温暖避寒的海岛” / “看极光” / “高铁3小时美食小城”"/>
+          <button type="button" class="craft-btn craft-gold" id="cp-run" style="padding:9px 18px;min-height:42px;font-size:13.5px;white-space:nowrap" ${cp.loading ? 'disabled' : ''}>
+            ${cp.loading ? '✨ 筛选中…' : '✨ 筛选定制池'}
+          </button>
+        </div>
+        <div class="custom-chip-bar">
+          ${presets.map((pr, pi) => `<button type="button" class="mini-btn ${cp.query === pr.q ? 'on' : ''}" data-cp-preset="${pi}">${pr.label}</button>`).join('')}
+        </div>
+        <div class="custom-opt-bar">
+          <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center">
+            <span>假期：</span>
+            ${tierOpts.map(t => `<button type="button" class="mini-btn ${cp.tierLimit === t.id ? 'on' : ''}" data-cp-tier="${t.id}">${t.label}</button>`).join('')}
+          </div>
+          <label class="custom-expand-chk" title="默认仅在已解锁主力卡与已启拓展包中筛选；勾选后扫描全库全部 283 张卡">
+            <input type="checkbox" id="cp-expand283" ${cp.expandAll283 ? 'checked' : ''}/>
+            <span>扩大到全库 283 张卡（含 3★ 与全部拓展包）</span>
+          </label>
+        </div>
+        ${cp.err ? `<div style="margin-top:8px;font-size:12.5px;color:#fda4af">⚠ ${cp.err}</div>` : ''}
+      </div>
+      ${cp.loading ? `
+        <div class="ai-loading-box" style="margin:24px auto;max-width:520px">
+          <div class="ai-spinner"></div>
+          <p class="serif">正在结合 ${cp.month} 月全球气候与星图全库语义筛选专属目的地池…</p>
+        </div>` : (matchedCards.length ? `
+        <div class="diamond-selfpick-head">
+          <div>
+            <strong class="serif" style="font-size:17px;color:#9cf5df">✨ ${cp.poolTitle || '专属心愿定制池'}（命中 ${matchedCards.length} 张）</strong>
+            ${cp.summary ? `<div style="font-size:12.5px;color:#cbd5e1;margin-top:3px">${cp.summary}</div>` : ''}
+          </div>
+          ${availCustomIds.length >= 3 ? `<button type="button" class="seg-pill on" id="btn-custom-draw3">✦ 从此池随机摇 3 张</button>` : ''}
+        </div>
+        <div class="diamond-selfpick-grid">
+          ${matchedCards.map(({ card, reason }, idx) => {
+            const isLit = !!(AtlasEngine.getCol(card.id) && AtlasEngine.getCol(card.id).status === 'lit');
+            const act = AtlasEngine.isActive(card.id);
+            const activeRune = AtlasEngine.getActiveRuneForMonth(card, cp.month);
+            return `
+              <div class="grand-slot" data-slot-idx="${idx}">
+                ${renderFullCardHTML(card, { domId: `cus_${card.id}`, state: activeRune ? 'chroma' : 'preview', chromaId: activeRune ? activeRune.id : null, activeMonth: cp.month, pickMode: !isLit && !act })}
+                ${reason ? `<div class="custom-reason-pill">✦ ${reason}</div>` : ''}
+                <div class="slot-quick-actions">
+                  <button type="button" class="seg-pill slot-detail-btn" data-inspect-card="${card.id}" data-inspect-month="${cp.month}" data-inspect-mode="${!isLit && !act ? 'pick' : 'view'}">ℹ 详情</button>
+                  ${isLit ? `<span class="seg-pill">✦ 已点亮</span>` : (act ? `<span class="seg-pill on">⏳ 在途筹备中</span>` : `<button type="button" class="seg-pill on" data-selfpick-card="${card.id}">✨ 自选入列</button>`)}
+                </div>
+              </div>`;
+          }).join('')}
+        </div>` : `
+        <div style="text-align:center;padding:24px 16px;color:#b8ae9a;font-size:13.5px">
+          点击上方快捷灵感，或输入任何旅行心愿（如「12月上海出发温暖避寒」「看极光」「看樱花」），即可生成专属定制池
+        </div>`)}`;
   } else if (f.poolKey === 'diamond') {
     const allDiamonds = AtlasEngine.getAllCards().filter(c => c.tier === 'diamond');
     const availDiamonds = allDiamonds.filter(c => {
@@ -309,6 +434,111 @@ function renderDrawStage(root) {
     AtlasEngine.getState().draft = null;
     renderApp();
   });
+
+  const runCustomPoolSearch = async () => {
+    const cp = UI.customPool;
+    const q = String(cp.query || '').trim();
+    if (!q) return showToast('请先输入想去的季节、气候或玩法心愿');
+    if (typeof AIPlanner === 'undefined' || !AIPlanner.fetchSemanticPool) {
+      return showToast('语义筛选模块未加载');
+    }
+    const allCards = AtlasEngine.getAllCards();
+    const candCards = allCards.filter(c => {
+      if (AtlasEngine.isActive(c.id)) return false;
+      const col = AtlasEngine.getCol(c.id);
+      if (col && col.status === 'lit') return false;
+      if (!cp.expandAll283) {
+        if (c.packId && !AtlasEngine.isPackEnabled(c.packId)) return false;
+        if (!c.packId && !c.isDefaultActive && c.tier !== 'diamond') return false;
+      }
+      if (cp.tierLimit === 'stone' && c.tier !== 'stone') return false;
+      if (cp.tierLimit === 'bronze' && c.tier !== 'bronze') return false;
+      if (cp.tierLimit === 'silver' && c.tier !== 'silver') return false;
+      if (cp.tierLimit === 'gold_dia' && c.tier !== 'gold' && c.tier !== 'diamond') return false;
+      return true;
+    });
+    if (!candCards.length) {
+      cp.err = '当前范围下暂无未去过的候选卡片，可勾选「扩大到全库 283 张卡」或放宽假期限制。';
+      renderApp();
+      return;
+    }
+    cp.loading = true;
+    cp.err = '';
+    AtlasEngine.getState().draft = null;
+    renderApp();
+    try {
+      const originCity = (AtlasEngine.getProfileStats().profile.originCity) || '上海';
+      const res = await AIPlanner.fetchSemanticPool({
+        query: q,
+        month: cp.month,
+        originCity,
+        cards: candCards
+      });
+      cp.poolTitle = res.poolTitle || '专属心愿定制池';
+      cp.summary = res.summary || '';
+      cp.picks = Array.isArray(res.picks) ? res.picks : [];
+      if (!cp.picks.length) {
+        cp.err = cp.expandAll283 ? '全库中未找到高度契合该描述的目的地，可换个说法试试。' : '当前主力卡库未命中，可勾选「扩大到全库 283 张卡」重试。';
+      }
+    } catch (e) {
+      cp.err = e.message || '语义定制池筛选失败，请稍后重试';
+    }
+    cp.loading = false;
+    renderApp();
+  };
+
+  const cpMonthEl = root.querySelector('#cp-month');
+  if (cpMonthEl) cpMonthEl.onchange = () => {
+    UI.customPool.month = Number(cpMonthEl.value) || (new Date().getMonth() + 1);
+    renderApp();
+  };
+  const cpQueryEl = root.querySelector('#cp-query');
+  if (cpQueryEl) {
+    cpQueryEl.oninput = () => { UI.customPool.query = cpQueryEl.value; };
+    cpQueryEl.onkeydown = e => { if (e.key === 'Enter') runCustomPoolSearch(); };
+  }
+  const cpRunBtn = root.querySelector('#cp-run');
+  if (cpRunBtn) cpRunBtn.onclick = runCustomPoolSearch;
+  root.querySelectorAll('[data-cp-preset]').forEach(btn => {
+    btn.onclick = () => {
+      const presets = getCustomPresets(UI.customPool.month);
+      const pr = presets[Number(btn.dataset.cpPreset)];
+      if (!pr) return;
+      UI.customPool.query = pr.q;
+      runCustomPoolSearch();
+    };
+  });
+  root.querySelectorAll('[data-cp-tier]').forEach(btn => {
+    btn.onclick = () => {
+      UI.customPool.tierLimit = btn.dataset.cpTier || 'all';
+      if (UI.customPool.query && UI.customPool.picks.length) runCustomPoolSearch();
+      else renderApp();
+    };
+  });
+  const cpExpEl = root.querySelector('#cp-expand283');
+  if (cpExpEl) cpExpEl.onchange = () => {
+    UI.customPool.expandAll283 = !!cpExpEl.checked;
+    if (UI.customPool.query && UI.customPool.picks.length) runCustomPoolSearch();
+    else renderApp();
+  };
+  const cpDraw3Btn = root.querySelector('#btn-custom-draw3');
+  if (cpDraw3Btn) cpDraw3Btn.onclick = () => {
+    const ids = (UI.customPool.picks || []).map(p => p.id);
+    const res = AtlasEngine.startHexDraw({
+      ...UI.drawFilter,
+      poolKey: 'custom',
+      month: UI.customPool.month,
+      customIds: ids
+    });
+    if (!res.ok) return showToast(res.msg);
+    renderApp();
+  };
+  const backCustomBtn = root.querySelector('#btn-back-custom-grid');
+  if (backCustomBtn) backCustomBtn.onclick = () => {
+    AtlasEngine.getState().draft = null;
+    UI.drawFilter.poolKey = 'custom';
+    renderApp();
+  };
 
   const drawBtn = root.querySelector('#btn-draw');
   if (drawBtn) drawBtn.onclick = () => {

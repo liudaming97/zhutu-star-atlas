@@ -168,8 +168,18 @@ const AtlasEngine = (() => {
     return include3Star || c.isDefaultActive;
   }
 
-  // 构建当前有效候选池（默认严格排除所有已点亮/补录地点；当季限定可开启 allowRevisitChroma 重游刷未解锁炫彩）
-  function getEligiblePool({ poolKey, month, include3Star, maxBudget, cats, seasonalTier, allowRevisitChroma = false }) {
+  // 构建当前有效候选池（默认严格排除所有已点亮/补录地点；当季限定可开启 allowRevisitChroma 重游刷未解锁炫彩；支持 customIds 语义定制池）
+  function getEligiblePool({ poolKey, month, include3Star, maxBudget, cats, seasonalTier, allowRevisitChroma = false, customIds = null }) {
+    if (poolKey === 'custom') {
+      const idSet = new Set(Array.isArray(customIds) ? customIds : []);
+      if (!idSet.size) return [];
+      return cards.filter(c => {
+        if (!idSet.has(c.id)) return false;
+        if (isActive(c.id)) return false;
+        const col = getCol(c.id);
+        return !(col && col.status === 'lit');
+      });
+    }
     return cards.filter(c => {
       if (isActive(c.id)) return false;
       if (!isCardUnlockedByPack(c, include3Star)) return false;
