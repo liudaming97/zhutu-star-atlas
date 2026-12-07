@@ -359,6 +359,25 @@ function showAwakenCeremony(card, res, isBackfill = false) {
 }
 
 /* 独立风物详情弹层（由卡下独立「详情」按钮触发，彻底释放卡面本身为直接选卡/筹备交互） */
+const REAL_DEST_PHOTO_CACHE = new Map();
+async function fetchRealDestPhotos(card) {
+  if (!card || !card.id) return [];
+  if (REAL_DEST_PHOTO_CACHE.has(card.id)) return REAL_DEST_PHOTO_CACHE.get(card.id);
+  try {
+    const resp = await fetch('/api/ai-plan', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: 'dest_photos', destination: card.title, localDest: card.localName || '' })
+    });
+    const j = await resp.json().catch(() => ({}));
+    const list = (resp.ok && j.ok && Array.isArray(j.photos)) ? j.photos : [];
+    REAL_DEST_PHOTO_CACHE.set(card.id, list);
+    return list;
+  } catch (_) {
+    return [];
+  }
+}
+
 function openQuickInspectSheet(card, opts = {}) {
   if (!card) return;
   const { activeMonth = null, mode = 'pick', onPrimary = null } = opts;
@@ -368,7 +387,8 @@ function openQuickInspectSheet(card, opts = {}) {
   const ti = TIER_META[card.tier];
   const ci = CAT_META[card.category];
   const activeRune = activeMonth ? AtlasEngine.getActiveRuneForMonth(card, activeMonth) : (card.runes && card.runes[0]);
-  const photos = getLocalPhotosForCard(card);
+  const userPhotos = (typeof AtlasEngine !== 'undefined' && AtlasEngine.getCardPhotos ? AtlasEngine.getCardPhotos(card.id) : [])
+    .slice(0, 6).map((url, i) => ({ url, cap: `我的实拍 #${i + 1}` }));
 
   const ov = document.createElement('div');
   ov.id = 'app-modal-overlay';
@@ -392,13 +412,11 @@ function openQuickInspectSheet(card, opts = {}) {
       <div class="hd-ritual" style="margin-top:8px;font-size:13px"><strong>推荐微仪式：</strong>${card.ritualTask}</div>
       ${card.softTags && card.softTags.length ? `<div class="hd-tags" style="margin-top:8px">${card.softTags.map(t => `<span>${t}</span>`).join('')}</div>` : ''}
       <div class="hd-gallery-block" style="margin-top:12px">
-        <div class="hd-gal-label">风物图集（点击图片放大）</div>
-        <div class="inspect-photo-grid">
-          ${photos.map(p => `
-            <figure class="hd-photo-card">
-              <img src="${p.url}" alt="${p.cap}" class="hd-local-img"/>
-              <figcaption>${p.cap}</figcaption>
-            </figure>`).join('')}
+        <div class="hd-gal-label">${userPhotos.length ? '我的旅途实拍（点击放大）' : '目的地实拍风景（点击放大）'}</div>
+        <div class="inspect-photo-grid" id="qi-real-photos">
+          ${userPhotos.length
+            ? userPhotos.map(p => `<figure class="hd-photo-card"><img src="${p.url}" alt="${p.cap}" class="hd-local-img"/><figcaption>${p.cap}</figcaption></figure>`).join('')
+            : `<div style="grid-column:1/-1;padding:24px 0;text-align:center;font-size:12.5px;color:#9fb0c9">✦ 正在拉取【${card.title}】真实高清实拍照片…</div>`}
         </div>
       </div>
       <div class="modal-footer-bar">
@@ -407,17 +425,35 @@ function openQuickInspectSheet(card, opts = {}) {
       </div>
     </div>`;
 
-  ov.addEventListener('click', e => {
-    if (e.target === ov) ov.remove();
-  });
+  const bindZoom = () => {
+    ov.querySelectorAll('.hd-local-img').forEach(img => {
+      img.onclick = e => { e.stopPropagation(); openPhotoLightbox(img.src); };
+    });
+  };
+  ov.addEventListener('click', e => { if (e.target === ov) ov.remove(); });
   ov.querySelector('#qi-x').onclick = () => ov.remove();
   ov.querySelector('#qi-back').onclick = () => ov.remove();
   const goBtn = ov.querySelector('#qi-go');
   if (goBtn) goBtn.onclick = () => { ov.remove(); onPrimary(); };
-  ov.querySelectorAll('.hd-local-img').forEach(img => {
-    img.onclick = e => { e.stopPropagation(); openPhotoLightbox(img.src); };
-  });
+  bindZoom();
   document.body.appendChild(ov);
+
+  if (!userPhotos.length) {
+    fetchRealDestPhotos(card).then(list => {
+      const box = ov.querySelector('#qi-real-photos');
+      if (!box || !document.body.contains(ov)) return;
+      if (!list.length) {
+        box.innerHTML = `<div style="grid-column:1/-1;padding:16px 0;text-align:center;font-size:12.5px;color:#94a3b8">暂未拉取到公开实拍照片，可点击出发后上传自己的旅途实拍</div>`;
+        return;
+      }
+      box.innerHTML = list.slice(0, 6).map(p => `
+        <figure class="hd-photo-card">
+          <img src="${p.url}" alt="${p.caption || card.title}" loading="lazy" class="hd-local-img"/>
+          <figcaption>${p.caption || card.title}</figcaption>
+        </figure>`).join('');
+      bindZoom();
+    });
+  }
 }
 
 /* 图鉴大图详情弹窗（电脑端左卡右控博物馆双栏 + 键盘 ←/→/空格逛展 + 手机竖屏常驻返回 & 横屏双栏） */

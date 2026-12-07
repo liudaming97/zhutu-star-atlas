@@ -176,8 +176,99 @@ function decodeHtmlEntities(s) {
     .trim();
 }
 
-async function fetchPublicGuideUrl(rawUrl) {
+/* 通过 Reddit 官方公开 .rss / .json 读取主帖与高赞评论（避免机房抓取 HTML 403） */
+async function fetchRedditPublicThread(rawUrl) {
+  try {
+    const u = new URL(rawUrl);
+    if (!/(^|\.)reddit\.com$/i.test(u.hostname) || !/\/comments\//i.test(u.pathname)) return null;
+    const basePath = u.pathname.replace(/\/+$/, '');
+    const rssUrl = `https://www.reddit.com${basePath}.rss`;
+    const ctrl = new AbortController();
+    const tm = setTimeout(() => ctrl.abort(), 6500);
+    const resp = await fetch(rssUrl, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        'Accept': 'application/atom+xml,application/xml,text/xml;q=0.9,*/*;q=0.5'
+      },
+      signal: ctrl.signal
+    }).finally(() => clearTimeout(tm));
+    if (resp.ok) {
+      const xml = await resp.text();
+      const titleM = xml.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+      const entries = [...xml.matchAll(/<content[^>]*>([\s\S]*?)<\/content>/gi)]
+        .map(m => decodeHtmlEntities(m[1]).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim())
+        .filter(t => t.length >= 12)
+        .slice(0, 14);
+      const title = titleM ? decodeHtmlEntities(titleM[1]).trim() : '';
+      const text = [title, ...entries].filter(Boolean).join('\n').slice(0, 4600);
+      if (text.length >= 80) return { status: 'ok', title, text, via: 'reddit_rss' };
+    }
+  } catch (_) {}
+  return null;
+}
+
+/* 通过开源 Jina Reader (r.jina.ai) 将公开网页转为干净 Markdown */
+async function fetchViaJinaReader(rawUrl, env) {
+  try {
+    const ctrl = new AbortController();
+    const tm = setTimeout(() => ctrl.abort(), 8500);
+    const headers = { 'Accept': 'text/plain', 'X-Return-Format': 'markdown' };
+    if (env && env.JINA_API_KEY) headers['Authorization'] = `Bearer ${env.JINA_API_KEY}`;
+    const resp = await fetch(`https://r.jina.ai/${rawUrl}`, { headers, signal: ctrl.signal }).finally(() => clearTimeout(tm));
+    if (!resp.ok) return null;
+    const md = (await resp.text()).trim();
+    if (md.length < 120) return null;
+    if (/target url returned error|you've been blocked|verify you are human|安全验证|请先登录|403 forbidden/i.test(md.slice(0, 600))) return null;
+    const titleM = md.match(/^Title:\s*(.+)$/m);
+    const title = titleM ? titleM[1].trim() : '';
+    return { status: 'ok', title, text: md.slice(0, 4800), via: 'jina_reader' };
+  } catch (_) {
+    return null;
+  }
+}
+
+/* 当直抓与 Jina 均被机房拦截时（如知乎/Reddit），用 Gemini url_context + google_search 读取该链接公开索引内容 */
+async function fetchViaGeminiUrlContext(rawUrl, ctx, destHint = '') {
+  if (!ctx || !ctx.geminiKey) return null;
+  const model = (ctx.geminiModels && ctx.geminiModels[0]) || 'gemini-3.5-flash-lite';
+  try {
+    const ctrl = new AbortController();
+    const tm = setTimeout(() => ctrl.abort(), 11000);
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+    const resp = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': ctx.geminiKey },
+      signal: ctrl.signal,
+      body: JSON.stringify({
+        contents: [{
+          role: 'user',
+          parts: [{
+            text: `Read and summarize the travel guide at this exact URL: ${rawUrl}${destHint ? ` (destination: ${destHint})` : ''}. List every specific place, attraction, restaurant, cafe, neighborhood, route, or hotel mentioned in that post or its public search index. Only include real places evidenced by the URL/search results, no fabrication.`
+          }]
+        }],
+        tools: [{ url_context: {} }, { google_search: {} }],
+        generationConfig: { temperature: 0.15, maxOutputTokens: 1200 }
+      })
+    }).finally(() => clearTimeout(tm));
+    if (!resp.ok) return null;
+    const j = await resp.json().catch(() => ({}));
+    const parts = j?.candidates?.[0]?.content?.parts || [];
+    const txt = parts.map(p => (p && p.text) || '').join('\n').trim();
+    if (txt.length >= 60 && !/cannot access|unable to access|无法访问|无法读取该链接/i.test(txt.slice(0, 180))) {
+      return { status: 'ok', title: '', text: txt.slice(0, 4500), via: 'gemini_url_context' };
+    }
+  } catch (_) {}
+  return null;
+}
+
+async function fetchPublicGuideUrl(rawUrl, ctx = null, env = null, destHint = '') {
   if (!isSafePublicUrl(rawUrl)) return { status: 'invalid', title: '', text: '' };
+  // 1. Reddit 专用公开 RSS 通道（免 403，直接带高赞评论）
+  const redditHit = await fetchRedditPublicThread(rawUrl);
+  if (redditHit) return redditHit;
+
+  // 2. 标准浏览器头直抓公开网页
+  let directRes = { status: 'error', title: '', text: '' };
   try {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 6500);
@@ -186,46 +277,52 @@ async function fetchPublicGuideUrl(rawUrl) {
       redirect: 'follow',
       signal: ctrl.signal,
       headers: {
-        'User-Agent': 'Mozilla/5.0 (compatible; ZhutuStarAtlas/1.0)',
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
         'Accept': 'text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5',
         'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8'
       }
     });
     clearTimeout(timer);
     if (!resp.ok) {
-      return { status: (resp.status === 401 || resp.status === 403 || resp.status === 429) ? 'blocked' : 'error', title: '', text: '' };
+      directRes = { status: (resp.status === 401 || resp.status === 403 || resp.status === 429) ? 'blocked' : 'error', title: '', text: '' };
+    } else {
+      const ct = (resp.headers.get('content-type') || '').toLowerCase();
+      if (ct.includes('text/') || ct.includes('html') || ct.includes('xml')) {
+        const html = (await resp.text()).slice(0, 260000);
+        const titleM = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+        const ogTitleM = html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i)
+          || html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:title["']/i);
+        const ogDescM = html.match(/<meta[^>]+property=["']og:description["'][^>]+content=["']([^"']+)["']/i)
+          || html.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']+)["']/i);
+        const title = decodeHtmlEntities((ogTitleM && ogTitleM[1]) || (titleM && titleM[1]) || '');
+        const desc = decodeHtmlEntities((ogDescM && ogDescM[1]) || '');
+        const bodyText = decodeHtmlEntities(
+          html
+            .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+            .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+            .replace(/<noscript[\s\S]*?<\/noscript>/gi, ' ')
+            .replace(/<[^>]+>/g, ' ')
+        ).slice(0, 4200);
+        const combined = [title, desc, bodyText].filter(Boolean).join('\n').trim();
+        const looksBlocked = /安全验证|旅行验证|滑动验证|验证码|访问受限|请先登录|登录后查看|Access Denied|Verify you are human|You've been blocked/i.test(title + ' ' + bodyText.slice(0, 380))
+          || (combined.length < 100 && /xiaohongshu|xhslink|zhihu|reddit/i.test(resp.url || rawUrl));
+        if (!looksBlocked && combined.length >= 120) {
+          return { status: 'ok', title, text: combined.slice(0, 4500), via: 'direct' };
+        }
+        directRes = { status: looksBlocked ? 'blocked' : 'empty', title, text: [title, desc].filter(Boolean).join('\n').slice(0, 600) };
+      }
     }
-    const ct = (resp.headers.get('content-type') || '').toLowerCase();
-    if (!ct.includes('text/') && !ct.includes('html') && !ct.includes('xml')) {
-      return { status: 'error', title: '', text: '' };
-    }
-    const html = (await resp.text()).slice(0, 260000);
-    const titleM = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-    const ogTitleM = html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i)
-      || html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:title["']/i);
-    const ogDescM = html.match(/<meta[^>]+property=["']og:description["'][^>]+content=["']([^"']+)["']/i)
-      || html.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']+)["']/i);
-    const title = decodeHtmlEntities((ogTitleM && ogTitleM[1]) || (titleM && titleM[1]) || '');
-    const desc = decodeHtmlEntities((ogDescM && ogDescM[1]) || '');
+  } catch (_) {}
 
-    const bodyText = decodeHtmlEntities(
-      html
-        .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-        .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-        .replace(/<noscript[\s\S]*?<\/noscript>/gi, ' ')
-        .replace(/<[^>]+>/g, ' ')
-    ).slice(0, 4200);
+  // 3. 开源 Jina Reader Markdown 通道兜底（对普通/JS渲染游记站极稳）
+  const jinaHit = await fetchViaJinaReader(rawUrl, env);
+  if (jinaHit) return jinaHit;
 
-    const combined = [title, desc, bodyText].filter(Boolean).join('\n').trim();
-    const looksBlocked = /安全验证|滑动验证|验证码|访问受限|请先登录|登录后查看|Access Denied|Verify you are human/i.test(title + ' ' + bodyText.slice(0, 320))
-      || (combined.length < 70 && /xiaohongshu|xhslink/i.test(resp.url || rawUrl));
-    if (looksBlocked) {
-      return { status: 'blocked', title, text: [title, desc].filter(Boolean).join('\n').slice(0, 600) };
-    }
-    return { status: 'ok', title, text: combined.slice(0, 4500) };
-  } catch (_) {
-    return { status: 'error', title: '', text: '' };
-  }
+  // 4. Gemini url_context + google_search 公开索引兜底（解决知乎/Reddit机房403）
+  const geminiHit = await fetchViaGeminiUrlContext(rawUrl, ctx, destHint);
+  if (geminiHit) return geminiHit;
+
+  return directRes;
 }
 
 function extractOpenAIText(payload) {
@@ -663,7 +760,7 @@ async function enrichGuideMeta(item) {
   const needMeta = isBareTitle || !item.snippet;
   if (!needMeta) return item;
 
-  const badTitleRe = /just a moment|attention required|access denied|forbidden|403|404|not found|robot|captcha|verify you are human|安全验证|访问受限|登录|请先登录|reddit - dive into anything|reddit - the heart of the internet/i;
+  const badTitleRe = /just a moment|attention required|access denied|forbidden|403|404|not found|robot|captcha|verify you are human|安全验证|旅行验证|携程旅行验证|安全校验|身份验证|访问受限|登录|请先登录|reddit - dive into anything|reddit - the heart of the internet/i;
   let fetchedTitle = '';
   let fetchedDesc = '';
   try {
@@ -984,15 +1081,16 @@ export async function onRequestPost({ request, env }) {
   const apiKey = engineCtx;
   const models = engineCtx.geminiModels;
 
-  // 1. 轻聊向导模式（玑衡）
+  // 1. 轻聊向导模式（玑衡：精简实用，聚焦核心玩法与出行规划，零无关客套）
   if (body.mode === 'chat') {
     const q = String(body.message || '').trim().slice(0, 300);
     if (!q) return jsonResp({ ok: false, msg: '请输入问题' }, 400);
-    const chatPrompt = `你是《铸途星图》的内置向导器灵「玑衡」（一枚沉静博学、带点大航海浪漫气质的鎏金浑天星仪）。请用简体中文、简练直接（≤120字，禁止客套废话）回答行者的问题。
-行者状态：${String(body.context || '').slice(0, 400)}
-行者提问：${q}`;
-    const res = await callGeminiWithFallback(apiKey, models, chatPrompt, { expectJson: false, temperature: 0.72, maxTokens: 420 });
-    if (!res.ok) return jsonResp({ ok: false, msg: `玑衡传讯受阻：${res.err}` }, res.authError ? 401 : 502);
+    const chatPrompt = `你是《铸途星图》的内置玩法与出行助手。直接、简练、实用地用简体中文回答用户问题（≤110字）。
+要求：只回答与本应用核心玩法（抽卡/定制池、三步筹划、搜游记导地点、多日路线与换宿、定稿图纸导出、旅途打卡点亮）或当前目的地实用建议直接相关的内容；不要角色扮演、不要讲闲话或寒暄、不要生成无关扩展。
+当前状态：${String(body.context || '').slice(0, 400)}
+用户问题：${q}`;
+    const res = await callGeminiWithFallback(apiKey, models, chatPrompt, { expectJson: false, temperature: 0.35, maxTokens: 320, preferFast: true });
+    if (!res.ok) return jsonResp({ ok: false, msg: `回答暂时受阻：${res.err}` }, res.authError ? 401 : 502);
     return jsonResp({ ok: true, model: res.model, reply: res.text });
   }
 
@@ -1025,13 +1123,17 @@ export async function onRequestPost({ request, env }) {
 【铁律】
 1. ${isOverseas ? '海外当地语言优先：请优先基于当地官方语言/通用英文检索真实 POI，localName 必填精确当地官方原名（带城镇名防重名，如 "First Cliff Walk, Grindelwald"、"Staubbach Falls, Lauterbrunnen"），mapQuery 必须直接填当地外语原名，中文 name 仅作简洁展示译名！' : '真实 > 完善 > 丰富：每一个 name 必须是真实存在、能在高德地图直接搜到确切位置的具体专有名词。'}
 2. 严禁病句与虚词：name 必须是 ≤12 字的纯专有名词，绝对禁止出现“清晨/上午/午后/傍晚/乘/驱车/前往/俯瞰/打卡”等时间词、动词或长句描述，禁止“顶级博物馆”“核心街区”“标志性地标”“网红餐厅”“自由漫步”等泛指词！
-3. ${focusCat ? `定向精准：全部结果必须严格属于【${focusCat}】品类（4–7 个真实口碑地点即可，宁缺毋滥，绝不塞入其他品类凑数）。` : '五大类均衡覆盖：请合理覆盖「观光参观」「美食饮品」「运动户外」「购物娱乐」「休闲放松」五大类真实地点（至少 35% 非传统景区生活体验）。'}
+3. ${focusCat ? `定向精准：全部结果必须严格属于【${focusCat}】品类（4–7 个真实高价值口碑地点即可，宁缺毋滥，绝不塞入其他品类凑数）。` : '五大类均衡覆盖：请合理覆盖「观光参观」「美食饮品」「运动户外」「购物娱乐」「休闲放松」五大类真实地点（至少 35% 非传统景区生活体验）。'}
+3.5 【餐厅与休闲娱乐品质门槛（严禁充数普通店）】：
+- 涉及「美食饮品」：只推荐**当地公认代表性老字号、米其林/必比登/黑珍珠/Tabelog高分馆、或有明确招牌菜与风味辨识度的特色独立馆/咖啡馆/夜市名摊**；**严禁**推荐无特色的常规普通饭店、全国通用连锁快餐或纯商场大众餐饮！
+- 涉及「休闲放松 / 购物娱乐」：只推荐**真正有当地特色与质感记忆点的体验**（如特色天然温泉/私汤汤泉 SPA、古宅茶馆、高空/临海景观露台、独立买手/手工艺街区、特色Livehouse或剧场）；**严禁**推荐普通足疗店、普通连锁影院或千篇一律的商业广场。
+- 每个地点必须用 why 字段给出 ≤18 字的具体招牌菜/独特体验亮点（如“百年老字号蟹黄面”“悬崖海景天然硫磺私汤”），绝不写空泛夸赞！
 4. 精力分（stamina 1~6）：1=轻松咖啡/按摩/短逛；2=美食/购物/街区漫步；3=核心观光/博物馆/运动场馆；4=半日深度游；5~6=远郊、跳岛、跨市全日行程（此时 isRemote 必须为 true）。
 5. 宁缺毋滥：确定几个输出几个（常规 7–10 个，小众地 3–4 个也绝不凑数）。排除已存在：${existing.length ? existing.join('、') : '无'}
-6. 酒店=${body.hotel || '未定'}（${body.stayOrder === 'hotel_first' && body.hotel ? `用户已确定住【${body.hotel}】，请优先围绕该酒店周边与顺路通勤半径出卡` : '先定行程后定住宿，无需受单一酒店限制'}）；同行=${body.companions || '未定'}；偏好=${userNote || '经典地标与非景点体验兼顾'}。
+6. 酒店=${body.hotel || '未定'}（${body.stayOrder === 'hotel_first' && body.hotel ? `用户已确定住【${body.hotel}】，请优先围绕该酒店周边与顺路通勤半径出卡` : '先定行程后定住宿，无需受单一酒店限制'}）；同行=${body.companions || '未定'}；偏好=${userNote || '经典地标与高质感在地体验兼顾'}。
 
 严格只输出合法 JSON（无 Markdown 代码块，字段值内禁用未转义双引号）：
-{"places":[{"name":"纯地名(中文≤12字，禁用时间词与动词)","localName":"海外必填当地官方外语/英文精确名(含城镇名)，国内留空","area":"具体片区/街道","mapQuery":"地图精确搜索词(海外必填纯外语原名)","lat":35.01,"lng":135.76,"duration":"建议耗时","cat":"观光参观|美食饮品|运动户外|购物娱乐|休闲放松","stamina":2,"isRemote":false,"remoteTip":"若isRemote为true简述往返交通耗时否则留空","bookTip":"免预约|建议提前预约|需抢票"}]}`;
+{"places":[{"name":"纯地名(中文≤12字，禁用时间词与动词)","localName":"海外必填当地官方外语/英文精确名(含城镇名)，国内留空","area":"具体片区/街道","mapQuery":"地图精确搜索词(海外必填纯外语原名)","why":"≤18字具体招牌菜/必体验亮点","lat":35.01,"lng":135.76,"duration":"建议耗时","cat":"观光参观|美食饮品|运动户外|购物娱乐|休闲放松","stamina":2,"isRemote":false,"remoteTip":"若isRemote为true简述往返交通耗时否则留空","bookTip":"免预约|建议提前预约|需抢票"}]}`;
 
     const res = await callGeminiWithFallback(apiKey, models, deckPrompt, {
       expectJson: true,
@@ -1677,9 +1779,9 @@ ${compactLines}
     }
 
     const urlMatch = rawText.match(/https?:\/\/[^\s<>"'）)，。！？]+/i);
-    let urlInfo = { status: 'none', title: '', text: '' };
+    let urlInfo = { status: 'none', title: '', text: '', via: '' };
     if (urlMatch) {
-      urlInfo = await fetchPublicGuideUrl(urlMatch[0]);
+      urlInfo = await fetchPublicGuideUrl(urlMatch[0], apiKey, env, dest);
     }
     const textWithoutUrl = rawText.replace(/https?:\/\/[^\s<>"'）)，。！？]+/gi, '').trim();
     const hasUsableText = textWithoutUrl.length >= 12 || (urlInfo.status === 'ok' && urlInfo.text.length >= 40) || urlInfo.text.length >= 50;
@@ -1761,6 +1863,115 @@ ${sourceBlocks}
       urlTitle: urlInfo.title || '',
       sourceNote: String((res.parsed && res.parsed.sourceNote) || '').trim()
     });
+  }
+
+  // 3.85 徒步 / 自驾 / 大区域自然风光多日专题路线模式（输出整条路线途经点、逐日路段与沿途换宿/营地建议）
+  if (body.mode === 'route_expedition') {
+    const dest = String(body.destination || '').trim();
+    if (!dest) return jsonResp({ ok: false, msg: '缺少目的地名称' }, 400);
+    const localDest = String(body.localDest || '').trim();
+    const isOverseas = Boolean(body.isOverseas || localDest);
+    const destLabel = isOverseas && localDest ? `${localDest}（中文参考：${dest}）` : dest;
+    const styleKey = String(body.routeStyle || 'scenic').trim(); // 'trek' | 'roadtrip' | 'scenic'
+    const styleLabel = styleKey === 'trek' ? '多日徒步/重装或轻装山野路线（含营地/山屋换宿）' : (styleKey === 'roadtrip' ? '多日自驾公路环线（含沿途城镇换宿与观景驿站）' : '大区域自然风光连贯环线（含分段核心节点与沿途换宿）');
+    const spanDays = Math.max(2, Math.min(10, Number(body.spanDays || body.days) || 4));
+    const userNote = String(body.userNote || '').trim();
+    const routePrompt = `你是资深户外路线与自驾地理规划师。请为【${destLabel}】设计 1–2 条最经典、真实可落地执行的【${styleLabel}】（建议跨度约 ${spanDays} 天，特别要求：${userNote || '经典高光与沿途换宿合理衔接'}）。
+【硬标准】
+1. 必须是真实存在的经典路线（如巴塔哥尼亚百内W线、加州一号公路、川西小环线、冰岛南岸环线、熊野古道中边路、雨崩徒步等），绝不编造虚构地名。
+2. 每条路线必须按地理先后顺序列出 4–8 个真实途经核心节点（stops），并明确给出每段跨天安排（dayOffset: 1..N）及对应夜晚的真实换宿/营地/山屋/小镇（stayName，含精确地名便于地图定位）。
+3. ${isOverseas ? '海外目的地所有节点与换宿地点的 localName 必填精确当地外语/英文名（带国家/地区防重名）。' : '国内目的地 localName 留空。'}
+严格只输出合法 JSON（无 Markdown 代码块）：
+{"routes":[{"name":"路线名(如百内W线东向西徒步/冰岛南岸冰川自驾)","style":"${styleKey}","spanDays":${spanDays},"distanceTip":"总里程/累计爬升或车程(如约76km徒步/约680km自驾)","summary":"≤36字路线核心亮点与季节提示","stops":[{"dayOffset":1,"name":"节点纯地名(≤12字)","localName":"海外外语精确名","role":"起点|营地|垭口|观景台|驿站|终点","lat":0,"lng":0,"note":"≤24字当日路段与看点","stayName":"当晚住宿/营地/小镇真实名(最后一天可留空)","stayLocalName":"海外换宿外语名","stayType":"营地|山屋|小镇酒店|民宿"}]}]}`;
+
+    const res = await callGeminiWithFallback(apiKey, models, routePrompt, {
+      expectJson: true,
+      arrayKey: 'routes',
+      validate: d => Boolean(d && Array.isArray(d.routes) && d.routes.length > 0),
+      temperature: 0.3,
+      maxTokens: 3200,
+      timeoutMs: 28000,
+      preferFast: true
+    });
+    if (!res.ok) return jsonResp({ ok: false, msg: `专题路线生成失败：${res.err}` }, res.authError ? 401 : 502);
+
+    const cLat = Number(body.centerLat), cLng = Number(body.centerLng);
+    const hasCenter = Number.isFinite(cLat) && Number.isFinite(cLng);
+    const routes = [];
+    for (const rt of (res.parsed.routes || []).slice(0, 2)) {
+      const rawStops = Array.isArray(rt.stops) ? rt.stops.filter(s => s && s.name).slice(0, 10) : [];
+      if (!rawStops.length) continue;
+      let verifiedStops = rawStops;
+      if (hasCenter) {
+        const geoRes = await verifyPlacesGeoBatch(
+          rawStops.map(s => ({ name: String(s.name).trim(), localName: String(s.localName || '').trim(), mapQuery: String(s.localName || s.name).trim(), isRemote: true })),
+          { dest, localDest, isOverseas, centerLat: cLat, centerLng: cLng, geoRadiusDeg: Math.max(Number(body.geoRadiusDeg) || 2.5, 3.0) },
+          env
+        );
+        verifiedStops = rawStops.map(s => {
+          const nm = String(s.name).trim();
+          const hit = geoRes.resultMap.get(nm);
+          if (hit) return { ...s, lat: hit.lat, lng: hit.lng, coordSys: hit.coordSys, geoSrc: hit.src };
+          const aiLat = Number(s.lat), aiLng = Number(s.lng);
+          const chk = geoRes.checkCoord(aiLat, aiLng, true);
+          if (chk.ok) return { ...s, lat: aiLat, lng: aiLng, coordSys: 'wgs84', geoSrc: 'ai_approx' };
+          return { ...s, lat: null, lng: null, coordSys: 'wgs84', geoSrc: 'unverified' };
+        });
+      }
+      routes.push({
+        name: String(rt.name || `${dest}专题路线`).trim().slice(0, 28),
+        style: String(rt.style || styleKey),
+        spanDays: Math.max(2, Math.min(10, Number(rt.spanDays) || spanDays)),
+        distanceTip: String(rt.distanceTip || '').trim().slice(0, 32),
+        summary: String(rt.summary || '').trim().slice(0, 64),
+        stops: verifiedStops
+      });
+    }
+    return jsonResp({ ok: true, model: res.model, routes });
+  }
+
+  // 3.88 目的地真实风景实拍图集（Wikimedia Commons 公开高清实拍，零示意图）
+  if (body.mode === 'dest_photos') {
+    const dest = String(body.destination || '').trim();
+    const localDest = String(body.localDest || '').trim();
+    const q = (localDest || dest).replace(/[（(][^）)]*[）)]/g, '').trim();
+    if (!q) return jsonResp({ ok: false, photos: [] }, 400);
+    const badPhotoRe = /map|flag|coat[_ ]of[_ ]arms|logo|emblem|seal|icon|locator|diagram|chart|portrait|passport|stamp|blank|outline|vector|\.svg$/i;
+    const queries = [...new Set([
+      localDest ? `${localDest.split(',')[0].trim()} landscape` : `${dest} 风景`,
+      localDest ? localDest.split(',')[0].trim() : dest
+    ])].filter(Boolean);
+    const photos = [];
+    const seen = new Set();
+    for (const sq of queries) {
+      if (photos.length >= 6) break;
+      try {
+        const ctrl = new AbortController();
+        const tm = setTimeout(() => ctrl.abort(), 5500);
+        const u = `https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6&gsrlimit=12&gsrsearch=${encodeURIComponent(sq)}&prop=imageinfo&iiprop=url|size|mime&iiurlwidth=960`;
+        const r = await fetch(u, { headers: { 'User-Agent': 'ZhutuStarAtlas/1.0 (https://zhutu-star-atlas.pages.dev)' }, signal: ctrl.signal }).finally(() => clearTimeout(tm));
+        if (!r.ok) continue;
+        const j = await r.json().catch(() => ({}));
+        const pages = Object.values(j?.query?.pages || {});
+        for (const p of pages) {
+          const title = String(p?.title || '');
+          const info = p?.imageinfo?.[0];
+          if (!info || !info.thumburl) continue;
+          const mime = String(info.mime || '').toLowerCase();
+          if (!mime.includes('jpeg') && !mime.includes('jpg') && !mime.includes('webp') && !mime.includes('png')) continue;
+          if (badPhotoRe.test(title) || badPhotoRe.test(info.url || '')) continue;
+          if ((info.width || 0) < 600 || (info.height || 0) < 350) continue;
+          const ratio = (info.width || 1) / Math.max(1, info.height || 1);
+          if (ratio < 0.7 || ratio > 2.6) continue;
+          if (seen.has(info.thumburl)) continue;
+          seen.add(info.thumburl);
+          const cleanCap = title.replace(/^File:/i, '').replace(/\.[a-z0-9]+$/i, '').replace(/[_-]+/g, ' ').trim().slice(0, 48);
+          photos.push({ url: info.thumburl, fullUrl: info.url || info.thumburl, caption: cleanCap, credit: 'Wikimedia Commons' });
+          if (photos.length >= 6) break;
+        }
+      } catch (_) {}
+    }
+    return jsonResp({ ok: true, photos });
   }
 
   // 4. 整套按日排程模式

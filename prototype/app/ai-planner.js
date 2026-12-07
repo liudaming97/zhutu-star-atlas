@@ -3,6 +3,17 @@ const AIPlanner = (() => {
   const KEY_STORE = 'zhutu_user_gemini_key_v1';
   const PREF_CHIPS = ['地道美食探店', '绝美出片机位', '小众避人流', '慢节奏咖啡散步', '博物馆与在地文化', '夜景与微醺'];
 
+  // 接收自用 Chrome 采集器通过 #clip= 传入的攻略正文（启动时自动捕获并暂存）
+  try {
+    if (typeof location !== 'undefined' && location.hash && location.hash.startsWith('#clip=')) {
+      const decoded = decodeURIComponent(location.hash.slice(6)).trim();
+      if (decoded) {
+        sessionStorage.setItem('zhutu_pending_clip', decoded);
+        if (history && history.replaceState) history.replaceState(null, '', location.pathname + location.search);
+      }
+    }
+  } catch (_) {}
+
   function escHtml(s) {
     return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
@@ -840,6 +851,7 @@ const AIPlanner = (() => {
               geoSrc: String(p.geoSrc || 'ai_approx'),
               duration: String(p.duration || '').trim(),
               cat: String(p.cat || '地点').trim(),
+              why: String(p.why || '').trim(),
               stamina: inferStamina({ ...p, isRemote: isRem }),
               isRemote: isRem,
               remoteTip: String(p.remoteTip || (isRem ? '涉及远郊/跳岛/跨市交通，通常单日仅建议排 1 个' : '')).trim(),
@@ -924,7 +936,10 @@ const AIPlanner = (() => {
                   ${guidesLoading ? '🔍 检索中...' : (guides.length ? '↻ 换一批游记' : '🔍 搜真实游记')}
                 </button>
               </div>
-              <div style="font-size:11.5px;color:#a89f8e;margin-top:6px">实时联网检索公开游记原帖：可先点「查看原文」细读，满意后一键把攻略里的真实地点提取进地图</div>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:6px">
+                <span style="font-size:11.5px;color:#a89f8e">实测公开游记：可看原文后一键提取地点入图</span>
+                <a class="ws-ms-link" href="https://www.xiaohongshu.com/search_result?keyword=${encodeURIComponent(`${card.title} ${ws.days || 3}天 ${guideAngle || '攻略'}`.trim())}" target="_blank" rel="noopener noreferrer" style="padding:3px 9px;font-size:11.5px;color:#fda4af;border-color:rgba(251,113,133,.4)">📕 去小红书搜同款 →</a>
+              </div>
             </div>
             ${guidesErr ? `
               <div class="ai-err-box" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
@@ -974,6 +989,7 @@ const AIPlanner = (() => {
                       <span class="ai-cand-chk">${p._picked ? '✓ 已选' : '＋ 选入'}</span>
                     </div>
                     <div class="ai-cand-title">${escHtml(p.name)}</div>
+                    ${p.why ? `<div class="ai-cand-why" style="font-size:11.5px;color:#fde68a;line-height:1.35">${escHtml(p.why)}</div>` : ''}
                     ${p.area ? `<div class="ai-cand-area">📍 ${escHtml(p.area)}</div>` : ''}
                     ${p.isRemote ? `<div style="font-size:11px;color:#fda4af;background:rgba(244,63,94,0.14);border:1px solid rgba(244,63,94,0.34);padding:2px 6px;border-radius:5px">⚠ 远郊/跨市：${escHtml(p.remoteTip || '通常单日仅排 1 个')}</div>` : ''}
                     <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-top:auto;padding-top:4px">
@@ -1377,6 +1393,10 @@ const AIPlanner = (() => {
     if (old) old.remove();
 
     let rawText = '';
+    try {
+      const pendingClip = sessionStorage.getItem('zhutu_pending_clip') || '';
+      if (pendingClip) { rawText = pendingClip; sessionStorage.removeItem('zhutu_pending_clip'); }
+    } catch (_) {}
     let images = []; // [{ base64, name }]
     let loading = false;
     let errMsg = '';
@@ -1479,7 +1499,8 @@ const AIPlanner = (() => {
             <textarea id="gi-text" rows="5" class="arc-input" placeholder="输入想去的地点、粘贴小红书口令 / 攻略链接或游记文字，AI 自动提取地点与坐标...">${escHtml(rawText)}</textarea>
             <div class="gi-bar">
               <input type="file" id="gi-file" accept="image/*" multiple hidden/>
-              <button type="button" class="ws-btn-gold-outline" id="gi-add-img" style="padding:7px 13px;font-size:13px" ${images.length >= 3 || loading ? 'disabled' : ''}>📷 导入图片 (${images.length}/3)</button>
+              <button type="button" class="ws-btn-gold-outline" id="gi-add-img" style="padding:7px 13px;font-size:13px" ${images.length >= 3 || loading ? 'disabled' : ''}>📷 传截图 (${images.length}/3)</button>
+              <button type="button" class="mini-btn" id="gi-paste-clip" style="padding:7px 11px;font-size:12.5px" ${loading ? 'disabled' : ''}>📋 粘贴剪贴板</button>
               <button type="button" class="craft-btn craft-gold" id="gi-run" style="margin-left:auto;padding:8px 18px;min-height:40px;font-size:13.5px" ${loading ? 'disabled' : ''}>
                 ${loading ? '✦ 识别提取中...' : (places.length ? '↻ 重新提取' : '✦ AI 自动提取')}
               </button>
@@ -1538,7 +1559,31 @@ const AIPlanner = (() => {
       ov.querySelector('#gi-x').onclick = close;
       ov.querySelector('#gi-close').onclick = close;
       const ta = ov.querySelector('#gi-text');
-      if (ta) ta.oninput = e => { rawText = e.target.value; };
+      if (ta) {
+        ta.oninput = e => { rawText = e.target.value; };
+        ta.onpaste = async e => {
+          const items = Array.from((e.clipboardData && e.clipboardData.items) || []);
+          const imgItems = items.filter(it => it.type && it.type.startsWith('image/')).slice(0, Math.max(0, 3 - images.length));
+          if (!imgItems.length) return;
+          e.preventDefault();
+          for (const it of imgItems) {
+            const f = it.getAsFile();
+            if (!f) continue;
+            try { images.push({ base64: await compressGuideImage(f, 1280), name: 'clip.jpg' }); } catch (_) {}
+          }
+          render();
+        };
+      }
+      const pasteBtn = ov.querySelector('#gi-paste-clip');
+      if (pasteBtn) pasteBtn.onclick = async () => {
+        try {
+          const t = await navigator.clipboard.readText();
+          if (t && t.trim()) { rawText = t.trim(); render(); }
+          else if (typeof showToast === 'function') showToast('剪贴板为空');
+        } catch (_) {
+          if (typeof showToast === 'function') showToast('请直接在输入框长按粘贴或按 Ctrl+V');
+        }
+      };
       const fileInp = ov.querySelector('#gi-file');
       const addImgBtn = ov.querySelector('#gi-add-img');
       if (addImgBtn && fileInp) {
@@ -2011,5 +2056,30 @@ const AIPlanner = (() => {
     return j;
   }
 
-  return { openModal, openBookingParserModal, openPlaceDeckModal, openStayRecommendModal, openTransportRecommendModal, openGuideImportModal, openEntryRefineModal, fetchStayCandidates, fetchSmartChecklist, fetchSemanticPool, buildMapSearchUrl };
+  async function fetchRouteExpedition({ card, ws, routeStyle = 'scenic', spanDays = 4, userNote = '' }) {
+    const resp = await fetchWithTimeout('/api/ai-plan', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        mode: 'route_expedition',
+        destination: card.title,
+        localDest: card.localName || '',
+        isOverseas: card.regionId !== 'china',
+        centerLat: card.lat,
+        centerLng: card.lng,
+        geoRadiusDeg: card.geoRadiusDeg || 2.5,
+        routeStyle,
+        spanDays: Math.max(2, Math.min(Number(ws && ws.days) || 4, Number(spanDays) || 4)),
+        userNote,
+        apiKey: getSavedKey() || undefined
+      })
+    }, 36000);
+    const j = await resp.json().catch(() => ({}));
+    if (!resp.ok || !j.ok || !Array.isArray(j.routes)) {
+      throw new Error((j && j.msg) || `专题路线生成失败 (${resp.status})`);
+    }
+    return j;
+  }
+
+  return { openModal, openBookingParserModal, openPlaceDeckModal, openStayRecommendModal, openTransportRecommendModal, openGuideImportModal, openEntryRefineModal, fetchStayCandidates, fetchSmartChecklist, fetchSemanticPool, fetchRouteExpedition, buildMapSearchUrl };
 })();

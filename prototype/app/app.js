@@ -5,6 +5,9 @@ const UI = {
   atlasDensity: (typeof localStorage !== 'undefined' && localStorage.getItem('zhutu_atlas_density')) || 'showcase', // 'showcase' | 'compact'
   pwaPrompt: null,
   pendingDrawFocusIdx: null,
+  drawCompareMap: false,
+  drawFocusIdx: 0,
+  _drawCompareLeaflet: null,
   drawFilter: {
     poolKey: 'stone',
     month: new Date().getMonth() + 1,
@@ -227,8 +230,53 @@ function renderDrawStage(root) {
     const isSeasonalDraft = (s.draft.filterCfg && s.draft.filterCfg.poolKey === 'seasonal') || f.poolKey === 'seasonal';
     const isCustomDraft = s.draft.filterCfg && s.draft.filterCfg.poolKey === 'custom';
     const customReasonMap = new Map((UI.customPool.picks || []).map(p => [p.id, p.reason]));
-    bodyHtml = `
-      ${isCustomDraft ? `<div style="margin-bottom:10px;display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap"><span class="seg-pill on">✨ ${UI.customPool.poolTitle || '定制池'} · 随机 3 选 1</span><button type="button" class="seg-pill" id="btn-back-custom-grid">← 返回定制池全览</button></div>` : ''}
+    const viewSwitchBar = `
+      <div style="margin-bottom:10px;display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap">
+        ${isCustomDraft ? `<span class="seg-pill on">✨ ${UI.customPool.poolTitle || '定制池'}</span><button type="button" class="seg-pill" id="btn-back-custom-grid">← 返回定制池</button>` : ''}
+        <div class="ws-mode-switch" role="tablist">
+          <button type="button" class="ws-mode-btn ${!UI.drawCompareMap ? 'on' : ''}" data-draw-view="cards">🃏 大卡视角</button>
+          <button type="button" class="ws-mode-btn is-final ${UI.drawCompareMap ? 'on' : ''}" data-draw-view="map">🗺 地图对比位置</button>
+        </div>
+      </div>`;
+    const slotCols = ['#2dd4bf', '#f59e0b', '#38bdf8'];
+    bodyHtml = UI.drawCompareMap ? `
+      ${viewSwitchBar}
+      <div class="draw-compare-shell">
+        <div class="draw-mini-list">
+          ${s.draft.options.map((opt, idx) => {
+            const card = AtlasEngine.getCard(opt.cardId);
+            const ti = TIER_META[card.tier] || TIER_META.stone;
+            const activeRune = AtlasEngine.getActiveRuneForMonth(card, dMonth);
+            const thumb = (typeof getThumbArtUrl === 'function' ? getThumbArtUrl(card, isSeasonalDraft && activeRune ? activeRune.id : null) : getCardArtUrl(card, null));
+            const cReason = isCustomDraft ? (customReasonMap.get(card.id) || '') : '';
+            const colC = slotCols[idx % slotCols.length];
+            return `
+              <div class="draw-mini-card ${UI.drawFocusIdx === idx ? 'on' : ''}" data-dc-focus="${idx}">
+                <img src="${thumb}" alt="${card.title}"/>
+                <div style="min-width:0;flex:1;text-align:left">
+                  <div style="display:flex;align-items:center;gap:6px">
+                    <span style="display:inline-flex;width:20px;height:20px;align-items:center;justify-content:center;border-radius:50%;background:${colC};color:#09101d;font-weight:800;font-size:12px">${idx + 1}</span>
+                    <strong style="color:#fff6e2;font-size:14.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${card.title}</strong>
+                  </div>
+                  <div style="font-size:11.5px;color:#9cf5df;margin-top:3px">${ti.short} ${'✦'.repeat(card.stars)} · ${card.travelHours.toFixed(1)}h · ${card.minDays}天 · ¥${card.budgetCNY.toLocaleString()}</div>
+                  ${cReason ? `<div style="font-size:11px;color:#fde68a;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${cReason}</div>` : ''}
+                  <div style="display:flex;gap:6px;margin-top:6px">
+                    <button type="button" class="mini-btn on" data-selfpick-card="${card.id}" style="padding:3px 9px;font-size:11.5px">✦ 选定</button>
+                    <button type="button" class="mini-btn" data-inspect-card="${card.id}" data-inspect-month="${dMonth}" data-inspect-mode="pick" style="padding:3px 8px;font-size:11.5px">详情</button>
+                    <button type="button" class="mini-btn" data-reroll="${idx}" ${opt.rerolled ? 'disabled' : ''} style="padding:3px 8px;font-size:11.5px">${opt.rerolled ? '已换' : '↻ 换'}</button>
+                  </div>
+                </div>
+              </div>`;
+          }).join('')}
+        </div>
+        <div class="draw-compare-map" id="draw-compare-map"></div>
+      </div>
+      <div style="margin-top:12px">
+        <button class="craft-btn craft-bronze" id="btn-recast" style="min-width:240px">
+          ${iconSpan('reroll')}<span>重铸星盘（余 ${s.tokens.recast}）</span>
+        </button>
+      </div>` : `
+      ${viewSwitchBar}
       <div class="grand-cards-row">
         ${s.draft.options.map((opt, idx) => {
           const card = AtlasEngine.getCard(opt.cardId);
@@ -558,6 +606,60 @@ function renderDrawStage(root) {
     showToast('星盘重铸完毕');
     renderApp();
   };
+  root.querySelectorAll('[data-draw-view]').forEach(b => {
+    b.onclick = () => {
+      UI.drawCompareMap = b.dataset.drawView === 'map';
+      renderApp();
+    };
+  });
+  if (UI._drawCompareLeaflet) { try { UI._drawCompareLeaflet.remove(); } catch (_) {} UI._drawCompareLeaflet = null; }
+  const dcMapEl = root.querySelector('#draw-compare-map');
+  if (UI.drawCompareMap && dcMapEl && s.draft && s.draft.options && typeof L !== 'undefined') {
+    const slotCols = ['#2dd4bf', '#f59e0b', '#38bdf8'];
+    const orig = [31.23, 121.47];
+    const map = L.map(dcMapEl, { zoomControl: true, attributionControl: false, worldCopyJump: true });
+    UI._drawCompareLeaflet = map;
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', { maxZoom: 18, subdomains: 'abcd' }).addTo(map);
+    const pts = [orig];
+    L.circleMarker(orig, { radius: 6, color: '#ffffff', weight: 2, fillColor: '#ef4444', fillOpacity: 0.95 })
+      .bindTooltip('出发地 · 上海', { direction: 'top' }).addTo(map);
+    const markers = [];
+    s.draft.options.forEach((opt, idx) => {
+      const c = AtlasEngine.getCard(opt.cardId);
+      if (!c || !Number.isFinite(c.lat) || !Number.isFinite(c.lng)) return;
+      const pt = [c.lat, c.lng];
+      pts.push(pt);
+      const colC = slotCols[idx % slotCols.length];
+      L.polyline([orig, pt], { color: colC, weight: 2.2, opacity: 0.72, dashArray: '6 6' }).addTo(map);
+      const ic = L.divIcon({
+        className: 'rm-pin-host',
+        html: `<div class="rm-pin-wrap"><div class="rm-pin" style="background:${colC};color:#09101d;font-weight:800;border-color:#fff">${idx + 1}</div><span class="rm-pin-lbl" style="border-left:3px solid ${colC}">${c.title} · ${c.travelHours.toFixed(1)}h</span></div>`,
+        iconSize: [28, 28], iconAnchor: [14, 14]
+      });
+      const mk = L.marker(pt, { icon: ic, zIndexOffset: 200 + idx * 10 })
+        .bindPopup(`<div class="rm-pop"><strong>${idx + 1}. ${c.title}</strong><span>${c.travelHours.toFixed(1)}h · 建议 ${c.minDays}天 · ¥${c.budgetCNY.toLocaleString()}</span></div>`)
+        .addTo(map);
+      mk.on('click', () => {
+        UI.drawFocusIdx = idx;
+        root.querySelectorAll('[data-dc-focus]').forEach(el => el.classList.toggle('on', Number(el.dataset.dcFocus) === idx));
+      });
+      markers[idx] = { mk, pt };
+    });
+    if (pts.length >= 2) map.fitBounds(pts, { padding: [44, 44], maxZoom: 7 });
+    else map.setView(orig, 4);
+    setTimeout(() => { try { map.invalidateSize(); } catch (_) {} }, 120);
+    root.querySelectorAll('[data-dc-focus]').forEach(el => {
+      el.onclick = e => {
+        if (e.target.closest('button')) return;
+        const idx = Number(el.dataset.dcFocus);
+        UI.drawFocusIdx = idx;
+        root.querySelectorAll('[data-dc-focus]').forEach(x => x.classList.toggle('on', Number(x.dataset.dcFocus) === idx));
+        const hit = markers[idx];
+        if (hit) { map.flyTo(hit.pt, Math.max(map.getZoom(), 5), { duration: 0.55 }); hit.mk.openPopup(); }
+      };
+    });
+  }
+
   root.querySelectorAll('[data-reroll]').forEach(b => b.onclick = () => {
     const idx = Number(b.dataset.reroll);
     const res = AtlasEngine.rerollSlot(idx);

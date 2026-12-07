@@ -269,35 +269,114 @@ const TripGuideExport = (() => {
     return lines.length ? lines : [''];
   }
 
-  /* 在 Canvas 上绘制单日专属真实等比经纬度路线图面板 */
-  function drawDayMapPanel(ctx, x, y, w, h, dl, data) {
+  /* 经纬度 -> Web Mercator 像素坐标，并并发拉取同源真实地图瓦片（国内高德中文街道 / 海外 Carto Voyager），彻底告别黑底 */
+  function mercX(lng, z) { return ((lng + 180) / 360) * 256 * Math.pow(2, z); }
+  function mercY(lat, z) {
+    const cl = Math.max(-85.05, Math.min(85.05, lat));
+    const r = cl * Math.PI / 180;
+    return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * 256 * Math.pow(2, z);
+  }
+  function loadTileImg(url) {
+    return new Promise(resolve => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      const tm = setTimeout(() => resolve(null), 4200);
+      img.onload = () => { clearTimeout(tm); resolve(img); };
+      img.onerror = () => { clearTimeout(tm); resolve(null); };
+      img.src = url;
+    });
+  }
+
+  async function drawRealMapTiles(ctx, x, y, w, h, pts, isOverseas) {
+    const padL = 44, padR = 44, padT = 56, padB = 46;
+    const innerW = Math.max(80, w - padL - padR);
+    const innerH = Math.max(80, h - padT - padB);
+    const lats = pts.map(p => p.lat), lngs = pts.map(p => p.lng);
+    const minLat = Math.min(...lats), maxLat = Math.max(...lats);
+    const minLng = Math.min(...lngs), maxLng = Math.max(...lngs);
+    const midLat = (minLat + maxLat) / 2, midLng = (minLng + maxLng) / 2;
+
+    let z = 14;
+    if (pts.length >= 2) {
+      for (let cand = 15; cand >= 3; cand--) {
+        const dx = Math.abs(mercX(maxLng, cand) - mercX(minLng, cand));
+        const dy = Math.abs(mercY(minLat, cand) - mercY(maxLat, cand));
+        if (dx <= innerW * 0.88 && dy <= innerH * 0.88) { z = cand; break; }
+        z = cand;
+      }
+    }
+    const cxWorld = mercX(midLng, z);
+    const cyWorld = mercY(midLat, z);
+    const cx0 = x + padL + innerW / 2;
+    const cy0 = y + padT + innerH / 2;
+    const proj = (lat, lng) => [cx0 + (mercX(lng, z) - cxWorld), cy0 + (mercY(lat, z) - cyWorld)];
+
+    const maxTile = Math.pow(2, z);
+    const leftW = cxWorld - (cx0 - x);
+    const topW = cyWorld - (cy0 - y);
+    const tx0 = Math.floor(leftW / 256);
+    const tx1 = Math.floor((leftW + w) / 256);
+    const ty0 = Math.max(0, Math.floor(topW / 256));
+    const ty1 = Math.min(maxTile - 1, Math.floor((topW + h) / 256));
+    const src = isOverseas ? 'carto' : 'amap';
+    const jobs = [];
+    for (let tx = tx0; tx <= tx1; tx++) {
+      for (let ty = ty0; ty <= ty1; ty++) {
+        const wx = ((tx % maxTile) + maxTile) % maxTile;
+        const dx = x + (tx * 256 - leftW);
+        const dy = y + (ty * 256 - topW);
+        jobs.push({ url: `/api/map-tile?s=${src}&z=${z}&x=${wx}&y=${ty}`, dx, dy });
+      }
+    }
+    const imgs = await Promise.all(jobs.slice(0, 20).map(j => loadTileImg(j.url).then(img => ({ img, dx: j.dx, dy: j.dy }))));
+    let drawn = 0;
+    imgs.forEach(({ img, dx, dy }) => {
+      if (!img) return;
+      try { ctx.drawImage(img, dx, dy, 256, 256); drawn++; } catch (_) {}
+    });
+    if (drawn > 0) {
+      // 轻叠柔和遮罩层 + 顶部标题暗条，确保彩色轨迹和地名气泡高对比清晰
+      ctx.fillStyle = 'rgba(8, 13, 24, 0.16)';
+      ctx.fillRect(x, y, w, h);
+      const tg = ctx.createLinearGradient(0, y, 0, y + 48);
+      tg.addColorStop(0, 'rgba(8, 13, 24, 0.78)');
+      tg.addColorStop(1, 'rgba(8, 13, 24, 0)');
+      ctx.fillStyle = tg;
+      ctx.fillRect(x, y, w, 48);
+      const bg = ctx.createLinearGradient(0, y + h - 38, 0, y + h);
+      bg.addColorStop(0, 'rgba(8, 13, 24, 0)');
+      bg.addColorStop(1, 'rgba(8, 13, 24, 0.76)');
+      ctx.fillStyle = bg;
+      ctx.fillRect(x, y + h - 38, w, 38);
+    } else {
+      ctx.strokeStyle = 'rgba(148,163,184,0.10)';
+      ctx.lineWidth = 1;
+      for (let gx = x + 52; gx < x + w; gx += 52) { ctx.beginPath(); ctx.moveTo(gx, y); ctx.lineTo(gx, y + h); ctx.stroke(); }
+      for (let gy = y + 48; gy < y + h; gy += 48) { ctx.beginPath(); ctx.moveTo(x, gy); ctx.lineTo(x + w, gy); ctx.stroke(); }
+    }
+    const spanLat = Math.max(0.005, (h * 360 * Math.cos(midLat * Math.PI / 180)) / (256 * Math.pow(2, z) * 2));
+    return { proj, innerH, spanLat, hasTiles: drawn > 0 };
+  }
+
+  /* 在 Canvas 上绘制单日专属真实底图路线面板 */
+  async function drawDayMapPanel(ctx, x, y, w, h, dl, data) {
     ctx.save();
     rRect(ctx, x, y, w, h, 14);
-    ctx.fillStyle = '#0a1020';
+    ctx.fillStyle = '#0f172a';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(148,163,184,0.26)';
+    ctx.strokeStyle = 'rgba(148,163,184,0.32)';
     ctx.lineWidth = 1.5;
     ctx.stroke();
     ctx.clip();
 
-    // 经纬网格背景
-    ctx.strokeStyle = 'rgba(148,163,184,0.08)';
-    ctx.lineWidth = 1;
-    for (let gx = x + 52; gx < x + w; gx += 52) { ctx.beginPath(); ctx.moveTo(gx, y); ctx.lineTo(gx, y + h); ctx.stroke(); }
-    for (let gy = y + 48; gy < y + h; gy += 48) { ctx.beginPath(); ctx.moveTo(x, gy); ctx.lineTo(x + w, gy); ctx.stroke(); }
-
-    // 顶栏标题与指北针
     const pts = dl.dayPts || [];
     const locStopCnt = dl.stops.filter(s => s.coord).length;
-    ctx.fillStyle = dl.color;
-    ctx.font = '700 16px "PingFang SC","Microsoft YaHei",sans-serif';
-    ctx.fillText(`🗺 Day ${dl.day} 路线图${locStopCnt ? `（${locStopCnt}处）` : ''}`, x + 16, y + 28);
-    ctx.fillStyle = '#94a3b8';
-    ctx.font = '600 13px sans-serif';
-    ctx.fillText('N ↑', x + w - 38, y + 26);
 
     if (!pts.length) {
-      ctx.fillStyle = '#64748b';
+      ctx.fillStyle = dl.color;
+      ctx.font = '700 16px "PingFang SC","Microsoft YaHei",sans-serif';
+      ctx.fillText(`🗺 Day ${dl.day} 路线图`, x + 16, y + 28);
+      ctx.fillStyle = '#94a3b8';
       ctx.font = '500 16px "PingFang SC","Microsoft YaHei",sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText(dl.stops.length ? '暂未匹配到精确坐标' : '本日自由活动 · 无固定打卡点', x + w / 2, y + h / 2 - 4);
@@ -308,20 +387,17 @@ const TripGuideExport = (() => {
       return;
     }
 
-    const lats = pts.map(p => p.lat), lngs = pts.map(p => p.lng);
-    const minLat = Math.min(...lats), maxLat = Math.max(...lats);
-    const minLng = Math.min(...lngs), maxLng = Math.max(...lngs);
-    const midLat = (minLat + maxLat) / 2;
-    const midLng = (minLng + maxLng) / 2;
-    const cosLat = Math.max(0.25, Math.cos(midLat * Math.PI / 180));
-    const spanLng = Math.max(0.01, (maxLng - minLng) * cosLat);
-    const spanLat = Math.max(0.01, maxLat - minLat);
-    const padL = 44, padR = 44, padT = 56, padB = 46;
-    const innerW = w - padL - padR, innerH = h - padT - padB;
-    const scale = Math.min(innerW / spanLng, innerH / spanLat);
-    const cx0 = x + padL + innerW / 2;
-    const cy0 = y + padT + innerH / 2;
-    const proj = (lat, lng) => [cx0 + (lng - midLng) * cosLat * scale, cy0 + (midLat - lat) * scale];
+    const isOverseas = Boolean(data && data.card && data.card.regionId && data.card.regionId !== 'china');
+    const { proj, innerH, spanLat } = await drawRealMapTiles(ctx, x, y, w, h, pts, isOverseas);
+
+    // 顶栏标题与指北针（叠于真实地图顶栏暗带之上）
+    ctx.fillStyle = dl.color;
+    ctx.font = '700 16px "PingFang SC","Microsoft YaHei",sans-serif';
+    ctx.fillText(`🗺 Day ${dl.day} 路线图${locStopCnt ? `（${locStopCnt}处）` : ''}`, x + 16, y + 28);
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = '700 13px sans-serif';
+    ctx.fillText('N ↑', x + w - 38, y + 26);
+
     const RM = typeof RouteMap !== 'undefined' ? RouteMap : null;
 
     const boxes = [];
@@ -471,13 +547,13 @@ const TripGuideExport = (() => {
     ctx.restore();
   }
 
-  function renderSingleDayMapPNG(dl, data) {
+  async function renderSingleDayMapPNG(dl, data) {
     const cv = document.createElement('canvas');
     cv.width = 760; cv.height = 500;
     const ctx = cv.getContext('2d');
     ctx.fillStyle = '#070a14';
     ctx.fillRect(0, 0, cv.width, cv.height);
-    drawDayMapPanel(ctx, 0, 0, cv.width, cv.height, dl, data);
+    await drawDayMapPanel(ctx, 0, 0, cv.width, cv.height, dl, data);
     return cv.toDataURL('image/png');
   }
 
@@ -519,8 +595,8 @@ const TripGuideExport = (() => {
     return { headerH, bodyPad, bodyH, cardH, items };
   }
 
-  /* 生成「每日左图右文双列对照」高清 PNG 攻略长图（纯 Canvas 零跨域） */
-  function renderGuidePNG(data) {
+  /* 生成「每日左图右文双列对照」高清 PNG 攻略长图（含真实底图瓦片） */
+  async function renderGuidePNG(data) {
     const W = 1280;
     const pad = 36;
     const cardW = W - pad * 2; // 1208
@@ -549,7 +625,7 @@ const TripGuideExport = (() => {
     // 顶部精简标题与摘要（无大合图）
     ctx.fillStyle = '#ffe59e';
     ctx.font = '700 38px "Songti SC","Noto Serif SC",Georgia,serif';
-    ctx.fillText(clipText(ctx, `《铸途星图》行程路书 · ${data.card.title}`, cardW), pad, 66);
+    ctx.fillText(clipText(ctx, `《铸途星图》定稿图纸 · ${data.card.title}`, cardW), pad, 66);
 
     ctx.fillStyle = '#9cf5df';
     ctx.font = '600 20px "PingFang SC","Microsoft YaHei",sans-serif';
@@ -562,7 +638,8 @@ const TripGuideExport = (() => {
 
     // 逐日两列对照行：D1、D2、D3...
     let cy = headerTopH;
-    data.dayList.forEach((dl, dIdx) => {
+    for (let dIdx = 0; dIdx < data.dayList.length; dIdx++) {
+      const dl = data.dayList[dIdx];
       const lo = layouts[dIdx];
       rRect(ctx, pad, cy, cardW, lo.cardH, 16);
       ctx.fillStyle = '#11182a'; ctx.fill();
@@ -604,10 +681,10 @@ const TripGuideExport = (() => {
       ctx.fillText(clipText(ctx, rightTag, 380), pad + cardW - 22, cy + 33);
       ctx.textAlign = 'left';
 
-      // 左列：该日专属目的地路线图
+      // 左列：该日专属真实底图路线面板
       const bodyY = cy + lo.headerH + lo.bodyPad;
       const mapX = pad + innerPad;
-      drawDayMapPanel(ctx, mapX, bodyY, mapColW, lo.bodyH, dl, data);
+      await drawDayMapPanel(ctx, mapX, bodyY, mapColW, lo.bodyH, dl, data);
 
       // 右列：该日文字日程面板
       const textX = mapX + mapColW + colGap;
@@ -698,7 +775,7 @@ const TripGuideExport = (() => {
       }
 
       cy += lo.cardH + rowGap;
-    });
+    }
 
     ctx.fillStyle = '#64748b';
     ctx.font = '500 16px "Songti SC",serif';
@@ -730,9 +807,10 @@ const TripGuideExport = (() => {
     return lines.join('\n');
   }
 
-  function buildPrintableHTML(data) {
-    const daysHtml = data.dayList.map(dl => {
-      const dayMapUrl = renderSingleDayMapPNG(dl, data);
+  async function buildPrintableHTML(data) {
+    const dayMapUrls = await Promise.all(data.dayList.map(dl => renderSingleDayMapPNG(dl, data)));
+    const daysHtml = data.dayList.map((dl, di) => {
+      const dayMapUrl = dayMapUrls[di];
       const hotelPill = dl.dayHotelName ? `<span class="stay">🏨 ${escHtml(dl.dayHotelName)}</span>` : '';
       return `
       <section class="day" style="border-left:4px solid ${dl.color}">
@@ -801,12 +879,11 @@ ${daysHtml}
 </body></html>`;
   }
 
-  function openModal(card, ws, wxCached = null) {
+  async function openModal(card, ws, wxCached = null) {
     const old = document.getElementById('guide-export-overlay');
     if (old) old.remove();
 
     const data = buildGuideData(card, ws, wxCached);
-    const pngUrl = renderGuidePNG(data);
     const txtGuide = buildGuideText(data);
 
     const ov = document.createElement('div');
@@ -816,47 +893,62 @@ ${daysHtml}
     ov.innerHTML = `
       <div class="planner-modal pl-clean-modal ge-modal">
         <div class="pl-head">
+          <div><h2 class="serif">📄 导出定稿图纸</h2></div>
+          <button type="button" class="pl-close" id="ge-x">×</button>
+        </div>
+        <div class="ge-preview-box" style="min-height:220px;display:flex;align-items:center;justify-content:center;color:#fde68a;font-size:14px">
+          ✦ 正在渲染真实地图底图与高清图纸…
+        </div>
+      </div>`;
+    ov.onclick = e => { if (e.target === ov) ov.remove(); };
+    ov.querySelector('#ge-x').onclick = () => ov.remove();
+    document.body.appendChild(ov);
+
+    const pngUrl = await renderGuidePNG(data);
+    if (!document.body.contains(ov)) return;
+
+    ov.innerHTML = `
+      <div class="planner-modal pl-clean-modal ge-modal">
+        <div class="pl-head">
           <div>
-            <h2 class="serif">📄 导出完整行程攻略</h2>
+            <h2 class="serif">📄 导出定稿图纸</h2>
           </div>
           <button type="button" class="pl-close" id="ge-x">×</button>
         </div>
         <div class="ge-preview-box">
-          <img src="${pngUrl}" alt="攻略长图预览"/>
+          <img src="${pngUrl}" alt="定稿图纸长图预览"/>
         </div>
         <div class="ge-actions-grid">
-          <a class="ws-btn-primary" href="${pngUrl}" download="铸途星图-攻略-${card.title}.png" style="text-decoration:none">↓ 保存高清长图 (PNG)</a>
+          <a class="ws-btn-primary" href="${pngUrl}" download="铸途星图-定稿图纸-${card.title}.png" style="text-decoration:none">↓ 保存高清长图 (PNG)</a>
           <button type="button" class="ws-btn-secondary" id="ge-print">🖨 打印 / 存为 PDF</button>
-          <button type="button" class="ws-btn-ghost" id="ge-html">📄 下载离线攻略 (.html)</button>
+          <button type="button" class="ws-btn-ghost" id="ge-html">📄 下载离线图纸 (.html)</button>
           <button type="button" class="ws-btn-ghost" id="ge-copy">📋 复制纯文本行程</button>
         </div>
       </div>`;
 
-    ov.onclick = e => { if (e.target === ov) ov.remove(); };
     ov.querySelector('#ge-x').onclick = () => ov.remove();
     ov.querySelector('#ge-copy').onclick = () => {
       if (navigator.clipboard) {
         navigator.clipboard.writeText(txtGuide).then(() => showToast('已复制完整文字行程（含时间表与区间交通）'));
       }
     };
-    ov.querySelector('#ge-html').onclick = () => {
-      const htmlStr = buildPrintableHTML(data);
+    ov.querySelector('#ge-html').onclick = async () => {
+      const htmlStr = await buildPrintableHTML(data);
       const blob = new Blob([htmlStr], { type: 'text/html;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
-      a.href = url; a.download = `铸途星图-路书-${card.title}.html`;
+      a.href = url; a.download = `铸途星图-定稿图纸-${card.title}.html`;
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1500);
-      showToast('已下载离线 HTML 攻略（含每日地图与可点击导航）');
+      showToast('已下载离线 HTML 图纸（含真实地图与可点击导航）');
     };
-    ov.querySelector('#ge-print').onclick = () => {
-      const htmlStr = buildPrintableHTML(data);
+    ov.querySelector('#ge-print').onclick = async () => {
+      const htmlStr = await buildPrintableHTML(data);
       const w = window.open('', '_blank');
-      if (!w) return showToast('浏览器拦截了弹窗，请改用「下载离线攻略」或「保存高清长图」');
+      if (!w) return showToast('浏览器拦截了弹窗，请改用「下载离线图纸」或「保存高清长图」');
       w.document.open(); w.document.write(htmlStr); w.document.close();
       setTimeout(() => { try { w.focus(); w.print(); } catch (_) {} }, 350);
     };
-    document.body.appendChild(ov);
   }
 
   return { openModal };

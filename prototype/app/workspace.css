@@ -2152,3 +2152,79 @@ body.ws-open #map-bg-wrap { visibility: hidden !important; }
   background: rgba(255, 255, 255, 0.035); border: 1px dashed rgba(255, 255, 255, 0.10);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+
+/* #6 浇筑页卡片外框浮雕防遮挡底部待出行标签 */
+.grand-slot .vault-forge-bar { position: relative; z-index: 22; margin-top: 26px !important; }
+.vault-tier-pill.tier-diamond .vtp-dot { background: #38bdf8; box-shadow: 0 0 8px #38bdf8; }
+
+/* #9 列表模式下地点缩成标签防溢出大框 */
+.ws-deck-panel, .ws-deck-scroll, .ws-chip-cloud { min-width: 0; max-width: 100%; box-sizing: border-box; }
+.ws-chip-cloud { width: 100%; overflow: hidden; }
+.ws-place-chip { max-width: 100%; min-width: 0; box-sizing: border-box; flex-shrink: 1; overflow: hidden; }
+.ws-pch-nm { min-width: 0; flex: 0 1 auto; max-width: 138px; }
+
+/* #8 筹划流程三步高亮阶段框与主行动按钮色阶 */
+.ws-step-banner {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  padding: 9px 14px; margin-bottom: 10px; border-radius: 11px;
+  background: linear-gradient(135deg, rgba(246, 208, 114, 0.22), rgba(45, 212, 191, 0.16));
+  border: 1.5px solid rgba(246, 214, 128, 0.68);
+  box-shadow: 0 4px 16px rgba(246, 208, 114, 0.14);
+}
+.ws-step-banner-title { font-size: 14.5px; font-weight: 800; color: #fff4d2; letter-spacing: 0.03em; display: inline-flex; align-items: center; gap: 7px; }
+.ws-step-banner-badge {
+  display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 800;
+  background: linear-gradient(135deg, #f6d57e, #d4a03a); color: #15120a;
+}
+
+/* #10 改图纸 ↔ 定稿图纸 醒目分段切换胶囊 */
+.ws-mode-switch {
+  display: inline-flex; align-items: center; gap: 4px; padding: 3px; border-radius: 999px;
+  background: rgba(8, 13, 28, 0.88); border: 1.5px solid rgba(246, 214, 128, 0.56);
+  box-shadow: 0 0 16px rgba(246, 208, 114, 0.18);
+}
+.ws-mode-btn {
+  padding: 6px 14px; border-radius: 999px; border: none; cursor: pointer; font-size: 12.5px; font-weight: 700;
+  background: transparent; color: #cbd5e1; transition: all 0.16s ease; white-space: nowrap;
+}
+.ws-mode-btn.on {
+  background: linear-gradient(135deg, #f6d57e, #e2aa3b); color: #12100a;
+  box-shadow: 0 2px 10px rgba(246, 208, 114, 0.42);
+}
+.ws-mode-btn.is-final.on {
+  background: linear-gradient(135deg, #5eead4, #2dd4bf); color: #08201e;
+  box-shadow: 0 2px 10px rgba(45, 212, 191, 0.42);
+}
+
+/* #3/#4 多日换宿分段条 & 专题多日路线卡 */
+.ws-stay-seg-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.ws-stay-seg-row {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 9px; border-radius: 9px;
+  background: rgba(15, 23, 42, 0.72); border: 1px solid rgba(246, 214, 128, 0.28); font-size: 12px;
+}
+.ws-route-card {
+  padding: 10px 12px; border-radius: 11px; margin-bottom: 8px;
+  background: linear-gradient(135deg, rgba(16, 48, 56, 0.62), rgba(14, 22, 42, 0.85));
+  border: 1.4px solid rgba(94, 234, 212, 0.45);
+}
+
+/* #15 抽卡界面缩小三卡 + 地图对比视角 */
+.draw-compare-shell {
+  width: min(1240px, 96vw); margin: 8px auto 16px; display: grid;
+  grid-template-columns: 310px 1fr; gap: 14px; align-items: stretch;
+}
+.draw-mini-list { display: flex; flex-direction: column; gap: 10px; }
+.draw-mini-card {
+  display: flex; gap: 10px; align-items: center; padding: 9px 10px; border-radius: 12px; cursor: pointer;
+  background: rgba(12, 18, 34, 0.88); border: 1.4px solid rgba(255, 234, 178, 0.22); transition: all 0.16s;
+}
+.draw-mini-card.on { border-color: #7ef2d6; background: rgba(16, 42, 54, 0.92); box-shadow: 0 0 18px rgba(94, 234, 212, 0.28); }
+.draw-mini-card img { width: 58px; height: 84px; object-fit: cover; border-radius: 7px; flex-shrink: 0; }
+.draw-compare-map {
+  min-height: 430px; border-radius: 14px; overflow: hidden;
+  border: 1.5px solid rgba(246, 214, 128, 0.36); background: #0a1020; position: relative;
+}
+@media (max-width: 860px) {
+  .draw-compare-shell { grid-template-columns: 1fr; }
+  .draw-compare-map { min-height: 340px; }
+}

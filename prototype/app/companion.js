@@ -2,6 +2,7 @@
 const StarCompanion = (() => {
   const SILENT_KEY = 'zhutu_companion_silent_v1';
   const SEEN_TIPS_KEY = 'zhutu_companion_tips_v1';
+  const POS_KEY = 'zhutu_companion_pos_v1';
   let bubbleTimer = null;
   let chatHistory = [];
 
@@ -92,11 +93,94 @@ const StarCompanion = (() => {
       </button>`;
     document.body.appendChild(host);
 
+    if (!document.getElementById('comp-dock-style')) {
+      const st = document.createElement('style');
+      st.id = 'comp-dock-style';
+      st.textContent = `
+        .companion-host.is-dragging { transition: none !important; }
+        .companion-host.is-docked-right { transform: translateX(52%); opacity: 0.62; }
+        .companion-host.is-docked-left { transform: translateX(-52%); opacity: 0.62; }
+        .companion-host.is-docked-right:hover, .companion-host.is-docked-left:hover { opacity: 0.96; }
+        .companion-host .comp-orb-btn { touch-action: none; cursor: grab; }
+        .companion-host.is-dragging .comp-orb-btn { cursor: grabbing; }
+      `;
+      document.head.appendChild(st);
+    }
+
+    const orbBtn = host.querySelector('#comp-orb');
+    const applySavedPos = () => {
+      try {
+        const saved = JSON.parse(localStorage.getItem(POS_KEY) || 'null');
+        if (saved && Number.isFinite(saved.top)) {
+          const top = Math.max(64, Math.min(window.innerHeight - 80, saved.top));
+          host.style.top = `${top}px`;
+          host.style.bottom = 'auto';
+          if (saved.side === 'left') { host.style.left = '10px'; host.style.right = 'auto'; }
+          else { host.style.right = '10px'; host.style.left = 'auto'; }
+          host.classList.toggle('is-docked-left', saved.side === 'left' && !!saved.docked);
+          host.classList.toggle('is-docked-right', saved.side !== 'left' && !!saved.docked);
+        }
+      } catch (_) {}
+    };
+    applySavedPos();
+
+    let dragging = false, moved = false, startX = 0, startY = 0, baseL = 0, baseT = 0;
+    orbBtn.addEventListener('pointerdown', e => {
+      if (e.button && e.button !== 0) return;
+      dragging = true; moved = false;
+      startX = e.clientX; startY = e.clientY;
+      const rc = host.getBoundingClientRect();
+      baseL = rc.left; baseT = rc.top;
+      orbBtn.setPointerCapture(e.pointerId);
+    });
+    orbBtn.addEventListener('pointermove', e => {
+      if (!dragging) return;
+      const dx = e.clientX - startX, dy = e.clientY - startY;
+      if (!moved && Math.hypot(dx, dy) < 6) return;
+      if (!moved) {
+        moved = true;
+        hideBubble();
+        host.classList.add('is-dragging');
+        host.classList.remove('is-docked-left', 'is-docked-right');
+      }
+      const nx = Math.max(4, Math.min(window.innerWidth - 58, baseL + dx));
+      const ny = Math.max(58, Math.min(window.innerHeight - 68, baseT + dy));
+      host.style.left = `${nx}px`; host.style.right = 'auto';
+      host.style.top = `${ny}px`; host.style.bottom = 'auto';
+    });
+    const finishDrag = () => {
+      if (!dragging) return;
+      dragging = false;
+      host.classList.remove('is-dragging');
+      if (!moved) return;
+      const rc = host.getBoundingClientRect();
+      const side = (rc.left + rc.width / 2) < window.innerWidth / 2 ? 'left' : 'right';
+      const docked = (side === 'left' && rc.left <= 34) || (side === 'right' && (window.innerWidth - rc.right) <= 34);
+      const top = Math.max(64, Math.min(window.innerHeight - 76, rc.top));
+      host.style.top = `${top}px`; host.style.bottom = 'auto';
+      if (side === 'left') { host.style.left = '10px'; host.style.right = 'auto'; }
+      else { host.style.right = '10px'; host.style.left = 'auto'; }
+      host.classList.toggle('is-docked-left', side === 'left' && docked);
+      host.classList.toggle('is-docked-right', side === 'right' && docked);
+      try { localStorage.setItem(POS_KEY, JSON.stringify({ side, top, docked })); } catch (_) {}
+    };
+    orbBtn.addEventListener('pointerup', finishDrag);
+    orbBtn.addEventListener('pointercancel', finishDrag);
+
     host.querySelector('#comp-bx').onclick = e => {
       e.stopPropagation();
       hideBubble();
     };
-    host.querySelector('#comp-orb').onclick = () => {
+    orbBtn.onclick = () => {
+      if (moved) { moved = false; return; }
+      if (host.classList.contains('is-docked-left') || host.classList.contains('is-docked-right')) {
+        host.classList.remove('is-docked-left', 'is-docked-right');
+        try {
+          const cur = JSON.parse(localStorage.getItem(POS_KEY) || '{}');
+          localStorage.setItem(POS_KEY, JSON.stringify({ ...cur, docked: false }));
+        } catch (_) {}
+        return;
+      }
       hideBubble();
       openDialogSheet();
     };
@@ -218,35 +302,35 @@ const StarCompanion = (() => {
   }
 
   const TOPIC_GUIDES = {
-    setup: '这一步只需定本趟边界：日期、同行、换宿接受度，以及「先定住宿」还是「先定行程」；你的精力档与规划风格我已按行者档案自动沿用。',
-    route: '点「✦ 星图推荐」可只拿地点池或勾选同步生成逐日日程；点「📥 手动导入」直接粘贴链接/文本或传截图，由 AI 自动提取地点；地图「＋」标点默认按 1→2→3 顺序连选批量放入同一天。',
-    timeline: '大交通与核心住宿都会计入图纸完成度——下方可直接手输，或点「智能识别」粘贴短信 / 手打一句话，填妥会自动同步地图枢纽与酒店坐标。',
-    ready: '图纸已定稿。轻点任意日程项可在地图上高亮定位，也可导出含路线图的长图/打印攻略；出发当日首页将出现「今日随行」入口，进入熔铸记录阶段。',
-    forging: '浇筑分两程：行前为「图纸设计」，启程随拍记录为「熔铸中」，圆满归来方完成浇筑收入收藏。契约殿共有 5 席并行槽（2 岩 · 1 铜 · 1 银 · 1 金）。',
-    persona: '行者档案记录你的长期画像（精力上限、P/J 视图、预算与常玩偏好），会自动影响抽卡与行程负荷；单趟换宿或同行差异，在具体行程开头再定即可。'
+    setup: '先定出发日期、天数和同行人数，确认后自动进入三步筹划。',
+    route: '第一步定大交通与主住宿（支持展开多日换宿/营地）；第二步在地点池用「AI 补点/搜游记」「专题路线」或「导入」收集地点；第三步在地图连选或列表拖入每日行程。',
+    timeline: '在筹备清单里核对机酒、签证/预约与打包项，也可上传订单凭证。',
+    ready: '点击顶部「✎ 改图纸 / 🗺 定稿图纸」随时切换；支持导出含真实地图底图的高清长图、PDF 或离线网页。',
+    forging: '核心闭环：抽卡/定制池选目的地 → 三步筹划定稿图纸 → 旅途中随行打卡拍照 → 归来点亮卡片并生成战报。',
+    persona: '行者档案用于设置出发地、P/J 排程风格与精力档位，会自动同步到抽卡耗时和每日负荷提示。'
   };
 
   function buildLocalSmartReply(q) {
     const d = getDiagnosis();
-    if (/图纸|熔铸|收藏|浇筑|契约/.test(q)) return TOPIC_GUIDES.forging;
-    if (/地图|分配|活动池|精力|远郊/.test(q)) return TOPIC_GUIDES.route;
-    if (/画像|偏好|换宿|先定住宿|先定行程/.test(q)) return TOPIC_GUIDES.persona + ' ' + TOPIC_GUIDES.setup;
-    if (/机票|高铁|住宿|短信|识别|完成度/.test(q)) return TOPIC_GUIDES.timeline;
-    if (/当季|炫彩|这个月|几月|季节/.test(q)) {
+    if (/抽卡|定制池|地图对比|选卡/.test(q)) {
+      return '在「星盘选卡」可按假期时长选岩石/青铜/白银/黄金/钻石或当季池；想按季节气候或玩法筛选，切到「✨ 定制池」直接输入心愿。抽出的 3 张卡支持切「🗺 地图对比」看位置再定。';
+    }
+    if (/三步|筹划|地图|分配|地点池|排布/.test(q)) return TOPIC_GUIDES.route;
+    if (/游记|小红书|导入|换宿|营地|徒步|自驾|专题路线/.test(q)) {
+      return '第二步点「AI 补点/搜游记」可联网找知乎/Reddit/携程/值得买游记并一键提取地点；小红书可点快捷跳转后截图或用浏览器插件一键导入。长线徒步/自驾点「🗺 专题路线」可整条落图并自动填沿途多日换宿。';
+    }
+    if (/定稿|图纸|导出|长图|打印|PDF/.test(q)) return TOPIC_GUIDES.ready;
+    if (/点亮|随行|战报|收藏|浇筑/.test(q)) {
+      return '出发当日点「今日随行」可导航打卡与随手拍；归来后点「完成浇筑」即可点亮藏品卡，在个人中心可一键生成多套风格远征战报。';
+    }
+    if (/当季|炫彩|几月|季节/.test(q)) {
       const picks = d.seasonalCards.slice(0, 4).map(c => {
         const r = AtlasEngine.getActiveRuneForMonth(c, d.month);
         return `【${c.title}·${r ? r.label : '当季'}】`;
       }).join('、');
-      return `${d.month}月正值当季限定窗：${picks || '各地时令好景'}。切到星盘「当季限定」池即可抽取炫彩实景卡。`;
+      return `${d.month}月当季限定推荐：${picks || '各地时令目的地'}，切到「当季限定」池即可抽取。`;
     }
-    if (/请假|周末|短假|请1休|拼假/.test(q)) {
-      const shortList = AtlasEngine.getAllCards().filter(c => (c.tier === 'stone' || c.tier === 'bronze') && c.stars >= 4).slice(0, 4).map(c => c.title).join('、');
-      return `短假建议从「岩石」与「青铜」池落印（如 ${shortList}），建好卡后会自动为你挑出未来 6 个月最省年假的窗口。`;
-    }
-    if (/怎么玩|流程|规则|新手|教程/.test(q)) {
-      return `星盘落印 → 图纸设计 → 旅途熔铸 → 归来收藏。点上方「60秒新手引导」可亲手演练一次模拟点亮。`;
-    }
-    return `我已记下你的问题（已点亮 ${d.st.litCount} 城 · 在途 ${d.s.activeSlots.length} 席）。需要路线推演或玩法指引时随时唤我。`;
+    return `核心流程：选卡/定制池 → 三步筹划（大交通与换宿 / 筛选地点与专题路线 / 逐日排布） → 定稿导图 → 归来点亮。请直接问具体功能。`;
   }
 
   async function askCompanion(msg) {
@@ -277,7 +361,7 @@ const StarCompanion = (() => {
     if (!chatHistory.length) {
       chatHistory.push({
         role: 'bot',
-        text: `行者 ${diag.st.profile.name} 安好，我乃器灵「玑衡」。已点亮 ${diag.st.litCount} 城、在途 ${diag.s.activeSlots.length} 席，规则指引或行程灵感均可问我。`
+        text: `玩法助手已就绪（已点亮 ${diag.st.litCount} 城 · 筹划中 ${diag.s.activeSlots.length} 项）。点下方高频问题或直接输入即可；悬浮球支持拖动并贴边收起。`
       });
     }
     if (topic && TOPIC_GUIDES[topic]) {
@@ -297,10 +381,11 @@ const StarCompanion = (() => {
 
     function render() {
       const quickQs = [
-        '图纸、熔铸与收藏有什么区别？',
-        '怎么在地图上直接分配活动池？',
-        '大交通和住宿怎么填才算完成？',
-        `${diag.month}月哪些地方正值当季炫彩？`
+        '怎么抽卡和用定制池？',
+        '三步筹划和地图选点怎么用？',
+        '怎么搜游记、导小红书和规划多日换宿？',
+        '怎么定稿图纸和导出带地图长图？',
+        '怎么旅途打卡点亮和生成战报？'
       ];
       ov.innerHTML = `
         <div class="planner-modal pl-clean-modal comp-sheet" style="max-width:560px">

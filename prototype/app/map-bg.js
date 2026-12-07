@@ -530,39 +530,45 @@ const ExpeditionMap = (() => {
     if (mapDiv) mapDiv.style.cursor = hoveredPhotoItem ? 'pointer' : '';
   }
 
-  function drawArc(p0, p1, color, dashed, t, phase) {
+  function drawArc(p0, p1, color, dashed, t, phase, opts = {}) {
     const dist = Math.hypot(p1.x - p0.x, p1.y - p0.y);
     if (dist < 6 || dist > w * 2.2) return;
+    const widthScale = opts.widthScale || 1;
     const lift = Math.min(180, Math.max(32, dist * 0.30));
     const cx = (p0.x + p1.x) * 0.5;
     const cy = (p0.y + p1.y) * 0.5 - lift;
 
-    ctx.beginPath();
-    ctx.moveTo(p0.x, p0.y);
-    ctx.lineTo(p1.x, p1.y);
-    ctx.strokeStyle = 'rgba(42, 24, 8, 0.22)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
+    if (opts.shadow !== false && widthScale >= 0.85) {
+      ctx.beginPath();
+      ctx.moveTo(p0.x, p0.y);
+      ctx.lineTo(p1.x, p1.y);
+      ctx.strokeStyle = 'rgba(42, 24, 8, 0.14)';
+      ctx.lineWidth = 0.85;
+      ctx.stroke();
+    }
 
     ctx.beginPath();
     ctx.moveTo(p0.x, p0.y);
     ctx.quadraticCurveTo(cx, cy, p1.x, p1.y);
     ctx.strokeStyle = color;
-    ctx.lineWidth = dashed ? 1.8 : 2.3;
+    ctx.lineWidth = (dashed ? 1.7 : 2.0) * widthScale;
     if (dashed) ctx.setLineDash([6, 6]);
     ctx.stroke();
     ctx.setLineDash([]);
 
-    const u = ((t * 0.00028 + phase) % 1);
-    const inv = 1 - u;
-    const fx = inv * inv * p0.x + 2 * inv * u * cx + u * u * p1.x;
-    const fy = inv * inv * p0.y + 2 * inv * u * cy + u * u * p1.y;
-    const g = ctx.createRadialGradient(fx, fy, 0, fx, fy, 7.5);
-    g.addColorStop(0, '#ffffff');
-    g.addColorStop(0.42, color);
-    g.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = g;
-    ctx.beginPath(); ctx.arc(fx, fy, 7.5, 0, Math.PI * 2); ctx.fill();
+    if (opts.spark !== false) {
+      const u = ((t * 0.00028 + phase) % 1);
+      const inv = 1 - u;
+      const fx = inv * inv * p0.x + 2 * inv * u * cx + u * u * p1.x;
+      const fy = inv * inv * p0.y + 2 * inv * u * cy + u * u * p1.y;
+      const sr = Math.max(4, 6.8 * widthScale);
+      const g = ctx.createRadialGradient(fx, fy, 0, fx, fy, sr);
+      g.addColorStop(0, '#ffffff');
+      g.addColorStop(0.42, color);
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(fx, fy, sr, 0, Math.PI * 2); ctx.fill();
+    }
   }
 
   function drawFloating3DCard(p, card, t, idx, isHover) {
@@ -711,10 +717,11 @@ const ExpeditionMap = (() => {
       ctx.stroke();
     });
 
-    // 2. 航线与更醒目的立体城市星标
+    // 2. 航线与分级立体城市星标（已点亮较多时自动按品阶分级减细/仅展示高阶航线，保持画面干净通透）
+    const litTotal = markers.reduce((n, x) => n + (x.kind === 'lit' ? 1 : 0), 0);
     let activeIdx = 0;
     markers.forEach((m, idx) => {
-      const isHighStar = m.card.stars === 5 && (m.card.tier === 'gold' || m.card.tier === 'silver');
+      const isHighStar = m.card.stars === 5 && (m.card.tier === 'gold' || m.card.tier === 'silver' || m.card.tier === 'diamond');
       if (m.kind === 'regular' && !showDetailed && !isHighStar) return;
       if (m.kind === 'seasonal' && !showDetailed && !m.topRare) return;
 
@@ -727,20 +734,38 @@ const ExpeditionMap = (() => {
       markerHitboxes.push({ m, x: p.x, y: p.y });
 
       if (m.kind === 'lit') {
-        drawArc(pOrig, p, 'rgba(186, 56, 20, 0.86)', false, t, idx * 0.19);
-        const r = isHov ? 9.5 : 7.0;
-        const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r * 3.4);
-        g.addColorStop(0, 'rgba(226, 86, 32, 0.94)');
-        g.addColorStop(1, 'rgba(226, 86, 32, 0)');
-        ctx.fillStyle = g;
-        ctx.beginPath(); ctx.arc(p.x, p.y, r * 3.4, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = '#c43614';
+        const tier = m.card.tier;
+        const isApex = tier === 'diamond' || tier === 'gold' || m.card.stars === 5;
+        const isMid = tier === 'silver';
+        // 已点亮 >= 10 个时，仅在放大或悬停时显示普通点航线，全局只突出高阶远征航线
+        const showArc = isHov || litTotal <= 6 || isApex || (litTotal < 12 && isMid) || z >= 4.8;
+        if (showArc) {
+          const arcScale = isHov ? 1.0 : (litTotal >= 14 ? (isApex ? 0.68 : 0.44) : (litTotal >= 7 ? (isApex ? 0.78 : 0.54) : 0.9));
+          const arcCol = tier === 'diamond'
+            ? (isHov ? 'rgba(56,189,248,0.92)' : 'rgba(56,189,248,0.62)')
+            : (tier === 'gold'
+              ? (isHov ? 'rgba(217,119,6,0.92)' : 'rgba(202,138,4,0.56)')
+              : (isHov ? 'rgba(186,56,20,0.88)' : (isApex ? 'rgba(186,56,20,0.52)' : 'rgba(186,56,20,0.28)')));
+          drawArc(pOrig, p, arcCol, false, t, idx * 0.19, { widthScale: arcScale, shadow: isHov, spark: isHov || isApex });
+        }
+        const baseR = isApex ? 6.8 : (isMid ? 5.6 : 4.6);
+        const r = isHov ? baseR + 2.4 : (litTotal >= 14 && !isApex ? baseR * 0.88 : baseR);
+        const coreColor = tier === 'diamond' ? '#2563eb' : (tier === 'gold' ? '#b45309' : '#c43614');
+        const glowColor = tier === 'diamond' ? 'rgba(56,189,248,0.82)' : (tier === 'gold' ? 'rgba(245,158,11,0.78)' : 'rgba(226,86,32,0.72)');
+        if (isApex || isHov || litTotal < 12) {
+          const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r * 2.9);
+          g.addColorStop(0, glowColor);
+          g.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = g;
+          ctx.beginPath(); ctx.arc(p.x, p.y, r * 2.9, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.fillStyle = coreColor;
         ctx.strokeStyle = '#fff6dc';
-        ctx.lineWidth = 2.2;
+        ctx.lineWidth = isApex || isHov ? 2.0 : 1.4;
         ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = '#ffe9a8';
+        ctx.fillStyle = tier === 'diamond' ? '#bae6fd' : '#ffe9a8';
         ctx.beginPath(); ctx.arc(p.x, p.y, r * 0.36, 0, Math.PI * 2); ctx.fill();
-        labelQueue.push({ prio: 100, text: m.card.title, x: p.x, y: p.y + r + 15, fill: '#6e1c08', bold: true, size: 13 });
+        labelQueue.push({ prio: isApex ? 102 : (isMid ? 94 : 88), text: m.card.title, x: p.x, y: p.y + r + 14, fill: tier === 'diamond' ? '#1e3a8a' : '#6e1c08', bold: isApex, size: isApex ? 13 : 11.5 });
       } else if (m.kind === 'active') {
         drawArc(pOrig, p, 'rgba(18, 126, 156, 0.88)', true, t, idx * 0.27);
         const pulse = 7.5 + Math.sin(t * 0.004 + idx) * 2.6;

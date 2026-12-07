@@ -1068,7 +1068,7 @@ const RouteMap = (() => {
             lineNodes.forEach(pushNode);
             pushNode(hubNode);
           } else {
-            pushNode(dayHotelNode);
+            pushNode(departHotelNode || dayHotelNode);
             lineNodes.forEach(pushNode);
             pushNode(dayHotelNode);
           }
@@ -1093,6 +1093,33 @@ const RouteMap = (() => {
             }
           }
         }
+      }
+
+      // 2.5 多日专题路线轨迹（徒步/自驾/大区域自然风光，以醒目双层连续路线在地图上串联各节点与营地）
+      const expRoutes = Array.isArray(ws.expeditionRoutes) ? ws.expeditionRoutes : [];
+      if (expRoutes.length && activeDay !== -1) {
+        expRoutes.forEach((rt, rIdx) => {
+          const rPts = [];
+          const rStops = Array.isArray(rt.stops) ? rt.stops : [];
+          const rColor = rt.style === 'trek' ? '#34d399' : (rt.style === 'roadtrip' ? '#f59e0b' : '#38bdf8');
+          const rIco = rt.style === 'trek' ? '🥾' : (rt.style === 'roadtrip' ? '🚗' : '🏔');
+          rStops.forEach(st => {
+            if (!st || !st.name) return;
+            const dayAssigned = (Number(rt.startDay) || 1) + Math.max(0, (Number(st.dayOffset) || 1) - 1);
+            if (activeDay > 0 && dayAssigned !== activeDay) return;
+            const c = getCachedCoord(cleanPlaceName(st.name), Number(st.lat), Number(st.lng), st);
+            if (!c) return;
+            const pt = toDisplayCoord(c.lat, c.lng, useGcj02, c.coordSys);
+            rPts.push({ pt, st, dayAssigned });
+            boundsPts.push(pt);
+          });
+          if (rPts.length >= 2) {
+            L.polyline(rPts.map(x => x.pt), { color: rColor, weight: 7.5, opacity: 0.24, lineCap: 'round' }).addTo(layerGroup);
+            L.polyline(rPts.map(x => x.pt), { color: rColor, weight: 3.4, opacity: 0.94, lineCap: 'round' })
+              .bindPopup(`<div class="rm-pop"><strong style="color:${rColor}">${rIco} ${escHtml(rt.name)}</strong><span>跨 ${rt.spanDays || 2} 天${rt.distanceTip ? ` · ${escHtml(rt.distanceTip)}` : ''}</span><div>${escHtml(rt.summary || '')}</div></div>`)
+              .addTo(layerGroup);
+          }
+        });
       }
 
       // 3. 编辑态活动池（尚未分配到日期的地点：单选点「＋」弹气泡分日；多选模式按顺序编号 1/2/3 连线批量归日）

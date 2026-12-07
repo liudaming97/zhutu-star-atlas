@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "铸途星图 · 攻略一键采集（自用）",
+  "version": "1.0.0",
+  "description": "在浏览小红书、知乎、Reddit、公众号游记时，一键提取当前页正文并发送到《铸途星图》自动拆解地点入图。",
+  "permissions": ["activeTab", "scripting"],
+  "action": {
+    "default_title": "采集当前攻略到铸途星图",
+    "default_popup": "popup.html"
+  }
+}

@@ -229,7 +229,57 @@ const PosterStudio = (() => {
     return map[top] || map.nature;
   }
 
-  /* 2. 远征阶段/年度战报长图（900×1520：行者人格 + 4大KPI + 矢量星轨航线图 + 精选3卡） */
+  async function drawWorldTileBg(ctx, mx, my, mw, mh, tileSrc) {
+    const z = 2;
+    const jobs = [];
+    for (let tx = 0; tx < 4; tx++) {
+      for (let ty = 0; ty < 4; ty++) {
+        jobs.push({ tx, ty, url: `/api/map-tile?s=${tileSrc}&z=${z}&x=${tx}&y=${ty}` });
+      }
+    }
+    const imgs = await Promise.all(jobs.map(j => loadImg(j.url).then(img => ({ img, tx: j.tx, ty: j.ty }))));
+    let ok = 0;
+    const worldW = mw, worldH = worldW;
+    const offY = my - (worldH - mh) * 0.44;
+    ctx.save();
+    ctx.beginPath(); ctx.roundRect(mx, my, mw, mh, 18); ctx.clip();
+    imgs.forEach(({ img, tx, ty }) => {
+      if (!img) return;
+      try { ctx.drawImage(img, mx + (tx / 4) * worldW, offY + (ty / 4) * worldH, worldW / 4 + 1, worldH / 4 + 1); ok++; } catch (_) {}
+    });
+    if (ok > 0) {
+      ctx.fillStyle = tileSrc === 'carto' ? 'rgba(252,248,238,0.16)' : 'rgba(8,13,26,0.28)';
+      ctx.fillRect(mx, my, mw, mh);
+    }
+    ctx.restore();
+    return {
+      ok: ok > 0,
+      proj: (lat, lng) => {
+        const cl = Math.max(-72, Math.min(78, lat || 31.23));
+        const r = cl * Math.PI / 180;
+        const xNorm = ((lng || 121.47) + 180) / 360;
+        const yNorm = (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2;
+        return [mx + xNorm * worldW, offY + yNorm * worldH];
+      }
+    };
+  }
+
+  function buildReportKpis(st, litCards, totalKm, furKm) {
+    const fiveCnt = litCards.filter(c => c.stars === 5).length;
+    const highCnt = litCards.filter(c => c.tier === 'diamond' || c.tier === 'gold').length;
+    const pool = [
+      { k: '已点亮坐标', v: `${st.litCount} 城` },
+      totalKm >= 500 ? { k: '累计跨越里程', v: `${totalKm.toLocaleString()} km` } : null,
+      st.chromaCount > 0 ? { k: '季节限定炫彩', v: `${st.chromaCount} 枚` } : null,
+      st.regionsLitCount > 1 ? { k: '踏足全球大区', v: `${st.regionsLitCount} / 7` } : null,
+      fiveCnt > 0 ? { k: '五星稀缺星标', v: `${fiveCnt} 枚` } : null,
+      highCnt > 0 ? { k: '高阶远征藏品', v: `${highCnt} 座` } : null,
+      furKm >= 1000 ? { k: '单程最远奔赴', v: `${furKm.toLocaleString()} km` } : null
+    ].filter(Boolean);
+    return pool.slice(0, 4);
+  }
+
+  /* 2. 远征阶段/年度战报长图（3套风格一键切换 + 真实世界地图底图 + 自动隐藏0值弱项） */
   async function openExpeditionReport() {
     const old = document.getElementById('invite-poster-overlay');
     if (old) old.remove();
@@ -247,130 +297,138 @@ const PosterStudio = (() => {
     const persona = inferPersona(litCards);
     const tierRank = { diamond: 5, gold: 4, silver: 3, bronze: 2, stone: 1 };
     const top3 = [...litCards].sort((a, b) => (tierRank[b.tier] - tierRank[a.tier]) || (b.stars - a.stars)).slice(0, 3);
-
-    const W = 900, H = 1520;
-    const cv = document.createElement('canvas');
-    cv.width = W; cv.height = H;
-    const ctx = cv.getContext('2d');
-    drawStarBg(ctx, W, H);
-
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#e8cc84'; ctx.font = '600 21px Georgia, "Noto Serif SC", serif';
-    ctx.fillText('✦  铸 途 星 图  ·  远 征 典 藏 战 报  ✦', W / 2, 86);
-    ctx.fillStyle = '#fff8e6'; ctx.font = '700 44px "Songti SC", "Noto Serif SC", serif';
-    ctx.fillText(`${st.profile.name} 的星图纪行`, W / 2, 152);
-    ctx.fillStyle = '#8ef5dc'; ctx.font = '600 22px "Songti SC", "Noto Serif SC", serif';
-    ctx.fillText(`行者人格：${persona.tag}  ·  ${st.title}`, W / 2, 194);
-    ctx.fillStyle = '#bfb4a0'; ctx.font = '400 17px "PingFang SC", sans-serif';
-    ctx.fillText(persona.desc, W / 2, 226);
-
-    // 4 格核心 KPI
-    const kpis = [
-      { k: '已点亮坐标', v: `${st.litCount} 城` },
-      { k: '累计跨越里程', v: `${totalKm.toLocaleString()} km` },
-      { k: '解锁季节炫彩', v: `${st.chromaCount} 枚` },
-      { k: '踏足全球大区', v: `${st.regionsLitCount} / 7` }
-    ];
-    kpis.forEach((kp, i) => {
-      const bx = 66 + i * 196, by = 260;
-      ctx.fillStyle = 'rgba(20, 24, 42, 0.86)';
-      ctx.strokeStyle = 'rgba(242, 212, 138, 0.34)'; ctx.lineWidth = 1.2;
-      ctx.beginPath(); ctx.roundRect(bx, by, 180, 108, 14); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = '#bfb4a0'; ctx.font = '500 16px "PingFang SC", sans-serif';
-      ctx.fillText(kp.k, bx + 90, by + 38);
-      ctx.fillStyle = '#ffe59e'; ctx.font = '700 26px "PingFang SC", sans-serif';
-      ctx.fillText(kp.v, bx + 90, by + 82);
-    });
-
-    // 中部：暗夜星轨矢量航线图（从上海发射黄金弧线至每处已点亮坐标）
-    const mx = 66, my = 398, mw = 768, mh = 376;
-    ctx.fillStyle = 'rgba(10, 14, 28, 0.92)';
-    ctx.strokeStyle = 'rgba(242, 212, 138, 0.36)'; ctx.lineWidth = 1.4;
-    ctx.beginPath(); ctx.roundRect(mx, my, mw, mh, 18); ctx.fill(); ctx.stroke();
-
-    // 经纬星网线
-    ctx.strokeStyle = 'rgba(148, 194, 242, 0.12)'; ctx.lineWidth = 1;
-    for (let g = 1; g < 6; g++) {
-      const gy = my + (mh / 6) * g;
-      ctx.beginPath(); ctx.moveTo(mx + 14, gy); ctx.lineTo(mx + mw - 14, gy); ctx.stroke();
-    }
-    for (let g = 1; g < 8; g++) {
-      const gx = mx + (mw / 8) * g;
-      ctx.beginPath(); ctx.moveTo(gx, my + 14); ctx.lineTo(gx, my + mh - 14); ctx.stroke();
-    }
-    const proj = (lat, lng) => [
-      mx + 26 + ((lng + 180) / 360) * (mw - 52),
-      my + 26 + ((82 - Math.max(-70, Math.min(82, lat))) / 152) * (mh - 52)
-    ];
-    const [shX, shY] = proj(31.23, 121.47);
-    litCards.forEach(c => {
-      const [tx, ty] = proj(c.lat || 31.23, c.lng || 121.47);
-      const midX = (shX + tx) / 2, midY = Math.min(shY, ty) - Math.min(80, Math.hypot(tx - shX, ty - shY) * 0.25);
-      ctx.strokeStyle = 'rgba(246, 212, 124, 0.45)'; ctx.lineWidth = 1.6;
-      ctx.beginPath(); ctx.moveTo(shX, shY); ctx.quadraticCurveTo(midX, midY, tx, ty); ctx.stroke();
-      ctx.fillStyle = c.tier === 'gold' ? '#ffe49c' : c.tier === 'silver' ? '#c8e8ff' : '#7ef2d6';
-      ctx.beginPath(); ctx.arc(tx, ty, c.tier === 'gold' ? 5.2 : 4, 0, Math.PI * 2); ctx.fill();
-    });
-    // 母港上海星标
-    ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(shX, shY, 6, 0, Math.PI * 2); ctx.fill();
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#8ef5dc'; ctx.font = '600 17px "PingFang SC", sans-serif';
-    ctx.fillText(`✦ 最远星标：${furthest.title}（距母港 ${furKm.toLocaleString()} km）`, mx + 22, my + mh - 18);
-
-    // 下部：精选三张代表藏品卡
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#e8cc84'; ctx.font = '600 20px "Songti SC", serif';
-    ctx.fillText('❖ 典藏代表星卡 ❖', W / 2, 828);
+    const kpis = buildReportKpis(st, litCards, totalKm, furKm);
     const arts = await Promise.all(top3.map(c => loadImg(getCardArtUrl(c, s.collection[c.id]?.equippedChromaId))));
-    const cw = 224, ch = 348, gap = 36, sx0 = (W - (top3.length * cw + (top3.length - 1) * gap)) / 2;
-    top3.forEach((c, i) => {
-      const cx = sx0 + i * (cw + gap), cy = 858;
-      ctx.save();
-      ctx.shadowColor = 'rgba(0,0,0,0.75)'; ctx.shadowBlur = 22; ctx.shadowOffsetY = 12;
-      ctx.fillStyle = '#121524'; ctx.beginPath(); ctx.roundRect(cx, cy, cw, ch, 12); ctx.fill();
-      ctx.restore();
-      ctx.save();
-      ctx.beginPath(); ctx.roundRect(cx + 4, cy + 4, cw - 8, ch - 8, 9); ctx.clip();
-      drawCover(ctx, arts[i], cx + 4, cy + 4, cw - 8, ch - 8);
-      const vg = ctx.createLinearGradient(0, cy + ch - 110, 0, cy + ch);
-      vg.addColorStop(0, 'rgba(6,6,12,0)'); vg.addColorStop(1, 'rgba(6,6,12,0.95)');
-      ctx.fillStyle = vg; ctx.fillRect(cx + 4, cy + ch - 110, cw - 8, 106);
-      ctx.restore();
-      ctx.strokeStyle = c.tier === 'gold' ? '#f6d886' : c.tier === 'silver' ? '#b8dcff' : '#64dbb8';
-      ctx.lineWidth = 2.4; ctx.beginPath(); ctx.roundRect(cx, cy, cw, ch, 12); ctx.stroke();
-      ctx.fillStyle = '#fff8ea'; ctx.font = '700 22px "Songti SC", serif';
-      ctx.fillText(c.title, cx + cw / 2, cy + ch - 38);
-      ctx.fillStyle = '#f6d57e'; ctx.font = '500 13px sans-serif';
-      ctx.fillText('✦'.repeat(c.stars), cx + cw / 2, cy + ch - 16);
-    });
 
-    // 底部汇总签名
-    ctx.fillStyle = '#dfd4be'; ctx.font = '500 19px "Songti SC", serif';
-    ctx.fillText(`截至 ${new Date().toISOString().slice(0, 10)} · 已收录 ${st.photoCount} 张旅途高光实拍`, W / 2, 1278);
-    ctx.fillStyle = '#9c927f'; ctx.font = '500 16px Georgia, serif';
-    ctx.fillText('ZHUTU STAR ATLAS  ·  每一场奔赴，皆为星图加冕', W / 2, 1456);
+    const themes = {
+      star:    { name: '✦ 星轨暗金', light: false, tile: 'carto_dark', bgA: '#090c18', bgB: '#13182e', accent: '#ffe59e', sub: '#8ef5dc', text: '#fff8e6', muted: '#bfb4a0', box: 'rgba(20,24,42,0.88)', bd: 'rgba(242,212,138,0.38)', line: 'rgba(246,212,124,0.58)' },
+      journal: { name: '🌅 晨光手账', light: true,  tile: 'carto',      bgA: '#f7f1e3', bgB: '#ece2cb', accent: '#8a5a18', sub: '#0f766e', text: '#1e293b', muted: '#64748b', box: 'rgba(255,252,244,0.92)', bd: 'rgba(180,136,68,0.42)', line: 'rgba(180,83,9,0.62)' },
+      aurora:  { name: '💎 冰蓝勋章', light: false, tile: 'carto_dark', bgA: '#06101f', bgB: '#0d2240', accent: '#67d4ff', sub: '#a5f3fc', text: '#f0f9ff', muted: '#94a3b8', box: 'rgba(12,28,54,0.88)', bd: 'rgba(77,196,255,0.44)', line: 'rgba(77,196,255,0.65)' }
+    };
+    let curTheme = 'star';
 
-    const url = cv.toDataURL('image/png');
     const ov = document.createElement('div');
-    ov.id = 'invite-poster-overlay';
-    ov.className = 'planner-overlay';
-    ov.style.zIndex = '380';
-    ov.innerHTML = `
-      <div class="planner-modal pl-clean-modal" style="max-width:500px;text-align:center">
-        <div class="pl-head">
-          <div><h2 class="serif">远征典藏战报</h2><p>保存高清长图，一键分享你的环球星图足迹</p></div>
-          <button class="pl-close" id="rp-x">×</button>
-        </div>
-        <img src="${url}" alt="远征战报" style="width:100%;max-height:58vh;object-fit:contain;border-radius:12px;margin:10px 0;border:1px solid rgba(242,212,138,.34)"/>
-        <div class="modal-footer-bar">
-          <button class="craft-btn back-btn" id="rp-back">← 返回</button>
-          <a class="craft-btn craft-gold" href="${url}" download="铸途星图-远征战报-${st.profile.name}.png" style="text-decoration:none;padding:10px 22px;min-height:44px;font-size:15px">↓ 保存高清战报</a>
-        </div>
-      </div>`;
+    ov.id = 'invite-poster-overlay'; ov.className = 'planner-overlay'; ov.style.zIndex = '380';
     ov.onclick = e => { if (e.target === ov) ov.remove(); };
-    ov.querySelector('#rp-x').onclick = () => ov.remove();
-    ov.querySelector('#rp-back').onclick = () => ov.remove();
     document.body.appendChild(ov);
+
+    async function renderReportUrl(thKey) {
+      const th = themes[thKey] || themes.star;
+      const W = 900, H = 1480;
+      const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+      const ctx = cv.getContext('2d');
+      if (th.light) {
+        const bg = ctx.createLinearGradient(0, 0, 0, H);
+        bg.addColorStop(0, th.bgA); bg.addColorStop(1, th.bgB);
+        ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+        ctx.strokeStyle = th.bd; ctx.lineWidth = 2; ctx.strokeRect(26, 26, W - 52, H - 52);
+      } else {
+        drawStarBg(ctx, W, H);
+        if (thKey === 'aurora') {
+          const g = ctx.createRadialGradient(W * 0.5, 220, 40, W * 0.5, 220, 460);
+          g.addColorStop(0, 'rgba(56,189,248,0.22)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+        }
+      }
+
+      ctx.textAlign = 'center';
+      ctx.fillStyle = th.accent; ctx.font = '600 20px Georgia, "Noto Serif SC", serif';
+      ctx.fillText('✦  铸 途 星 图  ·  远 征 典 藏 战 报  ✦', W / 2, 82);
+      ctx.fillStyle = th.text; ctx.font = '700 42px "Songti SC", "Noto Serif SC", serif';
+      ctx.fillText(`${st.profile.name} 的星图纪行`, W / 2, 146);
+      ctx.fillStyle = th.sub; ctx.font = '600 21px "Songti SC", "Noto Serif SC", serif';
+      ctx.fillText(`${persona.tag}  ·  ${st.title}`, W / 2, 186);
+      ctx.fillStyle = th.muted; ctx.font = '400 16.5px "PingFang SC", sans-serif';
+      ctx.fillText(persona.desc, W / 2, 218);
+
+      const nK = kpis.length || 1, gapK = 16, totW = 768;
+      const kw = Math.floor((totW - (nK - 1) * gapK) / nK);
+      kpis.forEach((kp, i) => {
+        const bx = 66 + i * (kw + gapK), by = 250;
+        ctx.fillStyle = th.box; ctx.strokeStyle = th.bd; ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.roundRect(bx, by, kw, 104, 14); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = th.muted; ctx.font = '500 15.5px "PingFang SC", sans-serif';
+        ctx.fillText(kp.k, bx + kw / 2, by + 36);
+        ctx.fillStyle = th.accent; ctx.font = '700 25px "PingFang SC", sans-serif';
+        ctx.fillText(kp.v, bx + kw / 2, by + 78);
+      });
+
+      const mx = 66, my = 382, mw = 768, mh = 376;
+      ctx.fillStyle = th.light ? '#e2e8f0' : 'rgba(10,14,28,0.92)';
+      ctx.beginPath(); ctx.roundRect(mx, my, mw, mh, 18); ctx.fill();
+      const mapInfo = await drawWorldTileBg(ctx, mx, my, mw, mh, th.tile);
+      ctx.strokeStyle = th.bd; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.roundRect(mx, my, mw, mh, 18); ctx.stroke();
+
+      const proj = mapInfo.proj;
+      const [shX, shY] = proj(31.23, 121.47);
+      litCards.forEach(c => {
+        const [tx, ty] = proj(c.lat || 31.23, c.lng || 121.47);
+        const midX = (shX + tx) / 2, midY = Math.min(shY, ty) - Math.min(72, Math.hypot(tx - shX, ty - shY) * 0.24);
+        ctx.strokeStyle = th.line; ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.moveTo(shX, shY); ctx.quadraticCurveTo(midX, midY, tx, ty); ctx.stroke();
+        ctx.fillStyle = c.tier === 'diamond' ? '#4dc4ff' : c.tier === 'gold' ? '#fbbf24' : c.tier === 'silver' ? '#cbd5e1' : '#34d399';
+        ctx.beginPath(); ctx.arc(tx, ty, c.tier === 'diamond' || c.tier === 'gold' ? 5.2 : 4, 0, Math.PI * 2); ctx.fill();
+      });
+      ctx.fillStyle = th.light ? '#b45309' : '#ffffff'; ctx.beginPath(); ctx.arc(shX, shY, 5.5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = th.light ? 'rgba(255,252,244,0.88)' : 'rgba(8,12,24,0.82)';
+      ctx.beginPath(); ctx.roundRect(mx + 14, my + mh - 42, 420, 30, 10); ctx.fill();
+      ctx.textAlign = 'left'; ctx.fillStyle = th.sub; ctx.font = '600 15.5px "PingFang SC", sans-serif';
+      ctx.fillText(`✦ 最远星标：${furthest.title}（${furKm.toLocaleString()} km）`, mx + 26, my + mh - 21);
+
+      ctx.textAlign = 'center'; ctx.fillStyle = th.accent; ctx.font = '600 20px "Songti SC", serif';
+      ctx.fillText('❖ 典藏代表星卡 ❖', W / 2, 810);
+      const cw = 224, ch = 348, gap = 36, sx0 = (W - (top3.length * cw + (top3.length - 1) * gap)) / 2;
+      top3.forEach((c, i) => {
+        const cx = sx0 + i * (cw + gap), cy = 838;
+        ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.45)'; ctx.shadowBlur = 18; ctx.shadowOffsetY = 10;
+        ctx.fillStyle = '#121524'; ctx.beginPath(); ctx.roundRect(cx, cy, cw, ch, 12); ctx.fill(); ctx.restore();
+        ctx.save(); ctx.beginPath(); ctx.roundRect(cx + 4, cy + 4, cw - 8, ch - 8, 9); ctx.clip();
+        drawCover(ctx, arts[i], cx + 4, cy + 4, cw - 8, ch - 8);
+        const vg = ctx.createLinearGradient(0, cy + ch - 110, 0, cy + ch);
+        vg.addColorStop(0, 'rgba(6,6,12,0)'); vg.addColorStop(1, 'rgba(6,6,12,0.95)');
+        ctx.fillStyle = vg; ctx.fillRect(cx + 4, cy + ch - 110, cw - 8, 106); ctx.restore();
+        ctx.strokeStyle = c.tier === 'diamond' ? '#4dc4ff' : c.tier === 'gold' ? '#f6d886' : c.tier === 'silver' ? '#cbd5e1' : '#64dbb8';
+        ctx.lineWidth = 2.6; ctx.beginPath(); ctx.roundRect(cx, cy, cw, ch, 12); ctx.stroke();
+        ctx.fillStyle = '#fff8ea'; ctx.font = '700 22px "Songti SC", serif'; ctx.fillText(c.title, cx + cw / 2, cy + ch - 38);
+        ctx.fillStyle = '#f6d57e'; ctx.font = '500 13px sans-serif'; ctx.fillText('✦'.repeat(c.stars), cx + cw / 2, cy + ch - 16);
+      });
+
+      const footBits = [`截至 ${new Date().toISOString().slice(0, 10)}`];
+      if (st.photoCount > 0) footBits.push(`已收录 ${st.photoCount} 张旅途实拍`);
+      ctx.fillStyle = th.muted; ctx.font = '500 18px "Songti SC", serif';
+      ctx.fillText(footBits.join('  ·  '), W / 2, 1260);
+      ctx.font = '500 15px Georgia, serif';
+      ctx.fillText('ZHUTU STAR ATLAS  ·  每一场奔赴，皆为星图加冕', W / 2, 1418);
+      return cv.toDataURL('image/png');
+    }
+
+    async function paint() {
+      ov.innerHTML = `<div class="planner-modal pl-clean-modal" style="max-width:500px;text-align:center"><p style="padding:44px 0;color:#ffe49c">✦ 正在绘制真实世界底图与远征战报…</p></div>`;
+      const url = await renderReportUrl(curTheme);
+      if (!document.body.contains(ov)) return;
+      ov.innerHTML = `
+        <div class="planner-modal pl-clean-modal" style="max-width:520px;text-align:center">
+          <div class="pl-head">
+            <div><h2 class="serif">远征典藏战报</h2><p>3 套风格自由切换，自动聚焦你的高光成绩</p></div>
+            <button class="pl-close" id="rp-x">×</button>
+          </div>
+          <div style="display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin:8px 0">
+            ${Object.entries(themes).map(([k, t]) => `<button type="button" class="seg-pill ${curTheme === k ? 'on' : ''}" data-rp-th="${k}" style="padding:6px 13px;font-size:12.5px">${t.name}</button>`).join('')}
+          </div>
+          <img src="${url}" alt="远征战报" style="width:100%;max-height:56vh;object-fit:contain;border-radius:12px;margin:6px 0;border:1px solid rgba(242,212,138,.34)"/>
+          <div class="modal-footer-bar">
+            <button class="craft-btn back-btn" id="rp-back">← 返回</button>
+            <a class="craft-btn craft-gold" href="${url}" download="铸途星图-远征战报-${st.profile.name}-${curTheme}.png" style="text-decoration:none;padding:10px 22px;min-height:44px;font-size:15px">↓ 保存高清战报</a>
+          </div>
+        </div>`;
+      ov.querySelector('#rp-x').onclick = () => ov.remove();
+      ov.querySelector('#rp-back').onclick = () => ov.remove();
+      ov.querySelectorAll('[data-rp-th]').forEach(b => {
+        b.onclick = () => { curTheme = b.dataset.rpTh; paint(); };
+      });
+    }
+    paint();
   }
 
   /* 3. 自定义主题展柜（3-6卡策展拼图海报 900×1280） */

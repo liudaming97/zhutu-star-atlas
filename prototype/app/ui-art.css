@@ -330,13 +330,14 @@ body {
     inset 0 1px 0 rgba(196, 255, 240, 0.42);
 }
 .pool-tab.seasonal.on::before { border-color: rgba(134, 244, 216, 0.48); }
+.pool-tab.diamond { color: #7dd3fc; border-color: rgba(56, 189, 248, 0.45); }
 .pool-tab.diamond.on {
-  color: #e4faff;
-  border-color: rgba(136, 234, 255, 0.92);
-  background: linear-gradient(180deg, rgba(46, 114, 158, 0.72), rgba(22, 34, 68, 0.92));
-  box-shadow: 0 8px 22px rgba(8, 12, 26, 0.56), 0 0 22px rgba(132, 232, 255, 0.44);
+  color: #e0f2fe;
+  border-color: rgba(56, 189, 248, 0.96);
+  background: linear-gradient(180deg, rgba(29, 78, 216, 0.82), rgba(12, 34, 82, 0.96));
+  box-shadow: 0 8px 22px rgba(8, 12, 26, 0.56), 0 0 24px rgba(56, 189, 248, 0.62);
 }
-.pool-tab.diamond.on::before { border-color: rgba(176, 244, 255, 0.58); }
+.pool-tab.diamond.on::before { border-color: rgba(125, 211, 252, 0.72); }
 .diamond-selfpick-head {
   max-width: 1120px; margin: 4px auto 16px; padding: 12px 18px; border-radius: 14px;
   display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
@@ -404,7 +405,7 @@ body {
 .gal-card.is-lit.tier-bronze { box-shadow: 0 22px 46px rgba(0,0,0,.84), 0 0 30px rgba(72,220,192,.40); }
 .gal-card.is-lit.tier-silver { box-shadow: 0 22px 48px rgba(0,0,0,.86), 0 0 36px rgba(168,218,255,.48); }
 .gal-card.is-lit.tier-gold    { box-shadow: 0 24px 52px rgba(0,0,0,.88), 0 0 42px rgba(250,214,118,.54); }
-.gal-card.is-lit.tier-diamond { box-shadow: 0 26px 56px rgba(0,0,0,.90), 0 0 48px rgba(136,236,255,.64), 0 0 22px rgba(210,168,255,.38); }
+.gal-card.is-lit.tier-diamond { box-shadow: 0 26px 56px rgba(0,0,0,.92), 0 0 50px rgba(56,189,248,.78), 0 0 24px rgba(37,99,235,.56); }
 .gal-craft-frame {
   position: absolute; left: -0.5%; top: -0.5%; width: 101%; height: 101%;
   object-fit: fill; pointer-events: none; z-index: 8; user-select: none;
@@ -416,7 +417,7 @@ body {
 .gal-craft-frame.frame-gold    { left: -10.5%; top: -7.2%; width: 121%; height: 114.4%; }
 .gal-craft-frame.frame-diamond {
   left: -8.2%; top: -5.4%; width: 116.4%; height: 110.8%;
-  filter: brightness(1.18) saturate(1.32) hue-rotate(-14deg) drop-shadow(0 2px 5px rgba(0,0,0,.90)) drop-shadow(0 0 12px rgba(136,236,255,.72));
+  filter: sepia(0.35) hue-rotate(182deg) saturate(2.85) brightness(1.06) drop-shadow(0 2px 5px rgba(0,0,0,.92)) drop-shadow(0 0 16px rgba(56,189,248,.86));
 }
 .gal-card:not(.is-lit) .gal-craft-frame { opacity: 0.45; filter: grayscale(0.75) brightness(0.72); }
 .gal-mini-crown {
@@ -428,7 +429,7 @@ body {
 .gal-mini-crown.crown-bronze  { width: 132px; top: -39px; }
 .gal-mini-crown.crown-silver  { width: 162px; top: -53px; }
 .gal-mini-crown.crown-gold    { width: 188px; top: -76px; }
-.gal-mini-crown.crown-diamond { width: 194px; top: -72px; filter: brightness(1.22) saturate(1.36) hue-rotate(-16deg) drop-shadow(0 5px 10px rgba(0,0,0,.92)); }
+.gal-mini-crown.crown-diamond { width: 194px; top: -72px; filter: sepia(0.35) hue-rotate(182deg) saturate(2.9) brightness(1.08) drop-shadow(0 5px 10px rgba(0,0,0,.92)); }
 .gal-mini-crown img { width: 100%; height: auto; display: block; }
 .gal-card:not(.is-lit) .gal-mini-crown { opacity: 0.36; filter: grayscale(0.85) brightness(0.72); }
 .mode-showcase .gal-title { font-size: 22px; }
@@ -452,7 +453,7 @@ body {
 .mode-compact .gal-card.is-lit.tier-bronze { border-color: #56dbb9; box-shadow: 0 8px 22px rgba(0,0,0,.72), 0 0 14px rgba(72,220,192,.32); }
 .mode-compact .gal-card.is-lit.tier-silver { border-color: #b4dcff; box-shadow: 0 8px 22px rgba(0,0,0,.74), 0 0 16px rgba(164,216,255,.38); }
 .mode-compact .gal-card.is-lit.tier-gold    { border-color: #f4d684; box-shadow: 0 10px 24px rgba(0,0,0,.76), 0 0 18px rgba(248,212,118,.44); }
-.mode-compact .gal-card.is-lit.tier-diamond { border-color: #9beeff; box-shadow: 0 10px 26px rgba(0,0,0,.80), 0 0 22px rgba(136,236,255,.56); }
+.mode-compact .gal-card.is-lit.tier-diamond { border-color: #38bdf8; box-shadow: 0 10px 26px rgba(0,0,0,.84), 0 0 24px rgba(56,189,248,.76); }
 .mode-compact .gal-inner { border-radius: 7px; }
 .mode-compact .gal-veil { padding: 30px 8px 8px !important; }
 .mode-compact .gal-title { font-size: 13.5px; letter-spacing: 0.06em; }
@@ -469,7 +470,7 @@ body {
 .gal-compact-tier.tier-bronze { border-color: rgba(96,226,194,.6); color: #a6f7e2; }
 .gal-compact-tier.tier-silver { border-color: rgba(182,220,255,.65); color: #e2f2ff; }
 .gal-compact-tier.tier-gold    { border-color: rgba(248,216,132,.72); color: #fff0c2; }
-.gal-compact-tier.tier-diamond { border-color: rgba(142,236,255,.85); color: #d8f8ff; background: rgba(14, 34, 58, 0.86); }
+.gal-compact-tier.tier-diamond { border-color: rgba(56,189,248,.92); color: #e0f2fe; background: rgba(18, 52, 128, 0.90); }
 .gal-inner {
   position: relative; width: 100%; height: 100%; border-radius: 9px; overflow: hidden;
   background: #0b0d16;
