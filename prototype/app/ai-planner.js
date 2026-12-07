@@ -1446,8 +1446,8 @@ const AIPlanner = (() => {
     return j.checklist;
   }
 
-  /* ==================== 敲定行程后：AI 景区打车/导航具体入口精修弹窗 ==================== */
-  function openEntryRefineModal({ card, ws, onApplied = null, onSkip = null, confirmLabel = '✓ 确认应用并继续' }) {
+  /* ==================== 敲定行程后：AI 景区打车/导航具体入口精修弹窗（支持增量精修，未改动地点绝不重复生成） ==================== */
+  function openEntryRefineModal({ card, ws, incremental = false, onApplied = null, onSkip = null, confirmLabel = '✓ 确认应用并继续' }) {
     const old = document.getElementById('ai-entry-refine-overlay');
     if (old) old.remove();
 
@@ -1478,16 +1478,69 @@ const AIPlanner = (() => {
       return;
     }
 
+    const prevMap = (ws.navEntries && typeof ws.navEntries === 'object') ? ws.navEntries : {};
+    const checkedMap = (ws.navEntryChecked && typeof ws.navEntryChecked === 'object') ? ws.navEntryChecked : {};
+    // 兼容历史已精修过但尚未记录 navEntryChecked 的旧存档：自动将已有旧地点迁移记入 navEntryChecked，后续再新增地点即可精准增量识别
+    const legacyRefined = Boolean(ws.entriesRefinedAt && !Object.keys(checkedMap).length);
+    if (legacyRefined) {
+      ws.navEntryChecked = ws.navEntryChecked || {};
+      stops.forEach(s => { ws.navEntryChecked[s.name] = true; });
+    }
+    const isAlreadyChecked = nm => Boolean((ws.navEntryChecked && ws.navEntryChecked[nm]) || prevMap[nm]);
+    const pendingStops = stops.filter(s => !isAlreadyChecked(s.name));
+    const preservedCnt = stops.length - pendingStops.length;
+
+    // 增量模式（如修改日期/顺序后再次敲定）：若所有地点均已检视过且无新增地点，直接秒过不重复弹窗、不重复调 AI
+    if (incremental && !pendingStops.length) {
+      if (onSkip) onSkip();
+      return;
+    }
+
+    const buildCachedRows = list => list.map(s => {
+      const prev = prevMap[s.name];
+      if (prev) {
+        return {
+          name: s.name,
+          needsRefine: true,
+          entryQuery: String(prev.entryQuery || s.name).trim(),
+          entryLocalName: String(prev.entryLocalName || '').trim(),
+          tip: String(prev.tip || '').trim(),
+          lat: prev.lat != null && Number.isFinite(Number(prev.lat)) ? Number(prev.lat) : null,
+          lng: prev.lng != null && Number.isFinite(Number(prev.lng)) ? Number(prev.lng) : null,
+          coordSys: prev.coordSys === 'gcj02' ? 'gcj02' : 'wgs84',
+          geoSrc: String(prev.src || ''),
+          _checked: true,
+          _edited: false,
+          _cached: true
+        };
+      }
+      return {
+        name: s.name,
+        needsRefine: false,
+        entryQuery: s.name,
+        entryLocalName: '',
+        tip: '',
+        lat: null,
+        lng: null,
+        coordSys: 'wgs84',
+        geoSrc: '',
+        _checked: false,
+        _edited: false,
+        _cached: true
+      };
+    });
+
     const ov = document.createElement('div');
     ov.id = 'ai-entry-refine-overlay';
     ov.className = 'planner-overlay';
     ov.style.zIndex = '375';
     document.body.appendChild(ov);
 
-    let loading = true;
+    let loading = pendingStops.length > 0;
     let errMsg = '';
-    let rows = [];
+    let rows = pendingStops.length ? [] : buildCachedRows(stops);
     let hasAmap = false;
+    let curTargetCnt = pendingStops.length || stops.length;
 
     function render() {
       const needRows = rows.filter(r => r.needsRefine);
@@ -1507,7 +1560,7 @@ const AIPlanner = (() => {
           ${loading ? `
             <div class="ai-loading-box" style="padding:32px 12px">
               <div class="ai-spinner"></div>
-              <p class="serif">正在检视 ${stops.length} 处日程地点并核验具体入口落客点…</p>
+              <p class="serif">${preservedCnt > 0 && curTargetCnt < stops.length ? `仅针对新增的 ${curTargetCnt} 处地点核验入口（保留 ${preservedCnt} 处已精修旧地点）…` : `正在检视 ${curTargetCnt} 处日程地点并核验具体入口落客点…`}</p>
             </div>` : ''}
 
           ${errMsg && !loading ? `
@@ -1567,7 +1620,7 @@ const AIPlanner = (() => {
       ov.querySelector('#er-x').onclick = () => { ov.remove(); if (onSkip) onSkip(); };
       ov.querySelector('#er-skip').onclick = () => { ov.remove(); if (onSkip) onSkip(); };
       const retryBtn = ov.querySelector('#er-retry');
-      if (retryBtn) retryBtn.onclick = () => runRefine();
+      if (retryBtn) retryBtn.onclick = () => runRefine(true);
 
       ov.querySelectorAll('[data-er-chk]').forEach(el => {
         el.onchange = () => {
@@ -1598,11 +1651,13 @@ const AIPlanner = (() => {
       if (applyBtn) {
         applyBtn.onclick = () => {
           if (!ws.navEntries || typeof ws.navEntries !== 'object') ws.navEntries = {};
+          if (!ws.navEntryChecked || typeof ws.navEntryChecked !== 'object') ws.navEntryChecked = {};
           if (!ws.geoCache || typeof ws.geoCache !== 'object') ws.geoCache = {};
           let applied = 0;
           rows.forEach(r => {
-            if (!r.needsRefine) return;
             const cl = RM && RM.cleanPlaceName ? (RM.cleanPlaceName(r.name) || r.name) : r.name;
+            if (cl) ws.navEntryChecked[cl] = true;
+            if (!r.needsRefine) return;
             if (!r._checked) {
               delete ws.navEntries[cl];
               return;
@@ -1642,7 +1697,9 @@ const AIPlanner = (() => {
       }
     }
 
-    async function runRefine() {
+    async function runRefine(forceAll = false) {
+      const targetStops = (forceAll || !pendingStops.length) ? stops : pendingStops;
+      curTargetCnt = targetStops.length;
       loading = true;
       errMsg = '';
       render();
@@ -1659,7 +1716,7 @@ const AIPlanner = (() => {
             centerLng: card.lng,
             geoRadiusDeg: card.geoRadiusDeg || 1.5,
             hotel: (ws.bookings && ws.bookings.hotel) || '',
-            stops,
+            stops: targetStops,
             apiKey: getSavedKey() || undefined
           })
         }, 38000);
@@ -1668,8 +1725,7 @@ const AIPlanner = (() => {
           errMsg = j.msg || `入口分析请求失败 (${resp.status})`;
         } else {
           hasAmap = Boolean(j.hasAmap);
-          const prevMap = (ws.navEntries && typeof ws.navEntries === 'object') ? ws.navEntries : {};
-          rows = j.entries.map(e => {
+          const freshRows = j.entries.map(e => {
             const cl = RM && RM.cleanPlaceName ? (RM.cleanPlaceName(e.name) || e.name) : e.name;
             const prev = prevMap[cl];
             return {
@@ -1686,6 +1742,13 @@ const AIPlanner = (() => {
               _edited: false
             };
           });
+          if (!forceAll && preservedCnt > 0 && !incremental) {
+            const freshSet = new Set(freshRows.map(x => x.name));
+            const keptOld = buildCachedRows(stops.filter(s => !freshSet.has(s.name)));
+            rows = [...freshRows, ...keptOld];
+          } else {
+            rows = freshRows;
+          }
         }
       } catch (e) {
         errMsg = `网络异常：${e.message || e}`;
@@ -1695,7 +1758,8 @@ const AIPlanner = (() => {
     }
 
     ov.onclick = e => { if (e.target === ov && !loading) { ov.remove(); if (onSkip) onSkip(); } };
-    runRefine();
+    if (pendingStops.length > 0) runRefine(false);
+    else render();
   }
 
   return { openModal, openBookingParserModal, openPlaceDeckModal, openStayRecommendModal, openTransportRecommendModal, openGuideImportModal, openEntryRefineModal, fetchStayCandidates, fetchSmartChecklist, buildMapSearchUrl };

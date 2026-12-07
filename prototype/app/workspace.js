@@ -2124,6 +2124,7 @@ const CastWorkspace = (() => {
         if (typeof AIPlanner !== 'undefined' && AIPlanner.openEntryRefineModal) {
           AIPlanner.openEntryRefineModal({
             card, ws,
+            incremental: true,
             confirmLabel: '✓ 应用入口并进入筹备清单',
             onApplied: cnt => goTimeline(cnt),
             onSkip: () => goTimeline(0)
