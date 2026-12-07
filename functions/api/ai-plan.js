@@ -448,10 +448,10 @@ async function callGeminiWithFallback(engineCtx, models, prompt, opts = {}) {
   return { ok: false, err: errs.slice(0, 4).join(' | ') || '所有候选模型均未响应' };
 }
 
-/* 通义千问联网真实检索（优先原生 DashScope API 获取真实 search_info.search_results，绝不编造 404 链接） */
+/* 通义千问联网真实检索（只极速拉取真实 search_info.search_results 链接池，不生成长正文，控制在 3-8 秒内） */
 async function callQwenWebSearch(ctx, prompt) {
   if (!ctx || !ctx.qwenKey) return { ok: false, err: '未配置阿里云百炼 DASHSCOPE_API_KEY，无法联网检索攻略' };
-  const model = (ctx.qwenTextModels && ctx.qwenTextModels[0]) || 'qwen-plus';
+  const model = 'qwen-flash';
   let origin = 'https://dashscope.aliyuncs.com';
   try { origin = new URL(ctx.qwenBaseUrl).origin; } catch (_) {}
 
@@ -479,10 +479,11 @@ async function callQwenWebSearch(ctx, prompt) {
     return out;
   };
 
-  // 1. 优先百炼原生接口（稳定返回 output.search_info.search_results 真实来源列表）
+  // 1. 优先百炼原生接口（严格限 11s + max_tokens=180 极速拿真实来源列表）
+  let timedOut = false;
   try {
     const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), 24000);
+    const t = setTimeout(() => ctrl.abort(), 11000);
     const resp = await fetch(`${origin}/api/v1/services/aigc/text-generation/generation`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${ctx.qwenKey}` },
@@ -491,7 +492,7 @@ async function callQwenWebSearch(ctx, prompt) {
         model,
         input: {
           messages: [
-            { role: 'system', content: '你是严谨的旅行游记策展助手。请先联网检索真实、可公开访问的深度游记与实用攻略网页，再结合检索到的真实来源逐篇提炼看点摘要。' },
+            { role: 'system', content: '请先联网检索高质真实旅游游记网页，最后只需用一句话回复检索到的主题即可。' },
             { role: 'user', content: prompt }
           ]
         },
@@ -499,27 +500,31 @@ async function callQwenWebSearch(ctx, prompt) {
           result_format: 'message',
           enable_search: true,
           enable_thinking: false,
+          max_tokens: 180,
           search_options: {
             enable_source: true,
             forced_search: true,
-            search_strategy: 'max'
+            search_strategy: 'standard'
           },
-          temperature: 0.35
+          temperature: 0.25
         }
       })
     }).finally(() => clearTimeout(t));
     const j = await resp.json().catch(() => ({}));
     if (resp.ok) {
       const results = extractResults(j);
-      const text = String((j && j.output && j.output.choices && j.output.choices[0] && j.output.choices[0].message && j.output.choices[0].message.content) || (j && j.output && j.output.text) || '').trim();
-      if (results.length) return { ok: true, model, results, text };
+      if (results.length) return { ok: true, model, results, text: '' };
     }
-  } catch (_) {}
+  } catch (e) {
+    if (e && e.name === 'AbortError') timedOut = true;
+  }
 
-  // 2. 兼容模式兜底（支持自定义兼容代理或国际节点）
+  if (timedOut) return { ok: false, err: '千问联网检索超时' };
+
+  // 2. 兼容模式兜底（仅当原生接口非超时失败时启用，严格限 10s）
   try {
     const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), 24000);
+    const t = setTimeout(() => ctrl.abort(), 10000);
     const resp = await fetch(`${ctx.qwenBaseUrl}/chat/completions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${ctx.qwenKey}` },
@@ -527,20 +532,20 @@ async function callQwenWebSearch(ctx, prompt) {
       body: JSON.stringify({
         model,
         messages: [
-          { role: 'system', content: '你是严谨的旅行游记策展助手，请联网检索真实游记攻略网页并整理摘要。' },
+          { role: 'system', content: '请联网检索真实旅游游记，最后只需一句话简答。' },
           { role: 'user', content: prompt }
         ],
+        max_tokens: 180,
         enable_search: true,
         enable_thinking: false,
-        search_options: { enable_source: true, forced_search: true, search_strategy: 'max' },
-        temperature: 0.35
+        search_options: { enable_source: true, forced_search: true, search_strategy: 'standard' },
+        temperature: 0.25
       })
     }).finally(() => clearTimeout(t));
     const j = await resp.json().catch(() => ({}));
     if (resp.ok) {
       const results = extractResults(j);
-      const text = extractOpenAIText(j);
-      if (results.length) return { ok: true, model, results, text };
+      if (results.length) return { ok: true, model, results, text: '' };
     }
     return { ok: false, err: (j && j.error && j.error.message) || `联网检索未返回有效结果 (${resp.status})` };
   } catch (e) {
@@ -548,16 +553,16 @@ async function callQwenWebSearch(ctx, prompt) {
   }
 }
 
-/* Google Search Grounding 真实检索（对马蜂窝/穷游/知乎/豆瓣/Reddit/Atlas Obscura/Japan-Guide 等高质社区索引极强） */
+/* Google Search Grounding 真实检索（极速版：12s 超时 + 240 token 仅拉取真实高质量社区链接池） */
 async function callGeminiGoogleSearch(ctx, prompt) {
   if (!ctx || !ctx.geminiKey) return { ok: false, results: [] };
-  const models = (ctx.geminiModels && ctx.geminiModels.length) ? ctx.geminiModels.slice(0, 2) : ['gemini-3.5-flash-lite', 'gemini-3.8-flash'];
+  const model = (ctx.geminiModels && ctx.geminiModels[0]) || 'gemini-3.5-flash-lite';
 
   const unwrapRedirect = async rawUrl => {
     if (!/vertexaisearch\.cloud\.google\.com\/grounding-api-redirect/i.test(rawUrl)) return rawUrl;
     try {
       const ctrl = new AbortController();
-      const tm = setTimeout(() => ctrl.abort(), 2400);
+      const tm = setTimeout(() => ctrl.abort(), 1800);
       const r = await fetch(rawUrl, { method: 'HEAD', redirect: 'manual', signal: ctrl.signal }).finally(() => clearTimeout(tm));
       const loc = r.headers.get('location');
       if (loc && /^https?:\/\//i.test(loc)) return loc;
@@ -565,46 +570,43 @@ async function callGeminiGoogleSearch(ctx, prompt) {
     return rawUrl;
   };
 
-  for (const model of models) {
-    try {
-      const ctrl = new AbortController();
-      const tm = setTimeout(() => ctrl.abort(), 16000);
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-      const resp = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': ctx.geminiKey },
-        signal: ctrl.signal,
-        body: JSON.stringify({
-          contents: [{ role: 'user', parts: [{ text: prompt }] }],
-          tools: [{ google_search: {} }],
-          generationConfig: { temperature: 0.25, maxOutputTokens: 1024 }
-        })
-      }).finally(() => clearTimeout(tm));
-      if (!resp.ok) continue;
-      const j = await resp.json().catch(() => ({}));
-      const cand = j?.candidates?.[0];
-      const chunks = cand?.groundingMetadata?.groundingChunks || [];
-      const rawWebs = chunks.map(c => c && c.web).filter(w => w && w.uri && /^https?:\/\//i.test(w.uri));
-      if (!rawWebs.length) continue;
+  try {
+    const ctrl = new AbortController();
+    const tm = setTimeout(() => ctrl.abort(), 12000);
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+    const resp = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': ctx.geminiKey },
+      signal: ctrl.signal,
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        tools: [{ google_search: {} }],
+        generationConfig: { temperature: 0.2, maxOutputTokens: 240 }
+      })
+    }).finally(() => clearTimeout(tm));
+    if (!resp.ok) return { ok: false, results: [] };
+    const j = await resp.json().catch(() => ({}));
+    const cand = j?.candidates?.[0];
+    const chunks = cand?.groundingMetadata?.groundingChunks || [];
+    const rawWebs = chunks.map(c => c && c.web).filter(w => w && w.uri && /^https?:\/\//i.test(w.uri));
+    if (!rawWebs.length) return { ok: false, results: [] };
 
-      const resolved = await Promise.all(rawWebs.slice(0, 14).map(async (w, idx) => {
-        const finalUrl = await unwrapRedirect(String(w.uri).trim());
-        let host = '';
-        try { host = new URL(finalUrl).hostname.replace(/^www\./i, ''); } catch (_) {}
-        const rawTitle = String(w.title || '').trim();
-        return {
-          index: idx + 1,
-          title: (rawTitle && rawTitle !== host) ? rawTitle : (host || '深度游记'),
-          url: finalUrl,
-          site: host || rawTitle || '',
-          snippet: '',
-          engine: 'google'
-        };
-      }));
-      const text = extractInteractionText(j);
-      return { ok: true, model, results: resolved, text };
-    } catch (_) {}
-  }
+    const resolved = await Promise.all(rawWebs.slice(0, 12).map(async (w, idx) => {
+      const finalUrl = await unwrapRedirect(String(w.uri).trim());
+      let host = '';
+      try { host = new URL(finalUrl).hostname.replace(/^www\./i, ''); } catch (_) {}
+      const rawTitle = String(w.title || '').trim();
+      return {
+        index: idx + 1,
+        title: (rawTitle && rawTitle !== host) ? rawTitle : (host || '深度游记'),
+        url: finalUrl,
+        site: host || rawTitle || '',
+        snippet: '',
+        engine: 'google'
+      };
+    }));
+    return { ok: true, model, results: resolved, text: '' };
+  } catch (_) {}
   return { ok: false, results: [] };
 }
 
