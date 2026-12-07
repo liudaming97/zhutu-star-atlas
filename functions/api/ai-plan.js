@@ -1387,18 +1387,18 @@ ${String(body.dayPlan || '尚未排具体景点，请按该目的地经典核心
     const localShort = isOverseas && localDest ? localDest.split(',')[0].trim() : '';
     const angleHint = angle || '深度长游记 小众冷门 真实避坑 本地美食';
 
-    // 路 1：Google Search Grounding（简明直接的英文/双语查询，稳定触发 google_search 工具与 groundingSupports）
+    // 路 1：Google Search Grounding（精准定向高口碑真实社区，稳定触发 google_search 工具与 groundingSupports）
     const googlePrompt = isOverseas
-      ? `Search the web for 6 to 10 in-depth personal travelogues and off-the-beaten-path itinerary guides for ${localDest || dest} (${dest})${days ? ` ${days} days` : ''}, focusing on ${angleHint}. Summarize key concrete spots from authentic posts on reddit.com, japan-guide.com, atlasobscura.com, mafengwo.cn, bbs.qyer.com, zhuanlan.zhihu.com, wikivoyage.org, timeout.com, or independent travel blogs.`
-      : `Search the web for authentic Chinese in-depth travelogues and local guides for ${dest} (${dest} ${days ? `${days}天` : ''} 自由行 深度游记 ${angleHint}) on mafengwo.cn, zhihu.com, douban.com, bbs.qyer.com, and you.ctrip.com/travels. Briefly summarize specific places mentioned in each real post.`;
+      ? `Search the web for 6 to 10 in-depth personal travelogues and itinerary guides for ${localDest || dest} (${dest})${days ? ` ${days} days` : ''}, focusing on ${angleHint}. Prioritize authentic posts on reddit.com, japan-guide.com, atlasobscura.com, mafengwo.cn, bbs.qyer.com, zhuanlan.zhihu.com, post.smzdm.com, wikivoyage.org, timeout.com, or established travel blogs.`
+      : `Use Google Search to find 6 to 10 authentic Chinese travelogues and itinerary guides for ${dest} (${dest} ${days ? `${days}天` : ''} 自由行 深度游记 攻略 ${angleHint}) specifically from site:zhihu.com, site:mafengwo.cn, site:douban.com, site:post.smzdm.com, site:bbs.qyer.com, or site:you.ctrip.com/travels. Briefly summarize specific attractions and routes mentioned in each real post.`;
 
-    // 路 2：通义千问视角 A（马蜂窝 / 穷游 / 知乎深度长游记与路线实测）
-    const qwenPromptA = `请搜索关于【${dest}】${localShort ? ` ${localShort}` : ''}${days ? ` ${days}天` : ''}自由行深度长游记攻略（${angleHint}），重点找马蜂窝、穷游网、知乎高赞真人游记帖，简述每篇提到的具体路线或小众去处。`;
+    // 路 2：通义千问视角 A（马蜂窝 / 知乎 / 穷游真人路线游记）
+    const qwenPromptA = `请搜索关于【${dest}】${localShort ? ` ${localShort}` : ''}${days ? ` ${days}天` : ''}自由行深度游记与真实路线攻略（侧重：${angleHint}），优先找知乎高赞回答、马蜂窝精华游记、穷游网长帖，简述每篇提到的具体景点或动线。`;
 
-    // 路 3：通义千问视角 B（豆瓣 / 携程真人游记 / 本地人推荐避坑与小众片区）
+    // 路 3：通义千问视角 B（什么值得买 / 豆瓣 / 携程真人游记与美食避坑）
     const qwenPromptB = isOverseas
-      ? `请搜索关于【${dest}】${localShort ? `（${localShort}）` : ''}本地人私藏小众玩法、真实避坑指南与美食探店长攻略（豆瓣、携程游记、旅行博客或权威指南），简述关键看点。`
-      : `请搜索关于【${dest}】本地人推荐小众街区、冷门去处、真实避坑与美食扫街游记（豆瓣日记、携程游记、微信公众号长文或知乎实测），简述具体地点与看点。`;
+      ? `请搜索关于【${dest}】${localShort ? `（${localShort}）` : ''}实测自由行游记、餐厅美食推荐与交通避坑攻略（什么值得买、豆瓣、携程游记、Reddit 或英文权威旅行指南），简述关键看点。`
+      : `请搜索关于【${dest}】实测自由行长游记、特色博物馆/园林/咖啡馆与地道美食攻略（优先什么值得买 post.smzdm.com、豆瓣日记、携程游记、知乎专栏或 B站专栏），简述具体地点与看点。`;
 
     const [gRes, qResA, qResB] = await Promise.all([
       callGeminiGoogleSearch(apiKey, googlePrompt),
@@ -1420,13 +1420,14 @@ ${String(body.dayPlan || '尚未排具体景点，请按该目的地经典核心
       return jsonResp({ ok: false, msg: (qResA && qResA.err) || (qResB && qResB.err) || '暂未检索到公开游记，请稍后重试' }, 502);
     }
 
-    // 第一道防线：严格低质/营销号/文库/预订广告黑名单过滤（注意 host 与 url 路径分离，保留 mp.weixin.qq.com 优质游记）
-    const spamHostRe = /(?:^|\.)(?:wenku\.baidu\.com|baike\.baidu\.com|zhidao\.baidu\.com|jingyan\.baidu\.com|baijiahao\.baidu\.com|mbd\.baidu\.com|sohu\.com|163\.com|sina\.com\.cn|toutiao\.com|360doc\.com|docin\.com|doc88\.com|bendibao\.com|booking\.com|agoda\.com|klook\.com|getyourguide\.com|viator\.com|expedia\.com|hotels\.com|fliggy\.com|douyin\.com|tiktok\.com|kuaishou\.com|new\.qq\.com|view\.inews\.qq\.com)$/i;
-    const spamUrlRe = /baidu\.com\/s\?|google\.com\/search|bing\.com\/search|bilibili\.com\/video|vacations\.ctrip\.com|hotels\.ctrip\.com|qunar\.com\/piao|\/product\/|\/ticket\/|\/hotel\/|\/sight\/[^/]+\/\d+\.html/i;
+    // 第一道防线：严格低质/营销号/文库/预订广告/寄生虫泛站群黑名单过滤
+    const spamHostRe = /(?:^|\.)(?:wenku\.baidu\.com|baike\.baidu\.com|zhidao\.baidu\.com|jingyan\.baidu\.com|baijiahao\.baidu\.com|mbd\.baidu\.com|sohu\.com|163\.com|sina\.com\.cn|toutiao\.com|360doc\.com|docin\.com|doc88\.com|bendibao\.com|booking\.com|agoda\.com|klook\.com|getyourguide\.com|viator\.com|expedia\.com|hotels\.com|fliggy\.com|douyin\.com|tiktok\.com|kuaishou\.com|new\.qq\.com|view\.inews\.qq\.com|gov\.cn|edu\.cn)$/i;
+    const spamUrlRe = /baidu\.com\/s\?|google\.com\/search|bing\.com\/search|bilibili\.com\/video|vacations\.ctrip\.com|hotels\.ctrip\.com|qunar\.com\/piao|\/product\/|\/ticket\/|\/hotel\/|\/sight\/[^/]+\/\d+\.html|\/moban\/|\/[a-z0-9]{4,}\/\d{5,}[a-z]{3,}\.html|\/\d{5,}[a-z]{3,}\.html/i;
+    const spamTitleRe = /城中村小巷子|站街|洗浴中心|桑拿|夜场|私藏不外传|哪里有小巷子|小巷子在哪里/i;
 
     // 第二道防线：黄金社区白名单分级评分
-    const t1CommunityRe = /mafengwo\.cn|qyer\.com|zhihu\.com|douban\.com|you\.ctrip\.com\/travels|trip\.com\/moments|reddit\.com\/r\//i;
-    const t1AuthorityRe = /atlasobscura\.com|japan-guide\.com|lonelyplanet\.com|wikivoyage\.org|timeout\.com|ricksteves\.com|nomadicmatt\.com|nationalgeographic\.com|cntraveler\.com|culturetrip\.com|saltinourhair\.com|eater\.com/i;
+    const t1CommunityRe = /mafengwo\.cn|qyer\.com|zhihu\.com|douban\.com|smzdm\.com|you\.ctrip\.com\/travels|trip\.com\/moments|mp\.weixin\.qq\.com|bilibili\.com\/read|sspai\.com|reddit\.com\/r\//i;
+    const t1AuthorityRe = /atlasobscura\.com|japan-guide\.com|lonelyplanet\.com|wikivoyage\.org|timeout\.com|ricksteves\.com|nomadicmatt\.com|nationalgeographic\.com|cntraveler\.com|culturetrip\.com|saltinourhair\.com|eater\.com|bontraveler\.com/i;
     const loginWallRe = /xiaohongshu\.com|xhslink\.com|instagram\.com/i;
 
     const prettySiteName = (host, rawSite) => {
@@ -1435,6 +1436,10 @@ ${String(body.dayPlan || '尚未排具体景点，请按该目的地经典核心
       if (h.includes('qyer')) return '穷游网';
       if (h.includes('zhihu')) return '知乎';
       if (h.includes('douban')) return '豆瓣';
+      if (h.includes('smzdm')) return '什么值得买';
+      if (h.includes('weixin.qq.com')) return '微信公众号';
+      if (h.includes('bilibili')) return 'B站专栏';
+      if (h.includes('sspai')) return '少数派';
       if (h.includes('reddit')) return 'Reddit';
       if (h.includes('atlasobscura')) return 'Atlas Obscura';
       if (h.includes('japan-guide')) return 'Japan-Guide';
@@ -1450,24 +1455,30 @@ ${String(body.dayPlan || '尚未排具体景点，请按该目的地经典核心
     for (const item of rawPool) {
       const u = String(item.url || '').trim();
       if (!u || !/^https?:\/\//i.test(u) || spamUrlRe.test(u)) continue;
-      let host = '', pathname = '';
+      if (spamTitleRe.test(String(item.title || ''))) continue;
+      let host = '', pathname = '', proto = '';
       try {
         const parsedU = new URL(u);
+        proto = parsedU.protocol;
         host = parsedU.hostname.replace(/^www\./i, '');
         pathname = parsedU.pathname || '/';
       } catch (_) { continue; }
       if (!host || spamHostRe.test(host)) continue;
+      const isT1Comm = t1CommunityRe.test(u);
+      const isT1Auth = t1AuthorityRe.test(u);
+      // 拦截非白名单的纯 http:// 站点或可疑中文路径杂牌站（国内泛站群重灾区）
+      let decodedPath = pathname || '';
+      try { decodedPath = decodeURIComponent(decodedPath); } catch (_) {}
+      if (!isT1Comm && !isT1Auth && (proto === 'http:' || /[^\x00-\x7F]/.test(decodedPath))) continue;
       // 去掉无文章路径的纯首页（仅保留有实质页面路径的帖子）
       if (pathname === '/' && !item.snippet) continue;
       const normKey = `${host}${pathname}`.replace(/\/+$/, '').toLowerCase();
       if (dedup.has(normKey)) continue;
 
-      const isT1Comm = t1CommunityRe.test(u);
-      const isT1Auth = t1AuthorityRe.test(u);
       const mayBlock = loginWallRe.test(u);
       const isEn = !/[\u4e00-\u9fa5]/.test(item.title || '') && isOverseas;
       const tierBadge = isT1Comm ? '🏆 深度游记' : (isT1Auth ? '🧭 权威指南' : '✍ 精选长文');
-      const score = (isT1Comm ? 6 : 0) + (isT1Auth ? 6 : 0) + (item.engine === 'google' ? 2 : 0) + (item.snippet ? 1 : 0) - (mayBlock ? 4 : 0);
+      const score = (isT1Comm ? 8 : 0) + (isT1Auth ? 7 : 0) + (item.engine === 'google' ? 2 : 0) + (item.snippet ? 1 : 0) - (mayBlock ? 4 : 0) - (!isOverseas && !isT1Comm && !isT1Auth ? 5 : 0);
 
       dedup.set(normKey, {
         idx: dedup.size + 1,
