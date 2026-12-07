@@ -553,61 +553,159 @@ async function callQwenWebSearch(ctx, prompt) {
   }
 }
 
-/* Google Search Grounding 真实检索（极速版：12s 超时 + 240 token 仅拉取真实高质量社区链接池） */
+/* Google Search Grounding 真实检索（提取 groundingSupports 真实片段 + 空块自动切模型兜底） */
 async function callGeminiGoogleSearch(ctx, prompt) {
   if (!ctx || !ctx.geminiKey) return { ok: false, results: [] };
-  const model = (ctx.geminiModels && ctx.geminiModels[0]) || 'gemini-3.5-flash-lite';
+  const models = (ctx.geminiModels && ctx.geminiModels.length)
+    ? [...new Set([ctx.geminiModels[0], 'gemini-3.8-flash'])].slice(0, 2)
+    : ['gemini-3.5-flash-lite', 'gemini-3.8-flash'];
 
   const unwrapRedirect = async rawUrl => {
     if (!/vertexaisearch\.cloud\.google\.com\/grounding-api-redirect/i.test(rawUrl)) return rawUrl;
-    try {
-      const ctrl = new AbortController();
-      const tm = setTimeout(() => ctrl.abort(), 1800);
-      const r = await fetch(rawUrl, { method: 'HEAD', redirect: 'manual', signal: ctrl.signal }).finally(() => clearTimeout(tm));
-      const loc = r.headers.get('location');
-      if (loc && /^https?:\/\//i.test(loc)) return loc;
-    } catch (_) {}
+    for (const method of ['HEAD', 'GET']) {
+      try {
+        const ctrl = new AbortController();
+        const tm = setTimeout(() => ctrl.abort(), 1600);
+        const r = await fetch(rawUrl, { method, redirect: 'manual', signal: ctrl.signal }).finally(() => clearTimeout(tm));
+        const loc = r.headers.get('location');
+        if (loc && /^https?:\/\//i.test(loc)) return loc;
+      } catch (_) {}
+    }
     return rawUrl;
   };
 
+  for (let mi = 0; mi < models.length; mi++) {
+    const model = models[mi];
+    try {
+      const ctrl = new AbortController();
+      const tm = setTimeout(() => ctrl.abort(), mi === 0 ? 10500 : 8500);
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+      const resp = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': ctx.geminiKey },
+        signal: ctrl.signal,
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          tools: [{ google_search: {} }],
+          generationConfig: { temperature: 0.2, maxOutputTokens: 380 }
+        })
+      }).finally(() => clearTimeout(tm));
+      if (!resp.ok) continue;
+      const j = await resp.json().catch(() => ({}));
+      const cand = j?.candidates?.[0];
+      const gm = cand?.groundingMetadata || {};
+      const chunks = Array.isArray(gm.groundingChunks) ? gm.groundingChunks : [];
+      const supports = Array.isArray(gm.groundingSupports) ? gm.groundingSupports : [];
+      const snippetByIdx = new Map();
+      for (const sp of supports) {
+        const txt = String(sp?.segment?.text || '').trim();
+        if (!txt) continue;
+        for (const ci of (Array.isArray(sp?.groundingChunkIndices) ? sp.groundingChunkIndices : [])) {
+          const prev = snippetByIdx.get(ci) || '';
+          if (prev.length < 180) snippetByIdx.set(ci, prev ? `${prev} ${txt}` : txt);
+        }
+      }
+      const indexedWebs = chunks
+        .map((c, ci) => ({ w: c && c.web, ci }))
+        .filter(x => x.w && x.w.uri && /^https?:\/\//i.test(x.w.uri));
+      if (!indexedWebs.length) continue;
+
+      const resolved = await Promise.all(indexedWebs.slice(0, 12).map(async ({ w, ci }, idx) => {
+        const finalUrl = await unwrapRedirect(String(w.uri).trim());
+        let host = '';
+        try { host = new URL(finalUrl).hostname.replace(/^www\./i, ''); } catch (_) {}
+        const rawTitle = String(w.title || '').trim();
+        return {
+          index: idx + 1,
+          title: (rawTitle && rawTitle !== host) ? rawTitle : (host || '深度游记'),
+          url: finalUrl,
+          site: host || rawTitle || '',
+          snippet: String(snippetByIdx.get(ci) || '').replace(/\s+/g, ' ').trim().slice(0, 180),
+          engine: 'google'
+        };
+      }));
+      return { ok: true, model, results: resolved, text: '' };
+    } catch (_) {}
+  }
+  return { ok: false, results: [] };
+}
+
+/* 当搜索源仅返回裸域名（如 reddit.com）时，从 URL slug 还原可读主题，避免裸域名展示与主编盲写 */
+function humanizeUrlSlug(rawUrl) {
+  try {
+    const u = new URL(rawUrl);
+    const segs = u.pathname.split('/').filter(Boolean)
+      .map(s => { try { return decodeURIComponent(s); } catch (_) { return s; } });
+    // 取最具语义的尾部 slug（过滤纯数字/短 ID/常见路由词）
+    const cand = [...segs].reverse().find(s =>
+      s.length >= 6 &&
+      !/^\d+(\.html?)?$/i.test(s) &&
+      !/^(comments|detail|article|post|posts|note|notes|question|answer|travels|moments|index\.html?)$/i.test(s)
+    );
+    if (!cand) return '';
+    const cleaned = cand
+      .replace(/\.(html?|shtml|php|aspx)$/i, '')
+      .replace(/[-_]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (cleaned.length < 5 || /^[\da-f\s]+$/i.test(cleaned)) return '';
+    return cleaned.slice(0, 76);
+  } catch (_) {
+    return '';
+  }
+}
+
+/* 极速补全裸域名标题与缺失摘要（仅读前 18KB HTML，2.2s 超时，过滤反爬拦截页） */
+async function enrichGuideMeta(item) {
+  const host = String(item.host || '').toLowerCase();
+  const curTitle = String(item.title || '').trim();
+  const isBareTitle = !curTitle || curTitle.toLowerCase() === host || /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(curTitle);
+  const needMeta = isBareTitle || !item.snippet;
+  if (!needMeta) return item;
+
+  const badTitleRe = /just a moment|attention required|access denied|forbidden|403|404|not found|robot|captcha|verify you are human|安全验证|访问受限|登录|请先登录|reddit - dive into anything|reddit - the heart of the internet/i;
+  let fetchedTitle = '';
+  let fetchedDesc = '';
   try {
     const ctrl = new AbortController();
-    const tm = setTimeout(() => ctrl.abort(), 12000);
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-    const resp = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': ctx.geminiKey },
+    const tm = setTimeout(() => ctrl.abort(), 2200);
+    const resp = await fetch(item.url, {
+      method: 'GET',
+      redirect: 'follow',
       signal: ctrl.signal,
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts: [{ text: prompt }] }],
-        tools: [{ google_search: {} }],
-        generationConfig: { temperature: 0.2, maxOutputTokens: 240 }
-      })
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        'Accept': 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8'
+      }
     }).finally(() => clearTimeout(tm));
-    if (!resp.ok) return { ok: false, results: [] };
-    const j = await resp.json().catch(() => ({}));
-    const cand = j?.candidates?.[0];
-    const chunks = cand?.groundingMetadata?.groundingChunks || [];
-    const rawWebs = chunks.map(c => c && c.web).filter(w => w && w.uri && /^https?:\/\//i.test(w.uri));
-    if (!rawWebs.length) return { ok: false, results: [] };
+    if (resp.ok && resp.body) {
+      const reader = resp.body.getReader();
+      const dec = new TextDecoder('utf-8');
+      let html = '';
+      while (html.length < 18000) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        html += dec.decode(value, { stream: true });
+        if (/<\/head>/i.test(html)) break;
+      }
+      try { reader.cancel(); } catch (_) {}
+      const ogT = (html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i) || [])[1]
+        || (html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:title["']/i) || [])[1] || '';
+      const hT = (html.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || '';
+      const rawT = (ogT || hT).replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, ' ').trim();
+      if (rawT && !badTitleRe.test(rawT) && rawT.toLowerCase() !== host) fetchedTitle = rawT.slice(0, 76);
 
-    const resolved = await Promise.all(rawWebs.slice(0, 12).map(async (w, idx) => {
-      const finalUrl = await unwrapRedirect(String(w.uri).trim());
-      let host = '';
-      try { host = new URL(finalUrl).hostname.replace(/^www\./i, ''); } catch (_) {}
-      const rawTitle = String(w.title || '').trim();
-      return {
-        index: idx + 1,
-        title: (rawTitle && rawTitle !== host) ? rawTitle : (host || '深度游记'),
-        url: finalUrl,
-        site: host || rawTitle || '',
-        snippet: '',
-        engine: 'google'
-      };
-    }));
-    return { ok: true, model, results: resolved, text: '' };
+      const desc = (html.match(/<meta[^>]+(?:name|property)=["'](?:description|og:description)["'][^>]+content=["']([^"']+)["']/i) || [])[1]
+        || (html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+(?:name|property)=["'](?:description|og:description)["']/i) || [])[1] || '';
+      const cleanD = desc.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/\s+/g, ' ').trim();
+      if (cleanD && !badTitleRe.test(cleanD)) fetchedDesc = cleanD.slice(0, 160);
+    }
   } catch (_) {}
-  return { ok: false, results: [] };
+
+  const slugTitle = isBareTitle ? humanizeUrlSlug(item.url) : '';
+  const finalTitle = isBareTitle ? (fetchedTitle || slugTitle || curTitle) : curTitle;
+  const finalSnippet = item.snippet || fetchedDesc || '';
+  return { ...item, title: finalTitle.slice(0, 76), snippet: finalSnippet.slice(0, 160) };
 }
 
 function buildPlanPrompt(body) {
@@ -1277,7 +1375,7 @@ ${String(body.dayPlan || '尚未排具体景点，请按该目的地经典核心
     return jsonResp({ ok: true, model: res.model, transRec: res.parsed });
   }
 
-  // 3.78 高质公开游记双源检索（Google Search Grounding + 通义千问 max 并发定向优质社区 + 严苛黑名单清洗 + 主编二次精筛）
+  // 3.78 高质公开游记三路并发检索（Google Search Grounding + 通义千问双视角并发 + 严苛黑名单 + 裸标题还原 + 防幻觉主编精筛）
   if (body.mode === 'search_guides') {
     const dest = String(body.destination || '').trim();
     const localDest = String(body.localDest || '').trim();
@@ -1289,31 +1387,42 @@ ${String(body.dayPlan || '尚未排具体景点，请按该目的地经典核心
     const localShort = isOverseas && localDest ? localDest.split(',')[0].trim() : '';
     const angleHint = angle || '深度长游记 小众冷门 真实避坑 本地美食';
 
-    // 路 1：Google Search Grounding（强定向马蜂窝/穷游/知乎/豆瓣/Reddit/Atlas Obscura/Japan-Guide/Lonely Planet 等高口碑社区）
+    // 路 1：Google Search Grounding（简明直接的英文/双语查询，稳定触发 google_search 工具与 groundingSupports）
     const googlePrompt = isOverseas
-      ? `Find 6–10 high-quality, in-depth human travelogues and local itinerary guides for ${localDest || dest} (${dest})${days ? ` (${days} days)` : ''}, focusing on: ${angleHint}. Prioritize authentic long-form posts from mafengwo.cn, bbs.qyer.com, zhuanlan.zhihu.com, reddit.com (r/travel, r/JapanTravel, r/solotravel), atlasobscura.com, japan-guide.com, wikivoyage.org, lonelyplanet.com, timeout.com, or independent travel blogs. Avoid booking/ticket sites, Baidu Wenku, and SEO spam.`
-      : `请使用 Google 搜索关于【${dest}】${days ? `${days}天` : ''}的高质量真人深度长游记与实用自由行攻略，重点侧重：${angleHint}。请优先检索马蜂窝游记（mafengwo.cn/i）、穷游精华帖（bbs.qyer.com）、知乎高赞专栏（zhuanlan.zhihu.com）、豆瓣旅行日记（douban.com/note）或携程真人长游记（you.ctrip.com/travels），坚决排除百度文库、百度百科、百家号、搜狐/网易营销号与跟团商品页。`;
+      ? `Search the web for 6 to 10 in-depth personal travelogues and off-the-beaten-path itinerary guides for ${localDest || dest} (${dest})${days ? ` ${days} days` : ''}, focusing on ${angleHint}. Summarize key concrete spots from authentic posts on reddit.com, japan-guide.com, atlasobscura.com, mafengwo.cn, bbs.qyer.com, zhuanlan.zhihu.com, wikivoyage.org, timeout.com, or independent travel blogs.`
+      : `Search the web for authentic Chinese in-depth travelogues and local guides for ${dest} (${dest} ${days ? `${days}天` : ''} 自由行 深度游记 ${angleHint}) on mafengwo.cn, zhihu.com, douban.com, bbs.qyer.com, and you.ctrip.com/travels. Briefly summarize specific places mentioned in each real post.`;
 
-    // 路 2：通义千问 max 深度检索（补强国内中文社区最新实测游记）
-    const qwenPrompt = `请联网检索关于【${dest}】${localShort ? `（${localShort}）` : ''}${days ? `${days}天` : ''}的真人深度长游记与高口碑自由行攻略（侧重：${angleHint}）。
-硬要求：只优先搜索马蜂窝游记、穷游精华帖、知乎高赞专栏、豆瓣游记、携程真人游记或权威旅行媒体；严格避开百度文库、百科、百家号、搜狐网易营销号及旅游团/酒店预订广告页。列出你找到的最具参考价值的真实游记要点。`;
+    // 路 2：通义千问视角 A（马蜂窝 / 穷游 / 知乎深度长游记与路线实测）
+    const qwenPromptA = `请搜索关于【${dest}】${localShort ? ` ${localShort}` : ''}${days ? ` ${days}天` : ''}自由行深度长游记攻略（${angleHint}），重点找马蜂窝、穷游网、知乎高赞真人游记帖，简述每篇提到的具体路线或小众去处。`;
 
-    const [gRes, qRes] = await Promise.all([
+    // 路 3：通义千问视角 B（豆瓣 / 携程真人游记 / 本地人推荐避坑与小众片区）
+    const qwenPromptB = isOverseas
+      ? `请搜索关于【${dest}】${localShort ? `（${localShort}）` : ''}本地人私藏小众玩法、真实避坑指南与美食探店长攻略（豆瓣、携程游记、旅行博客或权威指南），简述关键看点。`
+      : `请搜索关于【${dest}】本地人推荐小众街区、冷门去处、真实避坑与美食扫街游记（豆瓣日记、携程游记、微信公众号长文或知乎实测），简述具体地点与看点。`;
+
+    const [gRes, qResA, qResB] = await Promise.all([
       callGeminiGoogleSearch(apiKey, googlePrompt),
-      callQwenWebSearch(apiKey, qwenPrompt)
+      callQwenWebSearch(apiKey, qwenPromptA),
+      callQwenWebSearch(apiKey, qwenPromptB)
     ]);
+
+    const qResults = [
+      ...(qResA.ok && Array.isArray(qResA.results) ? qResA.results : []),
+      ...(qResB.ok && Array.isArray(qResB.results) ? qResB.results : [])
+    ];
+    const qOk = qResults.length > 0;
 
     const rawPool = [
       ...(gRes.ok && Array.isArray(gRes.results) ? gRes.results : []),
-      ...(qRes.ok && Array.isArray(qRes.results) ? qRes.results.map(x => ({ ...x, engine: 'qwen' })) : [])
+      ...qResults.map(x => ({ ...x, engine: 'qwen' }))
     ];
     if (!rawPool.length) {
-      return jsonResp({ ok: false, msg: (qRes && qRes.err) || '暂未检索到公开游记，请稍后重试' }, 502);
+      return jsonResp({ ok: false, msg: (qResA && qResA.err) || (qResB && qResB.err) || '暂未检索到公开游记，请稍后重试' }, 502);
     }
 
-    // 第一道防线：严格低质/营销号/文库/预订广告黑名单过滤
-    const spamHostRe = /(?:^|\.)(?:wenku\.baidu\.com|baike\.baidu\.com|zhidao\.baidu\.com|jingyan\.baidu\.com|baijiahao\.baidu\.com|mbd\.baidu\.com|sohu\.com|163\.com|sina\.com\.cn|qq\.com|toutiao\.com|360doc\.com|docin\.com|doc88\.com|bendibao\.com|booking\.com|agoda\.com|klook\.com|getyourguide\.com|viator\.com|expedia\.com|hotels\.com|fliggy\.com|douyin\.com|tiktok\.com|kuaishou\.com|bilibili\.com\/video)$/i;
-    const spamUrlRe = /baidu\.com\/s\?|google\.com\/search|bing\.com\/search|vacations\.ctrip\.com|hotels\.ctrip\.com|qunar\.com\/piao|\/product\/|\/ticket\/|\/hotel\//i;
+    // 第一道防线：严格低质/营销号/文库/预订广告黑名单过滤（注意 host 与 url 路径分离，保留 mp.weixin.qq.com 优质游记）
+    const spamHostRe = /(?:^|\.)(?:wenku\.baidu\.com|baike\.baidu\.com|zhidao\.baidu\.com|jingyan\.baidu\.com|baijiahao\.baidu\.com|mbd\.baidu\.com|sohu\.com|163\.com|sina\.com\.cn|toutiao\.com|360doc\.com|docin\.com|doc88\.com|bendibao\.com|booking\.com|agoda\.com|klook\.com|getyourguide\.com|viator\.com|expedia\.com|hotels\.com|fliggy\.com|douyin\.com|tiktok\.com|kuaishou\.com|new\.qq\.com|view\.inews\.qq\.com)$/i;
+    const spamUrlRe = /baidu\.com\/s\?|google\.com\/search|bing\.com\/search|bilibili\.com\/video|vacations\.ctrip\.com|hotels\.ctrip\.com|qunar\.com\/piao|\/product\/|\/ticket\/|\/hotel\/|\/sight\/[^/]+\/\d+\.html/i;
 
     // 第二道防线：黄金社区白名单分级评分
     const t1CommunityRe = /mafengwo\.cn|qyer\.com|zhihu\.com|douban\.com|you\.ctrip\.com\/travels|trip\.com\/moments|reddit\.com\/r\//i;
@@ -1374,23 +1483,49 @@ ${String(body.dayPlan || '尚未排具体景点，请按该目的地经典核心
       });
     }
 
-    const candidates = [...dedup.values()].sort((a, b) => b._score - a._score).slice(0, 14);
-    if (!candidates.length) {
+    // 按分值排序 + 同站群限额（每站优先保留最多 2 篇，确保马蜂窝/穷游/知乎/豆瓣/Reddit/携程多元分布）
+    const sortedRaw = [...dedup.values()].sort((a, b) => b._score - a._score);
+    const siteCnt = new Map();
+    const diverse = [];
+    const overflow = [];
+    for (const c of sortedRaw) {
+      const sk = String(c.site || c.host || '').toLowerCase();
+      const cnt = siteCnt.get(sk) || 0;
+      if (cnt < 2) {
+        siteCnt.set(sk, cnt + 1);
+        diverse.push(c);
+      } else {
+        overflow.push(c);
+      }
+    }
+    const preCandidates = [...diverse, ...(diverse.length < 8 ? overflow : [])].slice(0, 14);
+    if (!preCandidates.length) {
       return jsonResp({ ok: false, msg: '过滤掉文库与低质营销号后暂无符合标准的深度游记，请换个侧重方向重试' }, 404);
     }
 
-    // 第三道防线：qwen-flash 严苛主编精筛（仅 ~2 秒），淘汰水文、提炼带具体地名/菜名/玩法的硬核中文看点
+    // 轻量并发补全裸域名标题与缺失摘要（仅对需要补全的候选项，2.2s 硬超时）
+    const candidates = await Promise.all(preCandidates.map(async c => {
+      const enriched = await enrichGuideMeta(c);
+      const isEn = !/[\u4e00-\u9fa5]/.test(enriched.title || '') && isOverseas;
+      return { ...enriched, isEn };
+    }));
+
+    // 第三道防线：qwen-flash 严苛主编精筛（仅 ~2 秒），严禁编造未出现地名，提炼真实干货看点
     const candLines = candidates.map((c, i) => `${i + 1}. [${c.site} | ${c.tierBadge}] ${c.title}${c.snippet ? ` — 片段：${c.snippet}` : ''}`).join('\n');
     const curatePrompt = `你是严苛的旅行杂志主编。以下是联网检索到的关于【${dest}】${angle ? `（偏好：${angle}）` : ''}的 ${candidates.length} 篇真实网页候选，请做二次质检精选：
 ${candLines}
 
-【精选规则】
-1. 淘汰明显像“套模板水文/旅游团广告/纯酒店列表/与目的地无关”的低质项；保留最值得旅行者点开细读的 **4–7 篇**高质量深度游记或权威攻略。
-2. 对保留的每一篇，写一句**有实质干货的简体中文看点摘要（18–36字）**，尽量体现具体玩法、小众片区、季节/避坑价值（若原标题是英文，请准确意译其核心看点并顺手给一个顺口中文副标题 zhTitle）；严禁写“干货满满/值得一去/攻略很全”这类空废话！
+【精选硬规则】
+1. 淘汰明显像“套模板水文/旅游团广告/纯酒店或门票列表/与目的地无关”的低质项；保留最值得旅行者点开细读的 **4–7 篇**高质量深度游记或权威攻略（尽量覆盖不同平台，同一平台不超过 2 篇）。
+2. 对保留的每一篇，写一句**简体中文看点摘要（16–36字）**：
+   - **严禁脑补或编造**上述标题与片段中未出现的具体景点名、餐厅名或精确时间点；
+   - 若片段中有具体地点/路线/避坑信息，直接忠实提炼；若仅有标题或主题线索，就如实概括该帖的讨论焦点与适合人群；
+   - 若原标题是英文或 URL 主题词，请务必给一个自然准确的中文标题 zhTitle；
+   - 禁用“干货满满/值得一去/攻略很全”等空废话。
 3. 给 1–2 个精准标签（如：深度小众 / 真人实测 / 美食扫街 / 徒步路线 / 避坑指南 / 英文宝藏）。
 
 严格只输出合法 JSON（无 Markdown 代码块）：
-{"picks":[{"idx":1,"zhTitle":"中文标题(原为中文可留空)","summary":"18-36字具体干货看点","tags":["标签1","标签2"]}]}`;
+{"picks":[{"idx":1,"zhTitle":"中文标题(原为中文可留空)","summary":"16-36字忠实看点","tags":["标签1","标签2"]}]}`;
 
     const curRes = await callGeminiWithFallback(apiKey, models, curatePrompt, {
       expectJson: true,
@@ -1405,15 +1540,19 @@ ${candLines}
     let guides = [];
     if (curRes.ok && curRes.parsed && Array.isArray(curRes.parsed.picks)) {
       const used = new Set();
+      const pickedSiteCnt = new Map();
       for (const pk of curRes.parsed.picks) {
         const i = Number(pk && pk.idx) - 1;
         const c = candidates[i];
         if (!c || used.has(i)) continue;
+        const sk = String(c.site || c.host || '').toLowerCase();
+        if ((pickedSiteCnt.get(sk) || 0) >= 2 && candidates.length >= 5) continue;
         used.add(i);
+        pickedSiteCnt.set(sk, (pickedSiteCnt.get(sk) || 0) + 1);
         const zhT = String(pk.zhTitle || '').trim();
         guides.push({
           index: guides.length + 1,
-          title: (c.isEn && zhT) ? `${zhT} (${c.title.slice(0, 32)})` : c.title,
+          title: (c.isEn && zhT) ? `${zhT} (${c.title.slice(0, 36)})` : c.title,
           url: c.url,
           site: c.site,
           tierBadge: c.tierBadge,
@@ -1439,8 +1578,8 @@ ${candLines}
       }));
     }
 
-    console.log(JSON.stringify({ event: 'search_guides_ok', dest, googleCnt: (gRes.results || []).length, qwenCnt: (qRes.results || []).length, kept: candidates.length, final: guides.length, ms: Date.now() - t0 }));
-    return jsonResp({ ok: true, model: `${gRes.ok ? 'google+' : ''}${qRes.ok ? 'qwen-max' : ''}`.replace(/\+$/, '') || 'search', guides });
+    console.log(JSON.stringify({ event: 'search_guides_ok', dest, googleCnt: (gRes.results || []).length, qwenCnt: qResults.length, kept: candidates.length, final: guides.length, ms: Date.now() - t0 }));
+    return jsonResp({ ok: true, model: `${gRes.ok ? 'google+' : ''}${qOk ? 'qwen-flash' : ''}`.replace(/\+$/, '') || 'search', guides });
   }
 
   // 3.79 语义定制抽卡池模式（结合当前真实月份、全球气候与用户心愿，从候选卡库精准筛出主题池与理由）
