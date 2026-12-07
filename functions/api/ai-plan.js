@@ -38,7 +38,7 @@ function resolveEngineConfig(env, userKeyRaw = '') {
     qwenKey,
     geminiKey,
     qwenBaseUrl,
-    qwenTextModels: [...new Set([qwenTextPref, 'qwen-plus', 'qwen-turbo'])].slice(0, 2),
+    qwenTextModels: [...new Set([qwenTextPref, 'qwen-flash', 'qwen-plus'])].slice(0, 2),
     qwenVlModels: [...new Set([qwenVlPref, 'qwen-vl-max', 'qwen-vl-plus'])].slice(0, 2),
     geminiModels: [...new Set([geminiPref, 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash'])].slice(0, 3),
     prefer
@@ -49,32 +49,9 @@ export async function onRequestOptions() {
   return new Response(null, { status: 204, headers: CORS_HEADERS });
 }
 
-export async function onRequestGet({ request, env }) {
+export async function onRequestGet({ env }) {
   const cfg = resolveEngineConfig(env);
   const useQwen = Boolean(cfg.qwenKey) && !(cfg.prefer === 'gemini' && cfg.geminiKey);
-  const url = new URL(request.url);
-  if (url.searchParams.get('diag') === '1') {
-    const probeQwen = async m => {
-      if (!cfg.qwenKey) return { model: m, ok: false, ms: 0, err: 'no_key' };
-      const t0 = Date.now();
-      try {
-        const ctrl = new AbortController();
-        const tm = setTimeout(() => ctrl.abort(), 12000);
-        const r = await fetch(`${cfg.qwenBaseUrl}/chat/completions`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${cfg.qwenKey}` },
-          signal: ctrl.signal,
-          body: JSON.stringify({ model: m, messages: [{ role: 'user', content: '回复OK' }], max_tokens: 16, enable_thinking: false })
-        }).finally(() => clearTimeout(tm));
-        const j = await r.json().catch(() => ({}));
-        return { model: m, ok: r.ok, status: r.status, ms: Date.now() - t0, err: r.ok ? '' : String(j?.error?.message || r.status).slice(0, 90) };
-      } catch (e) {
-        return { model: m, ok: false, status: 0, ms: Date.now() - t0, err: e.name === 'AbortError' ? 'timeout' : String(e.message || e).slice(0, 90) };
-      }
-    };
-    const checks = await Promise.all(['qwen-flash', 'qwen-turbo', 'qwen-plus'].map(probeQwen));
-    return jsonResp({ ok: true, hasQwen: Boolean(cfg.qwenKey), hasGemini: Boolean(cfg.geminiKey), qwenBaseUrl: cfg.qwenBaseUrl, checks });
-  }
   return jsonResp({
     ok: true,
     configured: Boolean(cfg.qwenKey || cfg.geminiKey),
@@ -371,7 +348,7 @@ async function callGeminiWithFallback(engineCtx, models, prompt, opts = {}) {
   const runQwenEngine = async () => {
     if (!ctx.qwenKey) return null;
     const baseTextModels = ctx.qwenTextModels || ['qwen-plus', 'qwen-flash'];
-    const fastTextModels = [...new Set(['qwen-flash', 'qwen-turbo', ...baseTextModels])].slice(0, 2);
+    const fastTextModels = [...new Set(['qwen-flash', 'qwen-plus', ...baseTextModels])].slice(0, 2);
     const qModels = hasImg
       ? (ctx.qwenVlModels || ['qwen-vl-max', 'qwen-vl-plus'])
       : (preferFast ? fastTextModels : baseTextModels);
@@ -1481,7 +1458,8 @@ ${sourceBlocks}
     validate: d => Boolean(d && Array.isArray(d.days) && d.days.length > 0),
     temperature: 0.6,
     maxTokens: 4096,
-    timeoutMs: 36000
+    timeoutMs: 32000,
+    preferFast: true
   });
   if (!res.ok) return jsonResp({ ok: false, code: 'UPSTREAM_ERROR', msg: `AI 行程生成失败：${res.err}` }, res.authError ? 401 : 502);
   console.log(JSON.stringify({ event: 'ai_plan_ok', model: res.model, dest: body.destination, days: body.days, ms: Date.now() - t0 }));
