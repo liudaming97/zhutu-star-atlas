@@ -942,7 +942,9 @@ const AIPlanner = (() => {
                         <div style="min-width:0;flex:1">
                           <div style="font-weight:700;color:#fff6e2;font-size:13.5px;line-height:1.4">${escHtml(g.title)}</div>
                           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:4px;font-size:11px;color:#94a3b8">
-                            ${g.site ? `<span style="color:#fde68a">🌐 ${escHtml(g.site)}</span>` : ''}
+                            ${g.tierBadge ? `<span style="padding:1px 6px;border-radius:4px;background:rgba(245,158,11,.16);color:#fde68a;border:1px solid rgba(245,158,11,.35);font-weight:600">${escHtml(g.tierBadge)}</span>` : ''}
+                            ${g.site ? `<span style="color:#9cf5df;font-weight:600">${escHtml(g.site)}</span>` : ''}
+                            ${g.isEn ? `<span style="padding:1px 5px;border-radius:4px;background:rgba(56,189,248,.14);color:#7dd3fc">英文深度 · 提取自动译中文</span>` : ''}
                             ${(g.tags || []).map(t => `<span style="padding:1px 6px;border-radius:4px;background:rgba(255,255,255,.07);color:#cbd5e1">${escHtml(t)}</span>`).join('')}
                             ${g.mayBlock ? `<span style="color:#fda4af">需原站查看</span>` : ''}
                             ${g._extractedCnt > 0 ? `<span style="color:#86efac;font-weight:600">✓ 已提取 ${g._extractedCnt} 处</span>` : ''}

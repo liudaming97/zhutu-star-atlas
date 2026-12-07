@@ -502,7 +502,7 @@ async function callQwenWebSearch(ctx, prompt) {
           search_options: {
             enable_source: true,
             forced_search: true,
-            search_strategy: 'standard'
+            search_strategy: 'max'
           },
           temperature: 0.35
         }
@@ -531,7 +531,8 @@ async function callQwenWebSearch(ctx, prompt) {
           { role: 'user', content: prompt }
         ],
         enable_search: true,
-        search_options: { enable_source: true, forced_search: true, search_strategy: 'standard' },
+        enable_thinking: false,
+        search_options: { enable_source: true, forced_search: true, search_strategy: 'max' },
         temperature: 0.35
       })
     }).finally(() => clearTimeout(t));
@@ -541,10 +542,70 @@ async function callQwenWebSearch(ctx, prompt) {
       const text = extractOpenAIText(j);
       if (results.length) return { ok: true, model, results, text };
     }
-    return { ok: false, err: (j && j.error && j.error.message) || `联网检索未返回有效攻略来源 (${resp.status})` };
+    return { ok: false, err: (j && j.error && j.error.message) || `联网检索未返回有效结果 (${resp.status})` };
   } catch (e) {
     return { ok: false, err: e.name === 'AbortError' ? '联网检索超时，请重试' : (e.message || '网络异常') };
   }
+}
+
+/* Google Search Grounding 真实检索（对马蜂窝/穷游/知乎/豆瓣/Reddit/Atlas Obscura/Japan-Guide 等高质社区索引极强） */
+async function callGeminiGoogleSearch(ctx, prompt) {
+  if (!ctx || !ctx.geminiKey) return { ok: false, results: [] };
+  const models = (ctx.geminiModels && ctx.geminiModels.length) ? ctx.geminiModels.slice(0, 2) : ['gemini-3.5-flash-lite', 'gemini-3.8-flash'];
+
+  const unwrapRedirect = async rawUrl => {
+    if (!/vertexaisearch\.cloud\.google\.com\/grounding-api-redirect/i.test(rawUrl)) return rawUrl;
+    try {
+      const ctrl = new AbortController();
+      const tm = setTimeout(() => ctrl.abort(), 2400);
+      const r = await fetch(rawUrl, { method: 'HEAD', redirect: 'manual', signal: ctrl.signal }).finally(() => clearTimeout(tm));
+      const loc = r.headers.get('location');
+      if (loc && /^https?:\/\//i.test(loc)) return loc;
+    } catch (_) {}
+    return rawUrl;
+  };
+
+  for (const model of models) {
+    try {
+      const ctrl = new AbortController();
+      const tm = setTimeout(() => ctrl.abort(), 16000);
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+      const resp = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': ctx.geminiKey },
+        signal: ctrl.signal,
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          tools: [{ google_search: {} }],
+          generationConfig: { temperature: 0.25, maxOutputTokens: 1024 }
+        })
+      }).finally(() => clearTimeout(tm));
+      if (!resp.ok) continue;
+      const j = await resp.json().catch(() => ({}));
+      const cand = j?.candidates?.[0];
+      const chunks = cand?.groundingMetadata?.groundingChunks || [];
+      const rawWebs = chunks.map(c => c && c.web).filter(w => w && w.uri && /^https?:\/\//i.test(w.uri));
+      if (!rawWebs.length) continue;
+
+      const resolved = await Promise.all(rawWebs.slice(0, 14).map(async (w, idx) => {
+        const finalUrl = await unwrapRedirect(String(w.uri).trim());
+        let host = '';
+        try { host = new URL(finalUrl).hostname.replace(/^www\./i, ''); } catch (_) {}
+        const rawTitle = String(w.title || '').trim();
+        return {
+          index: idx + 1,
+          title: (rawTitle && rawTitle !== host) ? rawTitle : (host || '深度游记'),
+          url: finalUrl,
+          site: host || rawTitle || '',
+          snippet: '',
+          engine: 'google'
+        };
+      }));
+      const text = extractInteractionText(j);
+      return { ok: true, model, results: resolved, text };
+    } catch (_) {}
+  }
+  return { ok: false, results: [] };
 }
 
 function buildPlanPrompt(body) {
@@ -1214,7 +1275,7 @@ ${String(body.dayPlan || '尚未排具体景点，请按该目的地经典核心
     return jsonResp({ ok: true, model: res.model, transRec: res.parsed });
   }
 
-  // 3.78 联网搜索真实公开游记与攻略链接（URL 100% 来自搜索引擎真实返回，用户可点开阅读并一键提取地点入图）
+  // 3.78 高质公开游记双源检索（Google Search Grounding + 通义千问 max 并发定向优质社区 + 严苛黑名单清洗 + 主编二次精筛）
   if (body.mode === 'search_guides') {
     const dest = String(body.destination || '').trim();
     const localDest = String(body.localDest || '').trim();
@@ -1223,61 +1284,161 @@ ${String(body.dayPlan || '尚未排具体景点，请按该目的地经典核心
     const days = Number(body.days) || 0;
     if (!dest) return jsonResp({ ok: false, msg: '缺少目的地名称' }, 400);
 
-    const searchQ = [
-      dest,
-      isOverseas && localDest ? localDest.split(',')[0].trim() : '',
-      days ? `${days}天` : '',
-      angle || '深度游记 自由行攻略 必去小众 美食路线'
-    ].filter(Boolean).join(' ');
+    const localShort = isOverseas && localDest ? localDest.split(',')[0].trim() : '';
+    const angleHint = angle || '深度长游记 小众冷门 真实避坑 本地美食';
 
-    const searchPrompt = `请联网检索关于【${dest}】${angle ? `（侧重方向：${angle}）` : ''}的真实、高质公开旅游游记与深度攻略网页（检索词参考：${searchQ}）。
-优先检索马蜂窝、穷游、携程游记、知乎、豆瓣、个人旅行博客或官方旅游局等可直接打开浏览的真实攻略帖。
-检索完成后，请严格按搜索结果的编号（index），为每篇真实有价值的攻略提炼一句简短看点摘要（≤32字）和 1–2 个风格标签（如 深度小众/美食扫街/经典路线/亲子省心/徒步户外/摄影机位/避坑指南）。
-严格只输出合法 JSON（无 Markdown 代码块）：
-{"items":[{"index":1,"summary":"一句客观简短看点摘要(≤32字)","tags":["标签1","标签2"]}]}`;
+    // 路 1：Google Search Grounding（强定向马蜂窝/穷游/知乎/豆瓣/Reddit/Atlas Obscura/Japan-Guide/Lonely Planet 等高口碑社区）
+    const googlePrompt = isOverseas
+      ? `Find 6–10 high-quality, in-depth human travelogues and local itinerary guides for ${localDest || dest} (${dest})${days ? ` (${days} days)` : ''}, focusing on: ${angleHint}. Prioritize authentic long-form posts from mafengwo.cn, bbs.qyer.com, zhuanlan.zhihu.com, reddit.com (r/travel, r/JapanTravel, r/solotravel), atlasobscura.com, japan-guide.com, wikivoyage.org, lonelyplanet.com, timeout.com, or independent travel blogs. Avoid booking/ticket sites, Baidu Wenku, and SEO spam.`
+      : `请使用 Google 搜索关于【${dest}】${days ? `${days}天` : ''}的高质量真人深度长游记与实用自由行攻略，重点侧重：${angleHint}。请优先检索马蜂窝游记（mafengwo.cn/i）、穷游精华帖（bbs.qyer.com）、知乎高赞专栏（zhuanlan.zhihu.com）、豆瓣旅行日记（douban.com/note）或携程真人长游记（you.ctrip.com/travels），坚决排除百度文库、百度百科、百家号、搜狐/网易营销号与跟团商品页。`;
 
-    const sRes = await callQwenWebSearch(apiKey, searchPrompt);
-    if (!sRes.ok) return jsonResp({ ok: false, msg: sRes.err || '联网搜攻略失败' }, 502);
+    // 路 2：通义千问 max 深度检索（补强国内中文社区最新实测游记）
+    const qwenPrompt = `请联网检索关于【${dest}】${localShort ? `（${localShort}）` : ''}${days ? `${days}天` : ''}的真人深度长游记与高口碑自由行攻略（侧重：${angleHint}）。
+硬要求：只优先搜索马蜂窝游记、穷游精华帖、知乎高赞专栏、豆瓣游记、携程真人游记或权威旅行媒体；严格避开百度文库、百科、百家号、搜狐网易营销号及旅游团/酒店预订广告页。列出你找到的最具参考价值的真实游记要点。`;
 
-    let metaByIdx = new Map();
-    try {
-      const parsed = extractJson(sRes.text, 'items');
-      if (parsed && Array.isArray(parsed.items)) {
-        parsed.items.forEach(it => {
-          if (it && it.index != null) metaByIdx.set(Number(it.index), it);
-        });
-      }
-    } catch (_) {}
+    const [gRes, qRes] = await Promise.all([
+      callGeminiGoogleSearch(apiKey, googlePrompt),
+      callQwenWebSearch(apiKey, qwenPrompt)
+    ]);
 
-    const preferHostRe = /mafengwo|qyer|zhihu|ctrip|douban|japan-guide|lonelyplanet|tripadvisor|timeout|wikivoyage|sohu|163|sina|qq\.com|weixin|baike/i;
-    const blockHostRe = /xiaohongshu|xhslink|douyin|tiktok|instagram/i;
-
-    const guides = sRes.results
-      .filter(r => !/baidu\.com\/s\?|google\.com\/search|bing\.com\/search/i.test(r.url))
-      .map(r => {
-        const m = metaByIdx.get(r.index) || {};
-        const mayBlock = blockHostRe.test(r.url);
-        const preferred = preferHostRe.test(r.url);
-        return {
-          index: r.index,
-          title: r.title.slice(0, 64),
-          url: r.url,
-          site: r.site || '',
-          summary: String(m.summary || r.snippet || '').trim().slice(0, 72),
-          tags: Array.isArray(m.tags) ? m.tags.map(x => String(x || '').trim()).filter(Boolean).slice(0, 2) : [],
-          mayBlock,
-          _rank: (preferred ? 2 : 0) - (mayBlock ? 2 : 0) + (m.summary ? 1 : 0)
-        };
-      })
-      .sort((a, b) => b._rank - a._rank)
-      .slice(0, 8)
-      .map(({ _rank, ...rest }) => rest);
-
-    if (!guides.length) {
-      return jsonResp({ ok: false, msg: '暂未搜到可直接阅读的公开游记链接，可换个关键词重试' }, 404);
+    const rawPool = [
+      ...(gRes.ok && Array.isArray(gRes.results) ? gRes.results : []),
+      ...(qRes.ok && Array.isArray(qRes.results) ? qRes.results.map(x => ({ ...x, engine: 'qwen' })) : [])
+    ];
+    if (!rawPool.length) {
+      return jsonResp({ ok: false, msg: (qRes && qRes.err) || '暂未检索到公开游记，请稍后重试' }, 502);
     }
-    console.log(JSON.stringify({ event: 'search_guides_ok', model: sRes.model, dest, cnt: guides.length, ms: Date.now() - t0 }));
-    return jsonResp({ ok: true, model: sRes.model, guides });
+
+    // 第一道防线：严格低质/营销号/文库/预订广告黑名单过滤
+    const spamHostRe = /(?:^|\.)(?:wenku\.baidu\.com|baike\.baidu\.com|zhidao\.baidu\.com|jingyan\.baidu\.com|baijiahao\.baidu\.com|mbd\.baidu\.com|sohu\.com|163\.com|sina\.com\.cn|qq\.com|toutiao\.com|360doc\.com|docin\.com|doc88\.com|bendibao\.com|booking\.com|agoda\.com|klook\.com|getyourguide\.com|viator\.com|expedia\.com|hotels\.com|fliggy\.com|douyin\.com|tiktok\.com|kuaishou\.com|bilibili\.com\/video)$/i;
+    const spamUrlRe = /baidu\.com\/s\?|google\.com\/search|bing\.com\/search|vacations\.ctrip\.com|hotels\.ctrip\.com|qunar\.com\/piao|\/product\/|\/ticket\/|\/hotel\//i;
+
+    // 第二道防线：黄金社区白名单分级评分
+    const t1CommunityRe = /mafengwo\.cn|qyer\.com|zhihu\.com|douban\.com|you\.ctrip\.com\/travels|trip\.com\/moments|reddit\.com\/r\//i;
+    const t1AuthorityRe = /atlasobscura\.com|japan-guide\.com|lonelyplanet\.com|wikivoyage\.org|timeout\.com|ricksteves\.com|nomadicmatt\.com|nationalgeographic\.com|cntraveler\.com|culturetrip\.com|saltinourhair\.com|eater\.com/i;
+    const loginWallRe = /xiaohongshu\.com|xhslink\.com|instagram\.com/i;
+
+    const prettySiteName = (host, rawSite) => {
+      const h = String(host || '').toLowerCase();
+      if (h.includes('mafengwo')) return '马蜂窝';
+      if (h.includes('qyer')) return '穷游网';
+      if (h.includes('zhihu')) return '知乎';
+      if (h.includes('douban')) return '豆瓣';
+      if (h.includes('reddit')) return 'Reddit';
+      if (h.includes('atlasobscura')) return 'Atlas Obscura';
+      if (h.includes('japan-guide')) return 'Japan-Guide';
+      if (h.includes('lonelyplanet')) return 'Lonely Planet';
+      if (h.includes('wikivoyage')) return 'Wikivoyage';
+      if (h.includes('timeout')) return 'TimeOut';
+      if (h.includes('ctrip') || h.includes('trip.com')) return '携程游记';
+      if (h.includes('xiaohongshu') || h.includes('xhslink')) return '小红书';
+      return rawSite || host || '旅行攻略';
+    };
+
+    const dedup = new Map();
+    for (const item of rawPool) {
+      const u = String(item.url || '').trim();
+      if (!u || !/^https?:\/\//i.test(u) || spamUrlRe.test(u)) continue;
+      let host = '', pathname = '';
+      try {
+        const parsedU = new URL(u);
+        host = parsedU.hostname.replace(/^www\./i, '');
+        pathname = parsedU.pathname || '/';
+      } catch (_) { continue; }
+      if (!host || spamHostRe.test(host)) continue;
+      // 去掉无文章路径的纯首页（仅保留有实质页面路径的帖子）
+      if (pathname === '/' && !item.snippet) continue;
+      const normKey = `${host}${pathname}`.replace(/\/+$/, '').toLowerCase();
+      if (dedup.has(normKey)) continue;
+
+      const isT1Comm = t1CommunityRe.test(u);
+      const isT1Auth = t1AuthorityRe.test(u);
+      const mayBlock = loginWallRe.test(u);
+      const isEn = !/[\u4e00-\u9fa5]/.test(item.title || '') && isOverseas;
+      const tierBadge = isT1Comm ? '🏆 深度游记' : (isT1Auth ? '🧭 权威指南' : '✍ 精选长文');
+      const score = (isT1Comm ? 6 : 0) + (isT1Auth ? 6 : 0) + (item.engine === 'google' ? 2 : 0) + (item.snippet ? 1 : 0) - (mayBlock ? 4 : 0);
+
+      dedup.set(normKey, {
+        idx: dedup.size + 1,
+        title: String(item.title || '').trim().slice(0, 72),
+        url: u,
+        host,
+        site: prettySiteName(host, item.site),
+        snippet: String(item.snippet || '').trim().slice(0, 140),
+        tierBadge,
+        isEn,
+        mayBlock,
+        _score: score
+      });
+    }
+
+    const candidates = [...dedup.values()].sort((a, b) => b._score - a._score).slice(0, 14);
+    if (!candidates.length) {
+      return jsonResp({ ok: false, msg: '过滤掉文库与低质营销号后暂无符合标准的深度游记，请换个侧重方向重试' }, 404);
+    }
+
+    // 第三道防线：qwen-flash 严苛主编精筛（仅 ~2 秒），淘汰水文、提炼带具体地名/菜名/玩法的硬核中文看点
+    const candLines = candidates.map((c, i) => `${i + 1}. [${c.site} | ${c.tierBadge}] ${c.title}${c.snippet ? ` — 片段：${c.snippet}` : ''}`).join('\n');
+    const curatePrompt = `你是严苛的旅行杂志主编。以下是联网检索到的关于【${dest}】${angle ? `（偏好：${angle}）` : ''}的 ${candidates.length} 篇真实网页候选，请做二次质检精选：
+${candLines}
+
+【精选规则】
+1. 淘汰明显像“套模板水文/旅游团广告/纯酒店列表/与目的地无关”的低质项；保留最值得旅行者点开细读的 **4–7 篇**高质量深度游记或权威攻略。
+2. 对保留的每一篇，写一句**有实质干货的简体中文看点摘要（18–36字）**，尽量体现具体玩法、小众片区、季节/避坑价值（若原标题是英文，请准确意译其核心看点并顺手给一个顺口中文副标题 zhTitle）；严禁写“干货满满/值得一去/攻略很全”这类空废话！
+3. 给 1–2 个精准标签（如：深度小众 / 真人实测 / 美食扫街 / 徒步路线 / 避坑指南 / 英文宝藏）。
+
+严格只输出合法 JSON（无 Markdown 代码块）：
+{"picks":[{"idx":1,"zhTitle":"中文标题(原为中文可留空)","summary":"18-36字具体干货看点","tags":["标签1","标签2"]}]}`;
+
+    const curRes = await callGeminiWithFallback(apiKey, models, curatePrompt, {
+      expectJson: true,
+      arrayKey: 'picks',
+      validate: d => Boolean(d && Array.isArray(d.picks) && d.picks.length > 0),
+      temperature: 0.2,
+      maxTokens: 1536,
+      timeoutMs: 14000,
+      preferFast: true
+    });
+
+    let guides = [];
+    if (curRes.ok && curRes.parsed && Array.isArray(curRes.parsed.picks)) {
+      const used = new Set();
+      for (const pk of curRes.parsed.picks) {
+        const i = Number(pk && pk.idx) - 1;
+        const c = candidates[i];
+        if (!c || used.has(i)) continue;
+        used.add(i);
+        const zhT = String(pk.zhTitle || '').trim();
+        guides.push({
+          index: guides.length + 1,
+          title: (c.isEn && zhT) ? `${zhT} (${c.title.slice(0, 32)})` : c.title,
+          url: c.url,
+          site: c.site,
+          tierBadge: c.tierBadge,
+          isEn: c.isEn,
+          summary: String(pk.summary || c.snippet || '').trim().slice(0, 76),
+          tags: Array.isArray(pk.tags) ? pk.tags.map(x => String(x || '').trim()).filter(Boolean).slice(0, 2) : [],
+          mayBlock: c.mayBlock
+        });
+        if (guides.length >= 7) break;
+      }
+    }
+    if (!guides.length) {
+      guides = candidates.slice(0, 6).map((c, idx) => ({
+        index: idx + 1,
+        title: c.title,
+        url: c.url,
+        site: c.site,
+        tierBadge: c.tierBadge,
+        isEn: c.isEn,
+        summary: c.snippet || '真实公开游记攻略，点击查看原文后可一键提取地点入图',
+        tags: [],
+        mayBlock: c.mayBlock
+      }));
+    }
+
+    console.log(JSON.stringify({ event: 'search_guides_ok', dest, googleCnt: (gRes.results || []).length, qwenCnt: (qRes.results || []).length, kept: candidates.length, final: guides.length, ms: Date.now() - t0 }));
+    return jsonResp({ ok: true, model: `${gRes.ok ? 'google+' : ''}${qRes.ok ? 'qwen-max' : ''}`.replace(/\+$/, '') || 'search', guides });
   }
 
   // 3.79 语义定制抽卡池模式（结合当前真实月份、全球气候与用户心愿，从候选卡库精准筛出主题池与理由）
