@@ -693,6 +693,7 @@ const AIPlanner = (() => {
             mode: 'import_guide',
             destination: card.title,
             localDest: card.localName || '',
+            guideTitle: g.title || '',
             isOverseas: card.regionId !== 'china',
             centerLat: card.lat,
             centerLng: card.lng,

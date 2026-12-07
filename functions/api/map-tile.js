@@ -1,7 +1,11 @@
 /* Cloudflare Pages Function: GET /api/map-tile?s=carto|amap&z=12&x=100&y=200
  * 同源地图瓦片代理（带 CORS 头与长缓存），确保前端导出路线长图/海报 Canvas 绘制真实底图零跨域污染
  */
-export async function onRequestGet({ request }) {
+export async function onRequest(context) {
+  const { request } = context;
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return new Response('Method Not Allowed', { status: 405 });
+  }
   const url = new URL(request.url);
   const src = (url.searchParams.get('s') || 'carto').toLowerCase();
   const z = Number(url.searchParams.get('z'));

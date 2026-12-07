@@ -227,41 +227,50 @@ async function fetchViaJinaReader(rawUrl, env) {
   }
 }
 
-/* 当直抓与 Jina 均被机房拦截时（如知乎/Reddit），用 Gemini url_context + google_search 读取该链接公开索引内容 */
-async function fetchViaGeminiUrlContext(rawUrl, ctx, destHint = '') {
+/* 当直抓与 Jina 均被机房拦截时（如知乎/强盾站），依次用 Gemini url_context 与纯 google_search 公开索引读取该帖内容 */
+async function fetchViaGeminiUrlContext(rawUrl, ctx, destHint = '', titleHint = '') {
   if (!ctx || !ctx.geminiKey) return null;
-  const model = (ctx.geminiModels && ctx.geminiModels[0]) || 'gemini-3.5-flash-lite';
-  try {
-    const ctrl = new AbortController();
-    const tm = setTimeout(() => ctrl.abort(), 11000);
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-    const resp = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': ctx.geminiKey },
-      signal: ctrl.signal,
-      body: JSON.stringify({
-        contents: [{
-          role: 'user',
-          parts: [{
-            text: `Read and summarize the travel guide at this exact URL: ${rawUrl}${destHint ? ` (destination: ${destHint})` : ''}. List every specific place, attraction, restaurant, cafe, neighborhood, route, or hotel mentioned in that post or its public search index. Only include real places evidenced by the URL/search results, no fabrication.`
-          }]
-        }],
-        tools: [{ url_context: {} }, { google_search: {} }],
-        generationConfig: { temperature: 0.15, maxOutputTokens: 1200 }
-      })
-    }).finally(() => clearTimeout(tm));
-    if (!resp.ok) return null;
-    const j = await resp.json().catch(() => ({}));
-    const parts = j?.candidates?.[0]?.content?.parts || [];
-    const txt = parts.map(p => (p && p.text) || '').join('\n').trim();
-    if (txt.length >= 60 && !/cannot access|unable to access|无法访问|无法读取该链接/i.test(txt.slice(0, 180))) {
-      return { status: 'ok', title: '', text: txt.slice(0, 4500), via: 'gemini_url_context' };
+  const models = (ctx.geminiModels && ctx.geminiModels.length) ? [...new Set([ctx.geminiModels[0], 'gemini-3.8-flash'])].slice(0, 2) : ['gemini-3.5-flash-lite', 'gemini-3.8-flash'];
+  const attempts = [
+    {
+      model: models[0],
+      tools: [{ google_search: {} }],
+      prompt: `Search Google for the exact travel post at ${rawUrl}${titleHint ? ` titled "${titleHint}"` : ''}${destHint ? ` about ${destHint}` : ''}. Summarize the post and list every concrete attraction, scenic spot, restaurant, cafe, street, or itinerary stop mentioned in it. Only list real places evidenced by search results.`
+    },
+    {
+      model: models[models.length - 1],
+      tools: [{ url_context: {} }],
+      prompt: `Read ${rawUrl}${destHint ? ` (${destHint})` : ''} and list every concrete attraction, restaurant, street, or itinerary stop mentioned in this page.`
     }
-  } catch (_) {}
+  ];
+  for (const att of attempts) {
+    try {
+      const ctrl = new AbortController();
+      const tm = setTimeout(() => ctrl.abort(), 9500);
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(att.model)}:generateContent`;
+      const resp = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': ctx.geminiKey },
+        signal: ctrl.signal,
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: att.prompt }] }],
+          tools: att.tools,
+          generationConfig: { temperature: 0.15, maxOutputTokens: 1100 }
+        })
+      }).finally(() => clearTimeout(tm));
+      if (!resp.ok) continue;
+      const j = await resp.json().catch(() => ({}));
+      const parts = j?.candidates?.[0]?.content?.parts || [];
+      const txt = parts.map(p => (p && p.text) || '').join('\n').trim();
+      if (txt.length >= 60 && !/cannot access|unable to access|无法访问|无法读取该链接|无法直接访问/i.test(txt.slice(0, 180))) {
+        return { status: 'ok', title: titleHint || '', text: txt.slice(0, 4500), via: 'gemini_search_index' };
+      }
+    } catch (_) {}
+  }
   return null;
 }
 
-async function fetchPublicGuideUrl(rawUrl, ctx = null, env = null, destHint = '') {
+async function fetchPublicGuideUrl(rawUrl, ctx = null, env = null, destHint = '', titleHint = '') {
   if (!isSafePublicUrl(rawUrl)) return { status: 'invalid', title: '', text: '' };
   // 1. Reddit 专用公开 RSS 通道（免 403，直接带高赞评论）
   const redditHit = await fetchRedditPublicThread(rawUrl);
@@ -318,8 +327,8 @@ async function fetchPublicGuideUrl(rawUrl, ctx = null, env = null, destHint = ''
   const jinaHit = await fetchViaJinaReader(rawUrl, env);
   if (jinaHit) return jinaHit;
 
-  // 4. Gemini url_context + google_search 公开索引兜底（解决知乎/Reddit机房403）
-  const geminiHit = await fetchViaGeminiUrlContext(rawUrl, ctx, destHint);
+  // 4. Gemini google_search + url_context 公开索引兜底（解决知乎/强盾站机房403）
+  const geminiHit = await fetchViaGeminiUrlContext(rawUrl, ctx, destHint, titleHint);
   if (geminiHit) return geminiHit;
 
   return directRes;
@@ -1781,7 +1790,7 @@ ${compactLines}
     const urlMatch = rawText.match(/https?:\/\/[^\s<>"'）)，。！？]+/i);
     let urlInfo = { status: 'none', title: '', text: '', via: '' };
     if (urlMatch) {
-      urlInfo = await fetchPublicGuideUrl(urlMatch[0], apiKey, env, dest);
+      urlInfo = await fetchPublicGuideUrl(urlMatch[0], apiKey, env, dest, String(body.guideTitle || '').trim());
     }
     const textWithoutUrl = rawText.replace(/https?:\/\/[^\s<>"'）)，。！？]+/gi, '').trim();
     const hasUsableText = textWithoutUrl.length >= 12 || (urlInfo.status === 'ok' && urlInfo.text.length >= 40) || urlInfo.text.length >= 50;
