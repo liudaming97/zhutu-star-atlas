@@ -1893,7 +1893,7 @@ ${sourceBlocks}
 【硬标准】
 1. 必须是真实存在的经典路线（如巴塔哥尼亚百内W线、百内O线、菲茨罗伊峰徒步、加州一号公路、川西小环线、冰岛南岸/全环岛、熊野古道中边路、雨崩徒步等），绝不编造虚构地名。
 2. 每条路线必须明确给出最合理的推荐天数 spanDays（2–14 之间的整数）以及一句简短天数依据 daysReason（如“经典4天3晚山屋版，日均15-18km”或“5天环线，日均车程3h内”）。
-3. 按地理先后顺序列出 4–10 个真实途经核心节点（stops），明确每天安排（dayOffset 严格覆盖 1..spanDays）及对应夜晚的真实换宿/营地/山屋/小镇（stayName，含精确地名便于地图定位）。
+3. 按地理先后顺序列出 4–7 个真实途经核心节点（stops），明确每天安排（dayOffset 严格覆盖 1..spanDays，每天 1 个核心节点即可）及对应夜晚的真实换宿/营地/山屋/小镇（stayName，含精确地名便于地图定位），并给出准确的 lat/lng 经纬度。
 4. ${isOverseas ? '海外目的地所有节点与换宿地点的 localName 必填精确当地外语/英文名（带国家/地区防重名）。' : '国内目的地 localName 留空。'}
 严格只输出合法 JSON（无 Markdown 代码块）：
 {"routes":[{"name":"路线名(如百内W线东向西徒步/冰岛南岸冰川自驾)","style":"${styleKey}","spanDays":4,"daysReason":"≤22字推荐天数理由","distanceTip":"总里程/累计爬升或车程(如约76km徒步/约680km自驾)","summary":"≤36字路线核心亮点与季节提示","stops":[{"dayOffset":1,"name":"节点纯地名(≤12字)","localName":"海外外语精确名","role":"起点|营地|垭口|观景台|驿站|终点","lat":0,"lng":0,"note":"≤24字当日路段与看点","stayName":"当晚住宿/营地/小镇真实名(最后一天可留空)","stayLocalName":"海外换宿外语名","stayType":"营地|山屋|小镇酒店|民宿"}]}]}`;
@@ -1903,35 +1903,50 @@ ${sourceBlocks}
       arrayKey: 'routes',
       validate: d => Boolean(d && Array.isArray(d.routes) && d.routes.length > 0),
       temperature: 0.3,
-      maxTokens: 3800,
-      timeoutMs: 30000,
+      maxTokens: 2600,
+      timeoutMs: 22000,
       preferFast: true
     });
     if (!res.ok) return jsonResp({ ok: false, msg: `专题路线生成失败：${res.err}` }, res.authError ? 401 : 502);
 
     const cLat = Number(body.centerLat), cLng = Number(body.centerLng);
     const hasCenter = Number.isFinite(cLat) && Number.isFinite(cLng);
+    const rawRoutes = (res.parsed.routes || []).slice(0, 2).map(rt => ({
+      rt,
+      stops: Array.isArray(rt && rt.stops) ? rt.stops.filter(s => s && s.name).slice(0, 9) : []
+    })).filter(x => x.stops.length > 0);
+
+    // 合并两条路线的唯一途经点做一次并发地理校验，并限定 8.5s 预算避免偏远营地拖垮整次请求
+    let geoMap = new Map();
+    const fallbackCheck = (lat, lng) => {
+      if (!Number.isFinite(lat) || !Number.isFinite(lng) || (Math.abs(lat) < 0.001 && Math.abs(lng) < 0.001) || Math.abs(lat) > 85 || Math.abs(lng) > 180) return false;
+      return !hasCenter || haversineKm(lat, lng, cLat, cLng) <= 850;
+    };
+    if (hasCenter && rawRoutes.length) {
+      const uniqMap = new Map();
+      rawRoutes.forEach(x => x.stops.forEach(s => {
+        const nm = String(s.name).trim();
+        if (nm && !uniqMap.has(nm)) uniqMap.set(nm, { name: nm, localName: String(s.localName || '').trim(), mapQuery: String(s.localName || s.name).trim(), isRemote: true });
+      }));
+      try {
+        const geoRes = await Promise.race([
+          verifyPlacesGeoBatch([...uniqMap.values()], { dest, localDest, isOverseas, centerLat: cLat, centerLng: cLng, geoRadiusDeg: Math.max(Number(body.geoRadiusDeg) || 2.5, 3.0) }, env),
+          new Promise(resolve => setTimeout(() => resolve(null), 8500))
+        ]);
+        if (geoRes && geoRes.resultMap) geoMap = geoRes.resultMap;
+      } catch (_) {}
+    }
+
     const routes = [];
-    for (const rt of (res.parsed.routes || []).slice(0, 2)) {
-      const rawStops = Array.isArray(rt.stops) ? rt.stops.filter(s => s && s.name).slice(0, 12) : [];
-      if (!rawStops.length) continue;
-      let verifiedStops = rawStops;
-      if (hasCenter) {
-        const geoRes = await verifyPlacesGeoBatch(
-          rawStops.map(s => ({ name: String(s.name).trim(), localName: String(s.localName || '').trim(), mapQuery: String(s.localName || s.name).trim(), isRemote: true })),
-          { dest, localDest, isOverseas, centerLat: cLat, centerLng: cLng, geoRadiusDeg: Math.max(Number(body.geoRadiusDeg) || 2.5, 3.0) },
-          env
-        );
-        verifiedStops = rawStops.map(s => {
-          const nm = String(s.name).trim();
-          const hit = geoRes.resultMap.get(nm);
-          if (hit) return { ...s, lat: hit.lat, lng: hit.lng, coordSys: hit.coordSys, geoSrc: hit.src };
-          const aiLat = Number(s.lat), aiLng = Number(s.lng);
-          const chk = geoRes.checkCoord(aiLat, aiLng, true);
-          if (chk.ok) return { ...s, lat: aiLat, lng: aiLng, coordSys: 'wgs84', geoSrc: 'ai_approx' };
-          return { ...s, lat: null, lng: null, coordSys: 'wgs84', geoSrc: 'unverified' };
-        });
-      }
+    for (const { rt, stops: rawStops } of rawRoutes) {
+      const verifiedStops = rawStops.map(s => {
+        const nm = String(s.name).trim();
+        const hit = geoMap.get(nm);
+        if (hit) return { ...s, lat: hit.lat, lng: hit.lng, coordSys: hit.coordSys, geoSrc: hit.src };
+        const aiLat = Number(s.lat), aiLng = Number(s.lng);
+        if (fallbackCheck(aiLat, aiLng)) return { ...s, lat: aiLat, lng: aiLng, coordSys: 'wgs84', geoSrc: 'ai_approx' };
+        return { ...s, lat: null, lng: null, coordSys: 'wgs84', geoSrc: 'unverified' };
+      });
       const maxOff = verifiedStops.reduce((m, s) => Math.max(m, Math.max(1, Number(s.dayOffset) || 1)), 1);
       const calcSpan = Math.max(2, Math.min(14, Math.max(Number(rt.spanDays) || (reqSpan || 4), maxOff)));
       routes.push({
