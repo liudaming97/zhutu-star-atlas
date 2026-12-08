@@ -2414,57 +2414,70 @@ const CastWorkspace = (() => {
       if (routeExpBtn) routeExpBtn.onclick = () => {
         const oldM = document.getElementById('ws-route-exp-modal');
         if (oldM) oldM.remove();
-        let styleKey = 'trek', spanDays = Math.min(ws.days || 4, 4), startDay = 1, noteTxt = '', loading = false, err = '', routes = [];
+        let styleKey = 'trek', spanDays = 0, noteTxt = '', loading = false, err = '', routes = [], routeStarts = {};
+        const firstEmptyDay = (() => {
+          const hit = (ws.dayItems || []).find(d => !d.items || !d.items.length);
+          return hit ? hit.day : 1;
+        })();
         const mOv = document.createElement('div');
         mOv.id = 'ws-route-exp-modal'; mOv.className = 'planner-overlay'; mOv.style.zIndex = '370';
         const paintRouteModal = () => {
           mOv.innerHTML = `
             <div class="planner-modal pl-clean-modal" style="max-width:660px">
               <div class="pl-head">
-                <div><h2 class="serif">🗺 多日专题路线 · ${escHtml(card.title)}</h2><p>按整条路线标记地图轨迹，一键排入连续多日日程并写入沿途换宿</p></div>
+                <div><h2 class="serif">🗺 多日专题路线 · ${escHtml(card.title)}</h2><p>AI 按经典走法直接推荐合适天数与沿途换宿，选定后一键落图排入连续日程</p></div>
                 <button type="button" class="pl-close" id="re-x">×</button>
               </div>
               <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">
                 <button type="button" class="mini-btn ${styleKey === 'trek' ? 'on' : ''}" data-re-st="trek">🥾 徒步/营地线</button>
                 <button type="button" class="mini-btn ${styleKey === 'roadtrip' ? 'on' : ''}" data-re-st="roadtrip">🚗 自驾公路环线</button>
                 <button type="button" class="mini-btn ${styleKey === 'scenic' ? 'on' : ''}" data-re-st="scenic">🏔 自然风光连贯线</button>
-                <select id="re-days" class="arc-input" style="width:auto;padding:5px 8px;font-size:12.5px">
-                  ${Array.from({ length: Math.max(2, Math.min(ws.days || 5, 8)) - 1 }, (_, i) => i + 2).map(n => `<option value="${n}" ${spanDays === n ? 'selected' : ''}>跨 ${n} 天</option>`).join('')}
-                </select>
-                <select id="re-start" class="arc-input" style="width:auto;padding:5px 8px;font-size:12.5px">
-                  ${Array.from({ length: Math.max(1, ws.days || 1) }, (_, i) => i + 1).map(n => `<option value="${n}" ${startDay === n ? 'selected' : ''}>从 Day ${n} 起</option>`).join('')}
+                <select id="re-days" class="arc-input" style="width:auto;padding:5px 8px;font-size:12.5px" title="默认由 AI 按经典路线直接推荐合适天数">
+                  <option value="0" ${spanDays === 0 ? 'selected' : ''}>✨ 自动推荐天数</option>
+                  ${[2, 3, 4, 5, 6, 7, 8, 10].map(n => `<option value="${n}" ${spanDays === n ? 'selected' : ''}>限定 ${n} 天</option>`).join('')}
                 </select>
               </div>
               <div style="display:flex;gap:8px;margin-bottom:10px">
-                <input type="text" id="re-note" class="arc-input" value="${noteTxt.replaceAll('"', '&quot;')}" placeholder="可选要求（如：巴塔哥尼亚W线轻装 / 住山屋不背帐篷 / 控制每天车程3h内）" style="flex:1"/>
-                <button type="button" class="craft-btn craft-gold" id="re-gen" style="padding:8px 16px;min-height:40px;font-size:13px" ${loading ? 'disabled' : ''}>${loading ? '⏳ 规划中…' : '✦ 生成路线'}</button>
+                <input type="text" id="re-note" class="arc-input" value="${noteTxt.replaceAll('"', '&quot;')}" placeholder="可选偏好（如：轻装住山屋 / 每天车程3h内 / 偏小众）" style="flex:1"/>
+                <button type="button" class="craft-btn craft-gold" id="re-gen" style="padding:8px 16px;min-height:40px;font-size:13px" ${loading ? 'disabled' : ''}>${loading ? '⏳ 推荐中…' : '✦ 推荐经典路线'}</button>
               </div>
               ${err ? `<div class="ai-err-box">⚠ ${escHtml(err)}</div>` : ''}
-              ${routes.map((rt, ri) => `
+              ${routes.map((rt, ri) => {
+                const sd = routeStarts[ri] || firstEmptyDay;
+                const endD = sd + (rt.spanDays || 2) - 1;
+                const willExpand = endD > (ws.days || 1);
+                return `
                 <div class="ws-route-card">
                   <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
                     <strong style="color:#ffe59e;font-size:14.5px">${rt.style === 'trek' ? '🥾' : (rt.style === 'roadtrip' ? '🚗' : '🏔')} ${escHtml(rt.name)}</strong>
-                    <span style="font-size:12px;color:#9cf5df">跨 ${rt.spanDays} 天${rt.distanceTip ? ` · ${escHtml(rt.distanceTip)}` : ''}</span>
+                    <span style="font-size:12px;font-weight:700;color:#0b1322;background:linear-gradient(135deg,#6ee7b7,#38bdf8);padding:2px 9px;border-radius:99px">建议 ${rt.spanDays} 天</span>
                   </div>
+                  <div style="font-size:12px;color:#9cf5df;margin-top:4px">${[rt.distanceTip, rt.daysReason].filter(Boolean).map(escHtml).join(' · ')}</div>
                   ${rt.summary ? `<div style="font-size:12px;color:#cbd5e1;margin:4px 0 8px">${escHtml(rt.summary)}</div>` : ''}
                   <div style="display:flex;flex-direction:column;gap:5px;max-height:220px;overflow-y:auto">
                     ${(rt.stops || []).map(st => `
                       <div style="font-size:12px;color:#f4ecd8;padding:4px 8px;border-radius:7px;background:rgba(8,12,24,.55)">
-                        <strong style="color:#7ef2d6">D${Math.min(ws.days, startDay + (st.dayOffset || 1) - 1)}</strong> · ${escHtml(st.name)}${st.role ? ` [${escHtml(st.role)}]` : ''}
+                        <strong style="color:#7ef2d6">D${sd + (st.dayOffset || 1) - 1}</strong> · ${escHtml(st.name)}${st.role ? ` [${escHtml(st.role)}]` : ''}
                         ${st.note ? `<span style="color:#94a3b8"> — ${escHtml(st.note)}</span>` : ''}
                         ${st.stayName ? `<div style="color:#fde68a;font-size:11.5px;margin-top:2px">🏕 晚宿：${escHtml(st.stayName)}${st.stayType ? ` (${escHtml(st.stayType)})` : ''}</div>` : ''}
                       </div>`).join('')}
                   </div>
-                  <div style="margin-top:10px;text-align:right">
-                    <button type="button" class="craft-btn craft-gold" data-re-apply="${ri}" style="padding:7px 15px;min-height:38px;font-size:13px">✦ 整条路线落图并排入连续日程（含换宿）</button>
+                  <div style="margin-top:10px;display:flex;justify-content:flex-end;align-items:center;gap:8px;flex-wrap:wrap">
+                    <select class="arc-input" data-re-start="${ri}" style="width:auto;padding:5px 8px;font-size:12.5px">
+                      ${Array.from({ length: Math.max(1, ws.days || 1) }, (_, i) => i + 1).map(n => `<option value="${n}" ${sd === n ? 'selected' : ''}>从 Day ${n} 起</option>`).join('')}
+                    </select>
+                    <button type="button" class="craft-btn craft-gold" data-re-apply="${ri}" style="padding:7px 15px;min-height:38px;font-size:13px">✦ 排入 D${sd}–D${endD} 并落图${willExpand ? `（自动扩至${endD}天）` : ''}</button>
                   </div>
-                </div>`).join('')}
+                </div>`;
+              }).join('')}
             </div>`;
           mOv.onclick = e => { if (e.target === mOv) mOv.remove(); };
           mOv.querySelector('#re-x').onclick = () => mOv.remove();
           mOv.querySelectorAll('[data-re-st]').forEach(b => { b.onclick = () => { styleKey = b.dataset.reSt; paintRouteModal(); }; });
-          mOv.querySelector('#re-days').onchange = e => { spanDays = Number(e.target.value) || 3; };
-          mOv.querySelector('#re-start').onchange = e => { startDay = Number(e.target.value) || 1; paintRouteModal(); };
+          mOv.querySelector('#re-days').onchange = e => { spanDays = Number(e.target.value) || 0; };
+          mOv.querySelectorAll('[data-re-start]').forEach(sel => {
+            sel.onchange = e => { routeStarts[Number(sel.dataset.reStart)] = Number(e.target.value) || 1; paintRouteModal(); };
+          });
           mOv.querySelector('#re-note').oninput = e => { noteTxt = e.target.value; };
           mOv.querySelector('#re-gen').onclick = async () => {
             if (typeof AIPlanner === 'undefined' || !AIPlanner.fetchRouteExpedition) return;
@@ -2472,13 +2485,23 @@ const CastWorkspace = (() => {
             try {
               const res = await AIPlanner.fetchRouteExpedition({ card, ws, routeStyle: styleKey, spanDays, userNote: noteTxt });
               routes = res.routes || [];
+              routeStarts = {};
             } catch (e) { err = e.message || '生成失败'; }
             loading = false; paintRouteModal();
           };
           mOv.querySelectorAll('[data-re-apply]').forEach(btn => {
             btn.onclick = () => {
-              const rt = routes[Number(btn.dataset.reApply)];
+              const ri = Number(btn.dataset.reApply);
+              const rt = routes[ri];
               if (!rt) return;
+              const startDay = routeStarts[ri] || firstEmptyDay;
+              const needDays = startDay + (rt.spanDays || 2) - 1;
+              let expanded = false;
+              if (needDays > (ws.days || 1)) {
+                ws.days = Math.min(21, needDays);
+                ws.dayItems = ensureDayItems(card, ws);
+                expanded = true;
+              }
               ws.expeditionRoutes = Array.isArray(ws.expeditionRoutes) ? ws.expeditionRoutes : [];
               ws.expeditionRoutes.push({ ...rt, startDay });
               ws.dayHotels = ws.dayHotels || {};
@@ -2497,7 +2520,7 @@ const CastWorkspace = (() => {
               });
               showMultiStay = true; deckViewMode = 'map'; deckCollapsed = false;
               persist(); mOv.remove(); render(true);
-              showToast(`✦ 已将「${rt.name}」整条路线落图并排入连续日程（含沿途换宿）`);
+              showToast(`✦ 已将「${rt.name}」排入 D${startDay}–D${Math.min(ws.days, needDays)}（含换宿）${expanded ? `，行程已自动扩至 ${ws.days} 天` : ''}`);
             };
           });
         };

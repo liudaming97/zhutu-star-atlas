@@ -2057,7 +2057,7 @@ const AIPlanner = (() => {
     return j;
   }
 
-  async function fetchRouteExpedition({ card, ws, routeStyle = 'scenic', spanDays = 4, userNote = '' }) {
+  async function fetchRouteExpedition({ card, ws, routeStyle = 'scenic', spanDays = 0, userNote = '' }) {
     const resp = await fetchWithTimeout('/api/ai-plan', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -2070,7 +2070,8 @@ const AIPlanner = (() => {
         centerLng: card.lng,
         geoRadiusDeg: card.geoRadiusDeg || 2.5,
         routeStyle,
-        spanDays: Math.max(2, Math.min(Number(ws && ws.days) || 4, Number(spanDays) || 4)),
+        spanDays: Number(spanDays) >= 2 ? Math.min(14, Number(spanDays)) : 0,
+        tripDays: Number(ws && ws.days) || 0,
         userNote,
         apiKey: getSavedKey() || undefined
       })

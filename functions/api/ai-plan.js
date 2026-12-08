@@ -1883,23 +1883,28 @@ ${sourceBlocks}
     const destLabel = isOverseas && localDest ? `${localDest}（中文参考：${dest}）` : dest;
     const styleKey = String(body.routeStyle || 'scenic').trim(); // 'trek' | 'roadtrip' | 'scenic'
     const styleLabel = styleKey === 'trek' ? '多日徒步/重装或轻装山野路线（含营地/山屋换宿）' : (styleKey === 'roadtrip' ? '多日自驾公路环线（含沿途城镇换宿与观景驿站）' : '大区域自然风光连贯环线（含分段核心节点与沿途换宿）');
-    const spanDays = Math.max(2, Math.min(10, Number(body.spanDays || body.days) || 4));
+    const reqSpan = Number(body.spanDays) || 0; // 0 = 由 AI 按经典走法自主推荐最合适天数
+    const tripDays = Math.max(0, Math.min(21, Number(body.tripDays || body.days) || 0));
+    const spanHint = reqSpan >= 2
+      ? `用户指定跨度约 ${Math.min(14, reqSpan)} 天`
+      : `请按该目的地真实地理尺度与最经典走法自主推荐最合理的实际天数${tripDays >= 2 ? `（用户本次总行程约 ${tripDays} 天，优先贴合；若经典完整线需要不同跨度，请给出 2 条不同天数的经典方案，如紧凑精华版 vs 经典完整版）` : '（给出 2 条不同天数/强度的经典方案供选择）'}`;
     const userNote = String(body.userNote || '').trim();
-    const routePrompt = `你是资深户外路线与自驾地理规划师。请为【${destLabel}】设计 1–2 条最经典、真实可落地执行的【${styleLabel}】（建议跨度约 ${spanDays} 天，特别要求：${userNote || '经典高光与沿途换宿合理衔接'}）。
+    const routePrompt = `你是资深户外路线与自驾地理规划师。请为【${destLabel}】推荐 2 条最经典、真实可落地执行的【${styleLabel}】（${spanHint}；特别要求：${userNote || '经典高光与沿途换宿合理衔接'}）。
 【硬标准】
-1. 必须是真实存在的经典路线（如巴塔哥尼亚百内W线、加州一号公路、川西小环线、冰岛南岸环线、熊野古道中边路、雨崩徒步等），绝不编造虚构地名。
-2. 每条路线必须按地理先后顺序列出 4–8 个真实途经核心节点（stops），并明确给出每段跨天安排（dayOffset: 1..N）及对应夜晚的真实换宿/营地/山屋/小镇（stayName，含精确地名便于地图定位）。
-3. ${isOverseas ? '海外目的地所有节点与换宿地点的 localName 必填精确当地外语/英文名（带国家/地区防重名）。' : '国内目的地 localName 留空。'}
+1. 必须是真实存在的经典路线（如巴塔哥尼亚百内W线、百内O线、菲茨罗伊峰徒步、加州一号公路、川西小环线、冰岛南岸/全环岛、熊野古道中边路、雨崩徒步等），绝不编造虚构地名。
+2. 每条路线必须明确给出最合理的推荐天数 spanDays（2–14 之间的整数）以及一句简短天数依据 daysReason（如“经典4天3晚山屋版，日均15-18km”或“5天环线，日均车程3h内”）。
+3. 按地理先后顺序列出 4–10 个真实途经核心节点（stops），明确每天安排（dayOffset 严格覆盖 1..spanDays）及对应夜晚的真实换宿/营地/山屋/小镇（stayName，含精确地名便于地图定位）。
+4. ${isOverseas ? '海外目的地所有节点与换宿地点的 localName 必填精确当地外语/英文名（带国家/地区防重名）。' : '国内目的地 localName 留空。'}
 严格只输出合法 JSON（无 Markdown 代码块）：
-{"routes":[{"name":"路线名(如百内W线东向西徒步/冰岛南岸冰川自驾)","style":"${styleKey}","spanDays":${spanDays},"distanceTip":"总里程/累计爬升或车程(如约76km徒步/约680km自驾)","summary":"≤36字路线核心亮点与季节提示","stops":[{"dayOffset":1,"name":"节点纯地名(≤12字)","localName":"海外外语精确名","role":"起点|营地|垭口|观景台|驿站|终点","lat":0,"lng":0,"note":"≤24字当日路段与看点","stayName":"当晚住宿/营地/小镇真实名(最后一天可留空)","stayLocalName":"海外换宿外语名","stayType":"营地|山屋|小镇酒店|民宿"}]}]}`;
+{"routes":[{"name":"路线名(如百内W线东向西徒步/冰岛南岸冰川自驾)","style":"${styleKey}","spanDays":4,"daysReason":"≤22字推荐天数理由","distanceTip":"总里程/累计爬升或车程(如约76km徒步/约680km自驾)","summary":"≤36字路线核心亮点与季节提示","stops":[{"dayOffset":1,"name":"节点纯地名(≤12字)","localName":"海外外语精确名","role":"起点|营地|垭口|观景台|驿站|终点","lat":0,"lng":0,"note":"≤24字当日路段与看点","stayName":"当晚住宿/营地/小镇真实名(最后一天可留空)","stayLocalName":"海外换宿外语名","stayType":"营地|山屋|小镇酒店|民宿"}]}]}`;
 
     const res = await callGeminiWithFallback(apiKey, models, routePrompt, {
       expectJson: true,
       arrayKey: 'routes',
       validate: d => Boolean(d && Array.isArray(d.routes) && d.routes.length > 0),
       temperature: 0.3,
-      maxTokens: 3200,
-      timeoutMs: 28000,
+      maxTokens: 3800,
+      timeoutMs: 30000,
       preferFast: true
     });
     if (!res.ok) return jsonResp({ ok: false, msg: `专题路线生成失败：${res.err}` }, res.authError ? 401 : 502);
@@ -1908,7 +1913,7 @@ ${sourceBlocks}
     const hasCenter = Number.isFinite(cLat) && Number.isFinite(cLng);
     const routes = [];
     for (const rt of (res.parsed.routes || []).slice(0, 2)) {
-      const rawStops = Array.isArray(rt.stops) ? rt.stops.filter(s => s && s.name).slice(0, 10) : [];
+      const rawStops = Array.isArray(rt.stops) ? rt.stops.filter(s => s && s.name).slice(0, 12) : [];
       if (!rawStops.length) continue;
       let verifiedStops = rawStops;
       if (hasCenter) {
@@ -1927,10 +1932,13 @@ ${sourceBlocks}
           return { ...s, lat: null, lng: null, coordSys: 'wgs84', geoSrc: 'unverified' };
         });
       }
+      const maxOff = verifiedStops.reduce((m, s) => Math.max(m, Math.max(1, Number(s.dayOffset) || 1)), 1);
+      const calcSpan = Math.max(2, Math.min(14, Math.max(Number(rt.spanDays) || (reqSpan || 4), maxOff)));
       routes.push({
         name: String(rt.name || `${dest}专题路线`).trim().slice(0, 28),
         style: String(rt.style || styleKey),
-        spanDays: Math.max(2, Math.min(10, Number(rt.spanDays) || spanDays)),
+        spanDays: calcSpan,
+        daysReason: String(rt.daysReason || '').trim().slice(0, 32),
         distanceTip: String(rt.distanceTip || '').trim().slice(0, 32),
         summary: String(rt.summary || '').trim().slice(0, 64),
         stops: verifiedStops
