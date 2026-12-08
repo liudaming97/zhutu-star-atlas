@@ -619,7 +619,7 @@ function renderDrawStage(root) {
     const orig = [31.23, 121.47];
     const map = L.map(dcMapEl, { zoomControl: true, attributionControl: false, worldCopyJump: true });
     UI._drawCompareLeaflet = map;
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', { maxZoom: 18, subdomains: 'abcd' }).addTo(map);
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { maxZoom: 18 }).addTo(map);
     const pts = [orig];
     L.circleMarker(orig, { radius: 6, color: '#ffffff', weight: 2, fillColor: '#ef4444', fillOpacity: 0.95 })
       .bindTooltip('出发地 · 上海', { direction: 'top' }).addTo(map);

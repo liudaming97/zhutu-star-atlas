@@ -269,7 +269,7 @@ const TripGuideExport = (() => {
     return lines.length ? lines : [''];
   }
 
-  /* 经纬度 -> Web Mercator 像素坐标，并并发拉取同源真实地图瓦片（国内高德中文街道 / 海外 Carto Voyager），彻底告别黑底 */
+  /* 经纬度 -> Web Mercator 像素坐标，并并发拉取同源真实地图瓦片（国内高德中文街道 / 海外 Esri 街道地形），彻底告别黑底 */
   function mercX(lng, z) { return ((lng + 180) / 360) * 256 * Math.pow(2, z); }
   function mercY(lat, z) {
     const cl = Math.max(-85.05, Math.min(85.05, lat));
@@ -296,7 +296,7 @@ const TripGuideExport = (() => {
     const minLng = Math.min(...lngs), maxLng = Math.max(...lngs);
     const midLat = (minLat + maxLat) / 2, midLng = (minLng + maxLng) / 2;
 
-    let z = 14;
+    let z = isOverseas ? 12 : 13;
     if (pts.length >= 2) {
       for (let cand = 15; cand >= 3; cand--) {
         const dx = Math.abs(mercX(maxLng, cand) - mercX(minLng, cand));
@@ -318,7 +318,7 @@ const TripGuideExport = (() => {
     const tx1 = Math.floor((leftW + w) / 256);
     const ty0 = Math.max(0, Math.floor(topW / 256));
     const ty1 = Math.min(maxTile - 1, Math.floor((topW + h) / 256));
-    const src = isOverseas ? 'carto' : 'amap';
+    const src = isOverseas ? 'esri' : 'amap';
     const jobs = [];
     for (let tx = tx0; tx <= tx1; tx++) {
       for (let ty = ty0; ty <= ty1; ty++) {

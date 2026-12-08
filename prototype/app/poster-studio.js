@@ -248,7 +248,7 @@ const PosterStudio = (() => {
       try { ctx.drawImage(img, mx + (tx / 4) * worldW, offY + (ty / 4) * worldH, worldW / 4 + 1, worldH / 4 + 1); ok++; } catch (_) {}
     });
     if (ok > 0) {
-      ctx.fillStyle = tileSrc === 'carto' ? 'rgba(252,248,238,0.16)' : 'rgba(8,13,26,0.28)';
+      ctx.fillStyle = tileSrc === 'esri' ? 'rgba(252,248,238,0.16)' : 'rgba(8,13,26,0.28)';
       ctx.fillRect(mx, my, mw, mh);
     }
     ctx.restore();
@@ -301,9 +301,9 @@ const PosterStudio = (() => {
     const arts = await Promise.all(top3.map(c => loadImg(getCardArtUrl(c, s.collection[c.id]?.equippedChromaId))));
 
     const themes = {
-      star:    { name: '✦ 星轨暗金', light: false, tile: 'carto_dark', bgA: '#090c18', bgB: '#13182e', accent: '#ffe59e', sub: '#8ef5dc', text: '#fff8e6', muted: '#bfb4a0', box: 'rgba(20,24,42,0.88)', bd: 'rgba(242,212,138,0.38)', line: 'rgba(246,212,124,0.58)' },
-      journal: { name: '🌅 晨光手账', light: true,  tile: 'carto',      bgA: '#f7f1e3', bgB: '#ece2cb', accent: '#8a5a18', sub: '#0f766e', text: '#1e293b', muted: '#64748b', box: 'rgba(255,252,244,0.92)', bd: 'rgba(180,136,68,0.42)', line: 'rgba(180,83,9,0.62)' },
-      aurora:  { name: '💎 冰蓝勋章', light: false, tile: 'carto_dark', bgA: '#06101f', bgB: '#0d2240', accent: '#67d4ff', sub: '#a5f3fc', text: '#f0f9ff', muted: '#94a3b8', box: 'rgba(12,28,54,0.88)', bd: 'rgba(77,196,255,0.44)', line: 'rgba(77,196,255,0.65)' }
+      star:    { name: '✦ 星轨暗金', light: false, tile: 'esri_dark', bgA: '#090c18', bgB: '#13182e', accent: '#ffe59e', sub: '#8ef5dc', text: '#fff8e6', muted: '#bfb4a0', box: 'rgba(20,24,42,0.88)', bd: 'rgba(242,212,138,0.38)', line: 'rgba(246,212,124,0.58)' },
+      journal: { name: '🌅 晨光手账', light: true,  tile: 'esri',      bgA: '#f7f1e3', bgB: '#ece2cb', accent: '#8a5a18', sub: '#0f766e', text: '#1e293b', muted: '#64748b', box: 'rgba(255,252,244,0.92)', bd: 'rgba(180,136,68,0.42)', line: 'rgba(180,83,9,0.62)' },
+      aurora:  { name: '💎 冰蓝勋章', light: false, tile: 'esri_dark', bgA: '#06101f', bgB: '#0d2240', accent: '#67d4ff', sub: '#a5f3fc', text: '#f0f9ff', muted: '#94a3b8', box: 'rgba(12,28,54,0.88)', bd: 'rgba(77,196,255,0.44)', line: 'rgba(77,196,255,0.65)' }
     };
     let curTheme = 'star';
 
