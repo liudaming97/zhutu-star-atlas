@@ -487,6 +487,9 @@ function renderDrawStage(root) {
     const cp = UI.customPool;
     const q = String(cp.query || '').trim();
     if (!q) return showToast('请先输入想去的季节、气候或玩法心愿');
+    if (typeof AIPlanner === 'undefined' && typeof LazyMod !== 'undefined') {
+      try { await LazyMod.ensureAI(); } catch (_) {}
+    }
     if (typeof AIPlanner === 'undefined' || !AIPlanner.fetchSemanticPool) {
       return showToast('语义筛选模块未加载');
     }
@@ -1082,10 +1085,10 @@ function openAtlasToolsSidebar(showUnowned, isMapMode) {
   ov._onEscClose = close;
   ov.onclick = e => { if (e.target === ov) close(); };
   ov.querySelector('#asd-close').onclick = close;
-  ov.querySelector('#asd-report').onclick = () => { close(); if (typeof PosterStudio !== 'undefined') PosterStudio.openExpeditionReport(); };
-  ov.querySelector('#asd-binders').onclick = () => { close(); if (typeof openBinderHallModal === 'function') openBinderHallModal('binders'); };
-  ov.querySelector('#asd-medals').onclick = () => { close(); if (typeof openBinderHallModal === 'function') openBinderHallModal('medals'); else openLinkLinesDrawer(); };
-  ov.querySelector('#asd-custom').onclick = () => { close(); openCustomFootprintModal({}, () => renderApp()); };
+  ov.querySelector('#asd-report').onclick = () => { close(); LazyMod.openReport(); };
+  ov.querySelector('#asd-binders').onclick = () => { close(); LazyMod.openBinder('binders'); };
+  ov.querySelector('#asd-medals').onclick = () => { close(); LazyMod.openBinder('medals'); };
+  ov.querySelector('#asd-custom').onclick = () => { close(); LazyMod.openCustomFootprint({}, () => renderApp()); };
   const unBtn = ov.querySelector('#asd-unowned');
   if (unBtn) unBtn.onclick = () => { close(); UI.atlasFilter.status = UI.atlasFilter.status === 'lit' ? 'all' : 'lit'; renderApp(); };
   document.body.appendChild(ov);
@@ -1136,7 +1139,7 @@ function openDirectSearchDrawer() {
         const cb = listBox.querySelector('#ds-create-custom');
         if (cb) cb.onclick = () => {
           ov.remove();
-          openCustomFootprintModal({ title: rawQ, autoGeocode: true }, () => renderApp());
+          LazyMod.openCustomFootprint({ title: rawQ, autoGeocode: true }, () => renderApp());
         };
         return;
       }
@@ -1373,8 +1376,8 @@ function openSettingsDrawer() {
   `, ov => {
     ov.querySelector('#st-back').onclick = () => ov.remove();
     ov.querySelector('#st-packs').onclick = () => { ov.remove(); openPackWorkshopModal(renderApp); };
-    ov.querySelector('#st-export').onclick = () => {
-      const json = AtlasEngine.exportSaveJSON();
+    ov.querySelector('#st-export').onclick = async () => {
+      const json = AtlasEngine.exportSaveJSONAsync ? await AtlasEngine.exportSaveJSONAsync() : AtlasEngine.exportSaveJSON();
       const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -1428,7 +1431,7 @@ function openSettingsDrawer() {
         : '手机浏览器点右上角菜单 →「添加到主屏幕 / 安装应用」即可全屏运行');
     };
     const tutBtn = ov.querySelector('#st-tut');
-    if (tutBtn) tutBtn.onclick = () => { ov.remove(); if (typeof StarTutorial !== 'undefined') StarTutorial.start(); };
+    if (tutBtn) tutBtn.onclick = () => { ov.remove(); LazyMod.startTutorial(); };
     ov.querySelector('#st-profile').onclick = () => { ov.remove(); openProfileModal(renderApp); };
     ov.querySelector('#st-demo').onclick = () => { AtlasEngine.seedDemoData(); ov.remove(); showToast('已载入四卡标杆示范档'); renderApp(); };
     ov.querySelector('#st-reset').onclick = () => { AtlasEngine.resetAll(); ov.remove(); showToast('存档已清空，进入行者建档'); renderApp(); openOnboardingModal(renderApp); };

@@ -1506,9 +1506,12 @@ const CastWorkspace = (() => {
           ? `<div class="ws-sec-block is-step2 ws-days-col">
               <div class="ws-step-banner">
                 <div class="ws-step-banner-title"><span class="ws-step-banner-badge">STEP 3</span><span class="serif">第三步：逐日行程排布（共 ${ws.days} 天）</span></div>
-                <button type="button" class="ws-btn-ghost" id="ws-toggle-all-days" style="padding:4px 10px;font-size:12px">
-                  ${ws.dayItems.every(x => collapsedDays[x.day]) ? '全部展开 ▾' : '全部收起 ▴'}
-                </button>
+                <div style="display:flex;gap:6px;align-items:center">
+                  <button type="button" class="ws-btn-gold-outline" id="ws-local-cluster-btn" style="padding:4px 10px;font-size:12px" title="基于坐标地理聚类 + 最短路径算法 2ms 离线排入多日，零 Token 消耗">⚡ 极速排程</button>
+                  <button type="button" class="ws-btn-ghost" id="ws-toggle-all-days" style="padding:4px 10px;font-size:12px">
+                    ${ws.dayItems.every(x => collapsedDays[x.day]) ? '全部展开 ▾' : '全部收起 ▴'}
+                  </button>
+                </div>
               </div>
               <div class="ws-days-list">
                 ${ws.dayItems.map((d, di) => {
@@ -1572,9 +1575,12 @@ const CastWorkspace = (() => {
                   <div class="ws-sec-block is-step2">
                     <div class="ws-step-banner">
                       <div class="ws-step-banner-title"><span class="ws-step-banner-badge">STEP 3</span><span class="serif">第三步：逐日行程排布 · J人时刻表（共 ${ws.days} 天）</span></div>
-                      <button type="button" class="ws-btn-ghost" id="ws-toggle-all-days" style="padding:4px 10px;font-size:12px">
-                        ${Array.from({ length: ws.days }, (_, i) => i + 1).every(dn => collapsedDays[dn]) ? '全部展开 ▾' : '全部收起 ▴'}
-                      </button>
+                      <div style="display:flex;gap:6px;align-items:center">
+                        <button type="button" class="ws-btn-gold-outline" id="ws-local-cluster-btn" style="padding:4px 10px;font-size:12px" title="基于坐标地理聚类 + 最短路径算法 2ms 离线排入多日，零 Token 消耗">⚡ 极速排程</button>
+                        <button type="button" class="ws-btn-ghost" id="ws-toggle-all-days" style="padding:4px 10px;font-size:12px">
+                          ${Array.from({ length: ws.days }, (_, i) => i + 1).every(dn => collapsedDays[dn]) ? '全部展开 ▾' : '全部收起 ▴'}
+                        </button>
+                      </div>
                     </div>
                     <div class="ws-days-list">
                       ${Array.from({ length: ws.days }, (_, di) => {
@@ -2818,6 +2824,109 @@ const CastWorkspace = (() => {
           render(false, true);
         };
       });
+      const localClusterBtn = ov.querySelector('#ws-local-cluster-btn');
+      if (localClusterBtn) {
+        localClusterBtn.onclick = () => {
+          const t0 = performance.now();
+          const deck = Array.isArray(ws.placeDeck) ? ws.placeDeck : [];
+          if (!deck.length) return showToast('地点池为空，请先在第二步添加意向地点');
+          const assignedSet = new Set();
+          if (isJMode) (ws.jSchedule || []).forEach(r => assignedSet.add(String(r.title || '').trim()));
+          else (ws.dayItems || []).forEach(d => (d.anchors || []).forEach(a => assignedSet.add(String(a || '').trim())));
+          const cands = deck.filter(p => p && p.name && !assignedSet.has(String(p.name).trim()));
+          if (!cands.length) return showToast('地点池中的地点均已排入日程');
+
+          const days = Math.max(1, Number(ws.days) || 1);
+          const gCache = ws.geoCache || {};
+          const getPt = p => {
+            if (Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng))) return [Number(p.lat), Number(p.lng)];
+            const hit = gCache[p.name];
+            if (hit && Number.isFinite(Number(hit.lat)) && Number.isFinite(Number(hit.lng))) return [Number(hit.lat), Number(hit.lng)];
+            return [Number(card.lat) || 0, Number(card.lng) || 0];
+          };
+          const dist2 = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2;
+          const nodes = cands.map(p => ({ p, pt: getPt(p) }));
+          const K = Math.min(days, nodes.length);
+
+          // 1. 确定性 K-Means++ 地理聚类（把同片区景点聚到同一天）
+          const centroids = [nodes[0].pt.slice()];
+          while (centroids.length < K) {
+            let farIdx = 0, farD = -1;
+            nodes.forEach((nd, i) => {
+              const md = Math.min(...centroids.map(c => dist2(nd.pt, c)));
+              if (md > farD) { farD = md; farIdx = i; }
+            });
+            centroids.push(nodes[farIdx].pt.slice());
+          }
+          const maxPerDay = Math.max(2, Math.ceil(nodes.length / K) + 1);
+          let clusters = Array.from({ length: K }, () => []);
+          for (let iter = 0; iter < 10; iter++) {
+            clusters = Array.from({ length: K }, () => []);
+            nodes.forEach(nd => {
+              const ranked = centroids.map((c, ci) => ({ ci, d: dist2(nd.pt, c) })).sort((a, b) => a.d - b.d);
+              const pick = ranked.find(r => clusters[r.ci].length < maxPerDay) || ranked[0];
+              clusters[pick.ci].push(nd);
+            });
+            clusters.forEach((cl, ci) => {
+              if (!cl.length) return;
+              centroids[ci] = [
+                cl.reduce((s, x) => s + x.pt[0], 0) / cl.length,
+                cl.reduce((s, x) => s + x.pt[1], 0) / cl.length
+              ];
+            });
+          }
+
+          // 2. 跨天顺路排序（贪心最近邻） + 3. 单日 2-Opt TSP 最短路径优化
+          const nonEmpty = clusters.map((cl, i) => ({ cl, c: centroids[i] })).filter(x => x.cl.length > 0);
+          nonEmpty.sort((a, b) => a.c[1] - b.c[1]);
+          const orderedDays = [];
+          const used = new Set();
+          let cur = 0;
+          while (orderedDays.length < nonEmpty.length) {
+            used.add(cur);
+            const arr = nonEmpty[cur].cl.slice();
+            if (arr.length >= 3) {
+              for (let pass = 0; pass < 4; pass++) {
+                for (let i = 0; i < arr.length - 2; i++) {
+                  for (let j = i + 2; j < arr.length; j++) {
+                    const before = dist2(arr[i].pt, arr[i + 1].pt) + (j + 1 < arr.length ? dist2(arr[j].pt, arr[j + 1].pt) : 0);
+                    const after = dist2(arr[i].pt, arr[j].pt) + (j + 1 < arr.length ? dist2(arr[i + 1].pt, arr[j + 1].pt) : 0);
+                    if (after + 1e-9 < before) {
+                      const rev = arr.slice(i + 1, j + 1).reverse();
+                      arr.splice(i + 1, rev.length, ...rev);
+                    }
+                  }
+                }
+              }
+            }
+            orderedDays.push(arr);
+            let nextIdx = -1, bestD = Infinity;
+            nonEmpty.forEach((x, idx) => {
+              if (used.has(idx)) return;
+              const d = dist2(nonEmpty[cur].c, x.c);
+              if (d < bestD) { bestD = d; nextIdx = idx; }
+            });
+            if (nextIdx < 0) break;
+            cur = nextIdx;
+          }
+
+          // 优先填入当前较空的天数
+          const dayLoads = Array.from({ length: days }, (_, i) => ({
+            day: i + 1,
+            cnt: isJMode ? (ws.jSchedule || []).filter(r => Number(r.day) === i + 1).length : ((ws.dayItems[i] && ws.dayItems[i].anchors) || []).length
+          })).sort((a, b) => a.cnt - b.cnt || a.day - b.day);
+          const targetDays = dayLoads.slice(0, orderedDays.length).map(x => x.day).sort((a, b) => a - b);
+
+          orderedDays.forEach((arr, idx) => {
+            const dn = targetDays[idx] || Math.min(days, idx + 1);
+            arr.forEach(nd => addPlaceToDay(ws, nd.p, dn));
+          });
+          const ms = (performance.now() - t0).toFixed(1);
+          persist(); render(false, true);
+          if (activeMapCtrl) activeMapCtrl.refreshData();
+          showToast(`⚡ 本地地理聚类初排完成（${cands.length} 处 → ${orderedDays.length} 天 · 耗时 ${ms}ms · 0 Token）`);
+        };
+      }
       const toggleAllDaysBtn = ov.querySelector('#ws-toggle-all-days');
       if (toggleAllDaysBtn) {
         toggleAllDaysBtn.onclick = () => {

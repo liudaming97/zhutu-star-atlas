@@ -835,6 +835,13 @@ const AtlasEngine = (() => {
     return JSON.stringify({ app: 'zhu_tu_atlas', version: 2, exportedAt: new Date().toISOString(), data: state, photos }, null, 2);
   }
 
+  async function exportSaveJSONAsync() {
+    const photos = (typeof PhotoVault !== 'undefined' && PhotoVault.exportPhotoBundleAsync)
+      ? await PhotoVault.exportPhotoBundleAsync(state)
+      : (typeof PhotoVault !== 'undefined' ? PhotoVault.exportPhotoBundle(state) : {});
+    return JSON.stringify({ app: 'zhu_tu_atlas', version: 2, exportedAt: new Date().toISOString(), data: state, photos }, null, 2);
+  }
+
   function importSaveJSON(rawText) {
     try {
       const obj = JSON.parse(rawText);
@@ -902,7 +909,7 @@ const AtlasEngine = (() => {
     resolvePhoto, getCardPhotos,
     getBinders, saveBinder, deleteBinder,
     inferGeoMeta, addCustomFootprint,
-    exportSaveJSON, importSaveJSON, getStorageUsageKB,
+    exportSaveJSON, exportSaveJSONAsync, importSaveJSON, getStorageUsageKB,
     initProfile, updateProfile, getProfileStats, getRegionLightStats,
     computeLinkLines, seedDemoData, resetAll
   };

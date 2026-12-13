@@ -529,19 +529,52 @@ const ChromaFX = (() => {
       hue: Math.random()
     }));
 
-    function frame(t) {
-      if (!canvas.isConnected) { canvas._chromaRunning = false; return; }
-      ctx.clearRect(0, 0, w, h);
-      FX_RENDERERS[fx](ctx, w, h, t, parts, compact, label);
-      requestAnimationFrame(frame);
+    let visible = true;
+    let lastDraw = 0;
+    const minInterval = compact ? 33 : 16; // 图鉴缩略卡限 30fps，大图保持 60fps
+    let io = null;
+    if (typeof IntersectionObserver !== 'undefined') {
+      io = new IntersectionObserver(entries => {
+        visible = Boolean(entries[0] && entries[0].isIntersecting);
+        if (visible && !document.hidden && canvas.isConnected && !canvas._chromaRaf) {
+          canvas._chromaRaf = requestAnimationFrame(frame);
+        }
+      }, { rootMargin: '60px' });
+      io.observe(canvas);
     }
-    requestAnimationFrame(frame);
+
+    function frame(t) {
+      canvas._chromaRaf = 0;
+      if (!canvas.isConnected) {
+        canvas._chromaRunning = false;
+        if (io) io.disconnect();
+        return;
+      }
+      if (!visible || document.hidden) return;
+      if (t - lastDraw >= minInterval) {
+        lastDraw = t;
+        ctx.clearRect(0, 0, w, h);
+        FX_RENDERERS[fx](ctx, w, h, t, parts, compact, label);
+      }
+      canvas._chromaRaf = requestAnimationFrame(frame);
+    }
+    canvas._chromaRaf = requestAnimationFrame(frame);
   }
 
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) mountAll(document);
+  });
+
   function mountAll(root = document) {
+    let activeCompact = 0;
+    const MAX_COMPACT = 4; // 同屏图鉴最多同时运行 4 个粒子画布，防止中低端机掉帧
     root.querySelectorAll('canvas[data-chroma-fx]').forEach(cv => {
       const fx = cv.dataset.chromaFx;
       const compact = cv.classList.contains('gal-fx-canvas');
+      if (compact) {
+        if (activeCompact >= MAX_COMPACT) return;
+        activeCompact++;
+      }
       const label = cv.dataset.chromaLabel || '';
       if (fx) startCanvas(cv, fx, compact, label);
     });

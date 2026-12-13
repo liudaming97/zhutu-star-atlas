@@ -1,13 +1,9 @@
-/* 《铸途星图》复古羊皮纸 × 雕版浮雕字体体系（高速分片 CDN + 本机 Noto Serif SC / 思源宋体零降级兜底） */
-@import url('https://fontsapi.zeoseven.com/256/main/result.css'); /* 汇文明朝体 (Huiwen-mincho) */
-@import url('https://fontsapi.zeoseven.com/7/main/result.css');   /* 朱雀仿宋 (Zhuque Fangsong) */
-@import url('https://fontsapi.zeoseven.com/292/main/result.css'); /* 霞鹜文楷 (LXGW WenKai) */
-@import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&display=swap');
+/* 《铸途星图》零阻塞字体体系（首屏 0ms 直出系统衬线/宋体，艺术字体由 lazy-loader.js 空闲异步注入，彻底移除大陆阻塞的 Google Fonts） */
 
 :root {
-  --font-display: "Cinzel", "Huiwen-mincho", "Huiwen Mincho", "Source Han Serif SC", "Noto Serif SC", "STZhongsong", Georgia, serif;
-  --font-poetic:  "Zhuque Fangsong (technical preview)", "Zhuque Fangsong", "LXGW WenKai", "Noto Serif SC", "STFangsong", Georgia, serif;
-  --font-body:    "LXGW WenKai", "Noto Serif SC", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-display: "Huiwen-mincho", "Huiwen Mincho", "Songti SC", "Source Han Serif SC", "Noto Serif SC", "STZhongsong", Georgia, serif;
+  --font-poetic:  "LXGW WenKai", "Kaiti SC", "STKaiti", "Songti SC", "Noto Serif SC", Georgia, serif;
+  --font-body:    "LXGW WenKai", "PingFang SC", "Noto Sans SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
 /* 可在设置抽屉一键切换的三套字体皮肤 */

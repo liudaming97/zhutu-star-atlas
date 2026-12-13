@@ -72,6 +72,21 @@ const ExpeditionMap = (() => {
   let photoHitboxes = [];
   let ripples = [];
   const imgCache = {}; // { [url]: { img, ready } }
+  let rafId = 0;
+  let idleTimer = 0;
+  let mapMoving = false;
+
+  function requestDraw() {
+    if (!ctx || document.hidden) return;
+    if (!isHome && !collectionMapMode && !pickLocationMode) return;
+    if (idleTimer) { clearTimeout(idleTimer); idleTimer = 0; }
+    if (!rafId) rafId = requestAnimationFrame(draw);
+  }
+
+  function stopDrawLoop() {
+    if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+    if (idleTimer) { clearTimeout(idleTimer); idleTimer = 0; }
+  }
 
   let onRegionChange = null;
   let onActiveCardClick = null;
@@ -84,7 +99,7 @@ const ExpeditionMap = (() => {
     if (!imgCache[url]) {
       const im = new Image();
       const rec = { img: im, ready: false };
-      im.onload = () => { rec.ready = true; };
+      im.onload = () => { rec.ready = true; requestDraw(); };
       im.onerror = () => { rec.ready = false; };
       im.src = url;
       imgCache[url] = rec;
@@ -150,10 +165,11 @@ const ExpeditionMap = (() => {
       tileErrCount = 0;
       tileLayer.on('tileerror', () => {
         tileErrCount++;
-        if (tileErrCount >= 4) offlineFallback = true;
+        if (tileErrCount >= 4) { offlineFallback = true; requestDraw(); }
       });
-      tileLayer.on('tileload', () => { offlineFallback = false; });
+      tileLayer.on('tileload', () => { if (offlineFallback) { offlineFallback = false; requestDraw(); } });
     }
+    requestDraw();
   }
 
   function initLeaflet() {
@@ -195,7 +211,9 @@ const ExpeditionMap = (() => {
     });
     applyMapStyle(mapStyle);
 
-    lmap.on('zoomend moveend', notifyZoomState);
+    lmap.on('movestart zoomstart', () => { mapMoving = true; requestDraw(); });
+    lmap.on('move zoom viewreset', () => { requestDraw(); });
+    lmap.on('zoomend moveend', () => { mapMoving = false; notifyZoomState(); requestDraw(); });
     lmap.on('mousemove', e => {
       if (!isHome && !collectionMapMode && !pickLocationMode) return;
       hoverPos = { x: e.containerPoint.x, y: e.containerPoint.y };
@@ -203,10 +221,11 @@ const ExpeditionMap = (() => {
         let ln = ((e.latlng.lng + 180) % 360 + 360) % 360 - 180;
         hoverLatLng = { lat: e.latlng.lat, lng: ln };
       }
+      requestDraw();
     });
-    lmap.on('mouseout', () => { hoverPos = null; hoverLatLng = null; });
-    mapDiv.addEventListener('touchend', () => { hoverPos = null; }, { passive: true });
-    mapDiv.addEventListener('touchcancel', () => { hoverPos = null; }, { passive: true });
+    lmap.on('mouseout', () => { hoverPos = null; hoverLatLng = null; requestDraw(); });
+    mapDiv.addEventListener('touchend', () => { hoverPos = null; requestDraw(); }, { passive: true });
+    mapDiv.addEventListener('touchcancel', () => { hoverPos = null; requestDraw(); }, { passive: true });
     lmap.on('click', e => {
       if (pickLocationMode && e.latlng) {
         let ln = ((e.latlng.lng + 180) % 360 + 360) % 360 - 180;
@@ -645,12 +664,23 @@ const ExpeditionMap = (() => {
     activeCardHitboxes.push({ card, x: cx - cw / 2 - 4, y: cy - ch / 2 - 4, w: cw + 8, h: ch + 8 });
   }
 
-  function draw(t) {
-    if (!ctx) return;
-    if (!isHome && !collectionMapMode && !pickLocationMode) {
-      setTimeout(() => requestAnimationFrame(draw), 360);
+  function scheduleNextFrame() {
+    if (document.hidden || (!isHome && !collectionMapMode && !pickLocationMode)) return;
+    const needFast = mapMoving || ripples.length > 0 || Boolean(highlightedCardId);
+    if (needFast) {
+      if (!rafId) rafId = requestAnimationFrame(draw);
       return;
     }
+    const hasGentleAnim = collectionMapMode || markers.some(m => m.kind === 'active');
+    if (hasGentleAnim) {
+      if (!idleTimer) idleTimer = setTimeout(() => { idleTimer = 0; requestDraw(); }, 66);
+    }
+  }
+
+  function draw(t) {
+    rafId = 0;
+    if (!ctx || document.hidden) return;
+    if (!isHome && !collectionMapMode && !pickLocationMode) return;
     ctx.clearRect(0, 0, w, h);
 
     // 断网/离线兜底：自动绘制内置手绘羊皮古海图，绝不白屏
@@ -673,7 +703,7 @@ const ExpeditionMap = (() => {
     // 收藏「地图视角」专用渲染通道：仅呈现已点亮地点与跳动的高光照片墙
     if (collectionMapMode) {
       drawCollectionPhotoMap(t);
-      requestAnimationFrame(draw);
+      scheduleNextFrame();
       return;
     }
 
@@ -907,7 +937,7 @@ const ExpeditionMap = (() => {
       ctx.fillText(label, bx + 12, by + 20);
     }
 
-    requestAnimationFrame(draw);
+    scheduleNextFrame();
   }
 
   function init() {
@@ -918,8 +948,12 @@ const ExpeditionMap = (() => {
     initLeaflet();
     resize();
     buildMarkers();
-    window.addEventListener('resize', resize);
-    requestAnimationFrame(draw);
+    window.addEventListener('resize', () => { resize(); requestDraw(); });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) stopDrawLoop();
+      else requestDraw();
+    });
+    requestDraw();
   }
 
   function focusRegion(id) {
@@ -928,6 +962,7 @@ const ExpeditionMap = (() => {
       lmap.flyTo(GLOBAL_CENTER, GLOBAL_ZOOM, { duration: 0.9 });
     }
     notifyZoomState();
+    requestDraw();
   }
 
   function focusOnPoint(lat, lng, zoom = 4.5, cardId = null) {
@@ -938,16 +973,19 @@ const ExpeditionMap = (() => {
       lmap.flyTo([lat, wLng], targetZ, { duration: 0.85 });
     }
     notifyZoomState();
+    requestDraw();
   }
 
   function clearHighlight() {
     highlightedCardId = null;
     notifyZoomState();
+    requestDraw();
   }
 
   function triggerLandingRipple(lat, lng, tier) {
     const col = tier === 'gold' ? 'rgba(252,216,120,ALPHA)' : tier === 'silver' ? 'rgba(160,218,255,ALPHA)' : tier === 'bronze' ? 'rgba(118,224,192,ALPHA)' : 'rgba(235,226,208,ALPHA)';
     ripples.push({ lat, lng, born: performance.now(), color: col });
+    requestDraw();
   }
 
   function setHomeMode(flag) {
@@ -959,6 +997,8 @@ const ExpeditionMap = (() => {
       if (flag || collectionMapMode) { lmap.dragging.enable(); lmap.scrollWheelZoom.enable(); }
       else { lmap.dragging.disable(); lmap.scrollWheelZoom.disable(); }
     }
+    if (flag || collectionMapMode) requestDraw();
+    else stopDrawLoop();
   }
 
   function setCollectionMapMode(flag) {
@@ -970,6 +1010,8 @@ const ExpeditionMap = (() => {
       else { lmap.dragging.disable(); lmap.scrollWheelZoom.disable(); }
       if (flag) lmap.flyTo(GLOBAL_CENTER, GLOBAL_ZOOM, { duration: 0.7 });
     }
+    if (flag || isHome) requestDraw();
+    else stopDrawLoop();
   }
 
   function startPickLocation(onPicked) {
@@ -979,6 +1021,7 @@ const ExpeditionMap = (() => {
     if (wrap) wrap.classList.remove('dimmed');
     if (mapDiv) mapDiv.style.cursor = 'crosshair';
     if (lmap) { lmap.dragging.enable(); lmap.scrollWheelZoom.enable(); }
+    requestDraw();
   }
 
   function stopPickLocation() {
@@ -992,6 +1035,7 @@ const ExpeditionMap = (() => {
       if (prev.collectionMapMode) setCollectionMapMode(true);
       else setHomeMode(prev.isHome);
     }
+    requestDraw();
   }
 
   function getRegion() {
@@ -1001,7 +1045,7 @@ const ExpeditionMap = (() => {
 
   return {
     init,
-    refresh: buildMarkers,
+    refresh: () => { buildMarkers(); requestDraw(); },
     setHomeMode,
     setCollectionMapMode,
     startPickLocation,

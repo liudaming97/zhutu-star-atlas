@@ -148,9 +148,7 @@ function openOnboardingModal(onDone) {
       const obTut = ov.querySelector('#ob-tut');
       if (obTut) obTut.onclick = () => {
         ov.remove();
-        if (typeof StarTutorial !== 'undefined') {
-          StarTutorial.start(() => openOnboardingModal(onDone));
-        }
+        LazyMod.startTutorial(() => openOnboardingModal(onDone));
       };
       ov.querySelector('#ob-demo').onclick = () => {
         AtlasEngine.seedDemoData();
@@ -377,11 +375,11 @@ function openProfileModal(onUpdate) {
   const repBtn = ov.querySelector('#pf-report');
   if (repBtn) repBtn.onclick = () => {
     ov.remove();
-    if (typeof PosterStudio !== 'undefined') PosterStudio.openExpeditionReport();
+    LazyMod.openReport();
   };
   ov.querySelector('#pf-custom').onclick = () => {
     ov.remove();
-    if (typeof openCustomFootprintModal === 'function') openCustomFootprintModal({}, onUpdate);
+    LazyMod.openCustomFootprint({}, onUpdate);
   };
   ov.querySelector('#pf-reboard').onclick = () => {
     ov.remove();

@@ -589,7 +589,7 @@ function openCardDetailModal(card, onUpdate, cardList = null) {
   const ul = overlay.querySelector('#det-unlight');
   if (ul) ul.onclick = () => confirmUnlightCard(card, () => { cleanup(); if (onUpdate) onUpdate(); });
   const pcBtn = overlay.querySelector('#det-postcard');
-  if (pcBtn) pcBtn.onclick = () => { if (typeof PosterStudio !== 'undefined') PosterStudio.openCardPostcard(card); };
+  if (pcBtn) pcBtn.onclick = () => { LazyMod.openPostcard(card); };
   overlay.querySelector('#det-plan').onclick = () => { cleanup(); openAppPlanner(card, onUpdate); };
   const bf = overlay.querySelector('#det-backfill');
   if (bf) bf.onclick = () => { cleanup(); openLightUpModal({ card, isBackfill: true, onDone: res => { showAwakenCeremony(card, res, true); if (onUpdate) onUpdate(); } }); };

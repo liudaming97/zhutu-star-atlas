@@ -76,7 +76,7 @@ body {
   --m1: #6b6760; --m2: #413e3a; --m3: #1c1b19;
   --cast-ink: #e4ded2;
   --glow: rgba(110, 106, 98, 0.16);
-  --filter-id: url(#relief-stone);
+  --filter-id: grayscale(1) contrast(1.42) brightness(0.56);
   --tag-tx: #ded9cf;
   --filigree: rgba(155, 150, 140, 0.45);
 }
@@ -86,7 +86,7 @@ body {
   --m1: #7ec2ae; --m2: #46786b; --m3: #222923;
   --cast-ink: #c4f2e3;
   --glow: rgba(82, 166, 142, 0.40);
-  --filter-id: url(#relief-bronze);
+  --filter-id: grayscale(1) sepia(0.58) hue-rotate(116deg) saturate(1.55) contrast(1.32) brightness(0.66);
   --tag-tx: #b9e5d6;
   --filigree: rgba(126, 194, 174, 0.72);
 }
@@ -96,7 +96,7 @@ body {
   --m1: #ffffff; --m2: #a8c7e8; --m3: #25364d;
   --cast-ink: #eef7ff;
   --glow: rgba(152, 208, 255, 0.50);
-  --filter-id: url(#relief-silver);
+  --filter-id: grayscale(1) sepia(0.28) hue-rotate(176deg) saturate(1.45) contrast(1.38) brightness(0.88);
   --tag-tx: #e8f5ff;
   --filigree: rgba(226, 242, 255, 0.88);
 }
@@ -106,7 +106,7 @@ body {
   --m1: #fce6a4; --m2: #c99233; --m3: #5d3c0d;
   --cast-ink: #fce8a8;
   --glow: rgba(242, 196, 94, 0.46);
-  --filter-id: url(#relief-gold);
+  --filter-id: grayscale(1) sepia(0.92) hue-rotate(6deg) saturate(1.75) contrast(1.26) brightness(0.86);
   --tag-tx: #fce3a2;
   --filigree: rgba(252, 224, 148, 0.85);
 }
@@ -116,7 +116,7 @@ body {
   --m1: #93e4ff; --m2: #38bdf8; --m3: #1d4ed8;
   --cast-ink: #bfeaff;
   --glow: rgba(56, 189, 248, 0.85);
-  --filter-id: url(#relief-silver);
+  --filter-id: grayscale(1) sepia(0.28) hue-rotate(176deg) saturate(1.45) contrast(1.38) brightness(0.88);
   --tag-tx: #bae6fd;
   --filigree: rgba(125, 211, 252, 0.98);
 }

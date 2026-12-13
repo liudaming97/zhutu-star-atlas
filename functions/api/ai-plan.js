@@ -56,9 +56,170 @@ export async function onRequestGet({ env }) {
     ok: true,
     configured: Boolean(cfg.qwenKey || cfg.geminiKey),
     hasAmap: Boolean(env && env.AMAP_KEY),
+    hasKV: Boolean(env && env.ATLAS_CACHE),
+    hasD1: Boolean(env && env.ATLAS_DB),
     provider: useQwen ? 'qwen' : (cfg.geminiKey ? 'gemini' : 'none'),
     model: useQwen ? cfg.qwenTextModels[0] : cfg.geminiModels[0]
   });
+}
+
+/* ==================== Phase 1-C：KV 全局共享缓存 + D1 持久化 POI 坐标库 + 边缘防刷 ==================== */
+async function sha256Hex(str) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(str || '')));
+  return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 24);
+}
+
+function normKeyPart(s) {
+  return String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function canonicalizeUrl(raw) {
+  try {
+    const u = new URL(String(raw || '').trim());
+    ['utm_source', 'utm_medium', 'utm_campaign', 'xsec_source', 'xsec_token', 'spm_id_from', 'share_from'].forEach(k => u.searchParams.delete(k));
+    return `${u.origin}${u.pathname}${u.search}`.toLowerCase();
+  } catch { return normKeyPart(raw); }
+}
+
+async function resolveSharedCachePolicy(body) {
+  if (!body || body.noCache === true || body.refresh === true) return null;
+  const m = String(body.mode || '');
+  const dest = normKeyPart(body.destination);
+  if (m === 'dest_photos' && dest) {
+    return { key: `v1:photos:${await sha256Hex(`${dest}|${normKeyPart(body.localDest)}`)}`, ttl: 2592000 };
+  }
+  if (m === 'recommend_transport' && dest) {
+    return { key: `v1:trans:${await sha256Hex(`${normKeyPart(body.originCity)}|${dest}|${Number(body.days) || 0}`)}`, ttl: 2592000 };
+  }
+  if (m === 'recommend_stay' && dest) {
+    return { key: `v1:stay:${await sha256Hex(`${dest}|${normKeyPart(body.hotelMode)}|${Number(body.days) || 0}|${normKeyPart(body.budgetTier)}|${normKeyPart(body.userNote)}`)}`, ttl: 1209600 };
+  }
+  if (m === 'route_expedition' && dest) {
+    return { key: `v1:route:${await sha256Hex(`${dest}|${normKeyPart(body.routeStyle)}|${Number(body.spanDays) || 0}|${Number(body.tripDays) || 0}|${normKeyPart(body.userNote)}`)}`, ttl: 2592000 };
+  }
+  if (m === 'search_guides' && dest) {
+    return { key: `v1:guides:${await sha256Hex(`${dest}|${normKeyPart(body.focus || body.topic)}|${Number(body.month) || 0}|${normKeyPart(body.query || body.keyword)}`)}`, ttl: 1209600 };
+  }
+  if (m === 'import_guide' && body.url && !String(body.rawText || '').trim()) {
+    return { key: `v1:impurl:${await sha256Hex(`${dest}|${canonicalizeUrl(body.url)}`)}`, ttl: 2592000 };
+  }
+  if (m === 'place_deck' && dest && !(Array.isArray(body.excludeNames) && body.excludeNames.length > 0)) {
+    const cats = Array.isArray(body.categories) ? [...body.categories].sort().join(',') : '';
+    return { key: `v1:deck:${await sha256Hex(`${dest}|${cats}|${normKeyPart(body.userNote || body.focus)}|${Number(body.days) || 0}`)}`, ttl: 1209600 };
+  }
+  if (m === 'generate_checklist' && dest) {
+    return { key: `v1:chk:${await sha256Hex(`${dest}|${Number(body.month) || 0}|${normKeyPart(body.companionsMode)}|${Number(body.days) || 0}`)}`, ttl: 2592000 };
+  }
+  return null;
+}
+
+async function sharedCacheGet(env, key) {
+  if (!key) return null;
+  if (env && env.ATLAS_CACHE) {
+    try {
+      const val = await env.ATLAS_CACHE.get(key, 'json');
+      if (val && val.ok) return { data: val, src: 'HIT-KV' };
+    } catch (_) {}
+  }
+  try {
+    if (typeof caches !== 'undefined' && caches.default) {
+      const req = new Request(`https://cache.zhutu-star-atlas.internal/${encodeURIComponent(key)}`);
+      const hit = await caches.default.match(req);
+      if (hit) {
+        const val = await hit.json().catch(() => null);
+        if (val && val.ok) return { data: val, src: 'HIT-EDGE' };
+      }
+    }
+  } catch (_) {}
+  return null;
+}
+
+function sharedCachePut(env, waitUntil, key, data, ttl) {
+  if (!key || !data || !data.ok) return;
+  const payload = JSON.stringify(data);
+  const run = async () => {
+    if (env && env.ATLAS_CACHE) {
+      try { await env.ATLAS_CACHE.put(key, payload, { expirationTtl: ttl }); } catch (_) {}
+    }
+    try {
+      if (typeof caches !== 'undefined' && caches.default) {
+        const req = new Request(`https://cache.zhutu-star-atlas.internal/${encodeURIComponent(key)}`);
+        await caches.default.put(req, new Response(payload, {
+          headers: { 'Content-Type': 'application/json', 'Cache-Control': `public, max-age=${ttl}` }
+        }));
+      }
+    } catch (_) {}
+  };
+  if (typeof waitUntil === 'function') waitUntil(run());
+  else run();
+}
+
+let d1PoiReady = false;
+async function ensurePoiTable(db) {
+  if (!db || d1PoiReady) return Boolean(db);
+  try {
+    await db.prepare(
+      'CREATE TABLE IF NOT EXISTS poi_geo_cache (k TEXT PRIMARY KEY, dest TEXT, name TEXT, local_name TEXT, lat REAL, lng REAL, coord_sys TEXT, src TEXT, updated_at INTEGER)'
+    ).run();
+    d1PoiReady = true;
+    return true;
+  } catch (_) { return false; }
+}
+
+async function d1GeoBatchRead(db, destKey, names) {
+  const map = new Map();
+  if (!db || !names.length) return map;
+  if (!(await ensurePoiTable(db))) return map;
+  try {
+    const keys = names.slice(0, 32).map(n => `${destKey}::${normKeyPart(n)}`);
+    const ph = keys.map(() => '?').join(',');
+    const res = await db.prepare(`SELECT name, local_name, lat, lng, coord_sys, src FROM poi_geo_cache WHERE k IN (${ph})`).bind(...keys).all();
+    for (const r of (res && res.results) || []) {
+      if (r && r.name && Number.isFinite(Number(r.lat)) && Number.isFinite(Number(r.lng))) {
+        map.set(r.name, { name: r.name, localName: r.local_name || '', lat: Number(r.lat), lng: Number(r.lng), coordSys: r.coord_sys || 'wgs84', src: `d1_${r.src || 'geo'}` });
+      }
+    }
+  } catch (_) {}
+  return map;
+}
+
+async function d1GeoBatchWrite(db, waitUntil, destKey, hits) {
+  if (!db || !hits.length) return;
+  const run = async () => {
+    if (!(await ensurePoiTable(db))) return;
+    const now = Date.now();
+    try {
+      const stmts = hits.slice(0, 32).map(h =>
+        db.prepare('INSERT OR REPLACE INTO poi_geo_cache (k, dest, name, local_name, lat, lng, coord_sys, src, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+          .bind(`${destKey}::${normKeyPart(h.name)}`, destKey, h.name, h.localName || '', h.lat, h.lng, h.coordSys || 'wgs84', String(h.src || 'geo').replace(/^d1_/, ''), now)
+      );
+      await db.batch(stmts);
+    } catch (_) {}
+  };
+  if (typeof waitUntil === 'function') waitUntil(run());
+  else await run();
+}
+
+const memRateMap = new Map();
+async function checkRateLimit(request, env, isUserOwnKey) {
+  if (isUserOwnKey) return { ok: true };
+  const ip = request.headers.get('CF-Connecting-IP') || request.headers.get('X-Forwarded-For') || 'unknown';
+  const bucket = Math.floor(Date.now() / 600000); // 10 分钟窗口
+  const limit = 45;
+  const rk = `rl:${ip}:${bucket}`;
+  if (env && env.ATLAS_CACHE) {
+    try {
+      const cur = Number(await env.ATLAS_CACHE.get(rk)) || 0;
+      if (cur >= limit) return { ok: false, retrySec: 120 };
+      await env.ATLAS_CACHE.put(rk, String(cur + 1), { expirationTtl: 660 });
+      return { ok: true };
+    } catch (_) {}
+  }
+  const cur = memRateMap.get(rk) || 0;
+  if (cur >= limit) return { ok: false, retrySec: 120 };
+  memRateMap.set(rk, cur + 1);
+  if (memRateMap.size > 500) memRateMap.clear();
+  return { ok: true };
 }
 
 function sanitizeJsonText(str) {
@@ -1062,22 +1223,80 @@ async function verifyPlacesGeoBatch(rawItems, ctx, env) {
   };
 
   const resultMap = new Map();
-  await Promise.all((rawItems || []).map(async it => {
-    if (!it || !it.name) return;
+  const destKey = normKeyPart(dest || localDest || 'global');
+  const d1Db = env && env.ATLAS_DB;
+  const validItems = (rawItems || []).filter(it => it && it.name);
+  // 1. 先查 D1 全局共享 POI 坐标库（1 次批量查询 ~3ms，命中即零外部 GIS 请求）
+  if (d1Db && validItems.length) {
+    const d1Hits = await d1GeoBatchRead(d1Db, destKey, validItems.map(x => String(x.name).trim()));
+    for (const [nm, hit] of d1Hits.entries()) {
+      const chk = checkCoord(hit.lat, hit.lng, Boolean(validItems.find(x => String(x.name).trim() === nm)?.isRemote));
+      if (chk.ok) resultMap.set(nm, hit);
+    }
+  }
+  const newlyResolved = [];
+  await Promise.all(validItems.map(async it => {
+    const nm = String(it.name).trim();
+    if (resultMap.has(nm)) return;
     const hit = await resolveOne(it);
-    if (hit) resultMap.set(String(it.name).trim(), hit);
+    if (hit) {
+      resultMap.set(nm, hit);
+      newlyResolved.push(hit);
+    }
   }));
+  // 2. 新解析出的真实高德/OSM/Wiki 坐标持久化进 D1，供全站永久复用
+  if (d1Db && newlyResolved.length) {
+    await d1GeoBatchWrite(d1Db, ctx && ctx.waitUntil, destKey, newlyResolved);
+  }
   return { resultMap, hasAmap: Boolean(amapKey), checkCoord, baseKm };
 }
 
-export async function onRequestPost({ request, env }) {
-  const t0 = Date.now();
+export async function onRequestPost(context) {
+  const { request, env, waitUntil } = context;
+  const origin = request.headers.get('Origin') || '';
+  if (origin && !/^https:\/\/([a-z0-9-]+\.)?zhutu-star-atlas\.pages\.dev$|^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$|^chrome-extension:\/\//i.test(origin)) {
+    return jsonResp({ ok: false, code: 'FORBIDDEN_ORIGIN', msg: '非法来源域名' }, 403);
+  }
   let body = {};
   try {
     body = await request.json();
   } catch (_) {
     return jsonResp({ ok: false, code: 'BAD_JSON', msg: '请求体必须为 JSON' }, 400);
   }
+
+  // 1. 全局共享缓存优先拦截（KV -> Edge Cache；命中零 Token、零限流消耗、~30ms 返回）
+  const cachePolicy = await resolveSharedCachePolicy(body);
+  if (cachePolicy) {
+    const hit = await sharedCacheGet(env, cachePolicy.key);
+    if (hit && hit.data) {
+      return new Response(JSON.stringify({ ...hit.data, cached: true, cacheSrc: hit.src }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json; charset=utf-8', 'X-Atlas-Cache': hit.src, ...CORS_HEADERS }
+      });
+    }
+  }
+
+  // 2. 仅对未命中缓存且使用公共密钥的请求执行单 IP 限流防刷
+  const rl = await checkRateLimit(request, env, Boolean(body.apiKey));
+  if (!rl.ok) {
+    return jsonResp({ ok: false, code: 'RATE_LIMITED', msg: '请求过于频繁，请稍候 1–2 分钟后再试（或在设置中填写个人 API Key 免限流）' }, 429);
+  }
+
+  const resp = await handleAiPost(body, env, waitUntil);
+  if (cachePolicy && resp && resp.status === 200) {
+    try {
+      const cloned = resp.clone();
+      const parsed = await cloned.json().catch(() => null);
+      if (parsed && parsed.ok) {
+        sharedCachePut(env, waitUntil, cachePolicy.key, parsed, cachePolicy.ttl);
+      }
+    } catch (_) {}
+  }
+  return resp;
+}
+
+async function handleAiPost(body, env, waitUntil) {
+  const t0 = Date.now();
 
   const engineCtx = resolveEngineConfig(env, body.apiKey);
   if (!engineCtx.qwenKey && !engineCtx.geminiKey) {

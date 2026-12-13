@@ -271,7 +271,7 @@ const StarCompanion = (() => {
         mood: 'excited',
         sticky: true,
         actions: [
-          { label: '✦ 60秒模拟点亮', primary: true, onClick: () => typeof StarTutorial !== 'undefined' && StarTutorial.start() },
+          { label: '✦ 60秒模拟点亮', primary: true, onClick: () => LazyMod.startTutorial() },
           { label: '我自己先逛逛', onClick: () => {} }
         ]
       });
@@ -334,6 +334,11 @@ const StarCompanion = (() => {
   }
 
   async function askCompanion(msg) {
+    const q = String(msg || '').trim();
+    // 高频核心玩法 FAQ 本地 0ms / 0 Token 秒答，避免无意义大模型消耗
+    if (/^(怎么|如何)?(抽卡|定制池|三步|筹划|游记|小红书|导|换宿|定稿|图纸|导出|点亮|战报|当季|炫彩)/.test(q) || /怎么抽卡|三步筹划|怎么搜游记|怎么定稿|怎么旅途打卡/.test(q)) {
+      return buildLocalSmartReply(q);
+    }
     const d = getDiagnosis();
     const context = `行者：${d.st.profile.name}，出发地：${d.st.profile.originCity}，已点亮${d.st.litCount}城，在途${d.s.activeSlots.length}席，当前${d.month}月。`;
     const userKey = (() => { try { return localStorage.getItem('zhutu_user_gemini_key_v1') || ''; } catch (_) { return ''; } })();
@@ -432,7 +437,7 @@ const StarCompanion = (() => {
       ov.querySelector('#cs-x').onclick = close;
       ov.querySelector('#cs-tut').onclick = () => {
         close();
-        if (typeof StarTutorial !== 'undefined') StarTutorial.start();
+        LazyMod.startTutorial();
       };
       ov.querySelector('#cs-intro').onclick = () => {
         close();
