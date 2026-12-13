@@ -2830,17 +2830,27 @@ const CastWorkspace = (() => {
           const t0 = performance.now();
           const deck = Array.isArray(ws.placeDeck) ? ws.placeDeck : [];
           if (!deck.length) return showToast('地点池为空，请先在第二步添加意向地点');
+          const cleanNm = s => String(s || '').replace(/（[^）]*）|\([^)]*\)/g, '').trim();
           const assignedSet = new Set();
-          if (isJMode) (ws.jSchedule || []).forEach(r => assignedSet.add(String(r.title || '').trim()));
-          else (ws.dayItems || []).forEach(d => (d.anchors || []).forEach(a => assignedSet.add(String(a || '').trim())));
-          const cands = deck.filter(p => p && p.name && !assignedSet.has(String(p.name).trim()));
-          if (!cands.length) return showToast('地点池中的地点均已排入日程');
+          if (curIsJ) (ws.jSchedule || []).forEach(r => assignedSet.add(cleanNm(r.title)));
+          else (ws.dayItems || []).forEach(d => (d.anchors || []).forEach(a => assignedSet.add(cleanNm(a))));
+
+          let cands = deck.filter(p => p && p.name && !assignedSet.has(cleanNm(p.name)));
+          let isReopt = false;
+          if (!cands.length) {
+            // 若地点池已全部排入，则对当前所有地点做一次全量地理重排优化
+            cands = deck.filter(p => p && p.name);
+            if (!cands.length) return showToast('暂无可排布地点');
+            isReopt = true;
+            ws.dayItems = ensureDayItems(card, { ...ws, dayItems: [] });
+            ws.jSchedule = [];
+          }
 
           const days = Math.max(1, Number(ws.days) || 1);
           const gCache = ws.geoCache || {};
           const getPt = p => {
             if (Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng))) return [Number(p.lat), Number(p.lng)];
-            const hit = gCache[p.name];
+            const hit = gCache[p.name] || gCache[cleanNm(p.name)];
             if (hit && Number.isFinite(Number(hit.lat)) && Number.isFinite(Number(hit.lng))) return [Number(hit.lat), Number(hit.lng)];
             return [Number(card.lat) || 0, Number(card.lng) || 0];
           };
@@ -2910,21 +2920,22 @@ const CastWorkspace = (() => {
             cur = nextIdx;
           }
 
-          // 优先填入当前较空的天数
+          // 优先填入当前较空的天数，并展开每日卡片让结果立刻可见
           const dayLoads = Array.from({ length: days }, (_, i) => ({
             day: i + 1,
-            cnt: isJMode ? (ws.jSchedule || []).filter(r => Number(r.day) === i + 1).length : ((ws.dayItems[i] && ws.dayItems[i].anchors) || []).length
+            cnt: curIsJ ? (ws.jSchedule || []).filter(r => Number(r.day) === i + 1).length : ((ws.dayItems[i] && ws.dayItems[i].anchors) || []).length
           })).sort((a, b) => a.cnt - b.cnt || a.day - b.day);
           const targetDays = dayLoads.slice(0, orderedDays.length).map(x => x.day).sort((a, b) => a - b);
 
           orderedDays.forEach((arr, idx) => {
             const dn = targetDays[idx] || Math.min(days, idx + 1);
             arr.forEach(nd => addPlaceToDay(ws, nd.p, dn));
+            collapsedDays[dn] = false;
           });
           const ms = (performance.now() - t0).toFixed(1);
           persist(); render(false, true);
           if (activeMapCtrl) activeMapCtrl.refreshData();
-          showToast(`⚡ 本地地理聚类初排完成（${cands.length} 处 → ${orderedDays.length} 天 · 耗时 ${ms}ms · 0 Token）`);
+          showToast(`⚡ ${isReopt ? '已重新按地理顺路重排' : '本地地理聚类排程完成'}（${cands.length} 处 → ${orderedDays.length} 天 · ${ms}ms · 0 Token）`);
         };
       }
       const toggleAllDaysBtn = ov.querySelector('#ws-toggle-all-days');
