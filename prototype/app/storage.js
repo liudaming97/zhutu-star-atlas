@@ -292,8 +292,11 @@ const StorageAdapter = (() => {
     },
     write(obj, immediate = false) {
       pendingObj = obj;
-      if (immediate) return flushNow();
-      if (!flushTimer) flushTimer = setTimeout(flushNow, 120);
+      if (immediate) flushNow();
+      else if (!flushTimer) flushTimer = setTimeout(flushNow, 120);
+      if (typeof CloudSync !== 'undefined' && CloudSync.isEnabled()) {
+        CloudSync.schedulePush(obj);
+      }
     },
     flush: flushNow,
     clear() {
@@ -301,5 +304,138 @@ const StorageAdapter = (() => {
       if (flushTimer) { clearTimeout(flushTimer); flushTimer = 0; }
       try { localStorage.removeItem(KEY); } catch {}
     }
+  };
+})();
+
+/* Phase 2-A：Cloudflare D1 云端静默同步引擎（Local-First · 乐观锁防冲突 · 跨设备 12 位同步码） */
+const CloudSync = (() => {
+  const CODE_KEY = 'zhutu_sync_code_v1';
+  const REV_KEY = 'zhutu_sync_rev_v1';
+  const AT_KEY = 'zhutu_sync_at_v1';
+  let pushTimer = 0;
+  let pendingData = null;
+  let lastHash = '';
+  let syncing = false;
+
+  function getCode() {
+    try { return localStorage.getItem(CODE_KEY) || ''; } catch { return ''; }
+  }
+  function setCode(code) {
+    const clean = String(code || '').trim().toUpperCase();
+    try {
+      if (clean) localStorage.setItem(CODE_KEY, clean);
+      else { localStorage.removeItem(CODE_KEY); localStorage.removeItem(REV_KEY); localStorage.removeItem(AT_KEY); }
+    } catch {}
+    return clean;
+  }
+  function getRev() {
+    try { return Number(localStorage.getItem(REV_KEY)) || 0; } catch { return 0; }
+  }
+  function setMeta(rev, at) {
+    try {
+      localStorage.setItem(REV_KEY, String(rev || 0));
+      localStorage.setItem(AT_KEY, String(at || Date.now()));
+    } catch {}
+  }
+  function getLastAt() {
+    try { return Number(localStorage.getItem(AT_KEY)) || 0; } catch { return 0; }
+  }
+  function generateCode() {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    const arr = new Uint8Array(12);
+    if (window.crypto && crypto.getRandomValues) crypto.getRandomValues(arr);
+    else for (let i = 0; i < 12; i++) arr[i] = Math.floor(Math.random() * 256);
+    const s = Array.from(arr, b => chars[b % chars.length]).join('');
+    return `ZT-${s.slice(0, 4)}-${s.slice(4, 8)}-${s.slice(8, 12)}`;
+  }
+  function deviceHint() {
+    const ua = navigator.userAgent || '';
+    if (/iPhone|iPad/i.test(ua)) return 'iOS';
+    if (/Android/i.test(ua)) return 'Android';
+    if (/Mac/i.test(ua)) return 'macOS';
+    return 'Desktop';
+  }
+  function quickHash(str) {
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return (h >>> 0).toString(36);
+  }
+
+  async function apiCall(payload) {
+    const r = await fetch('/api/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const j = await r.json().catch(() => ({ ok: false, msg: `HTTP ${r.status}` }));
+    return { status: r.status, ...j };
+  }
+
+  async function pushNow(dataObj, { force = false, silent = false } = {}) {
+    const code = getCode();
+    if (!code || !dataObj || syncing) return { ok: false, skipped: true };
+    const raw = JSON.stringify(dataObj);
+    const h = quickHash(raw);
+    if (!force && h === lastHash && getRev() > 0) return { ok: true, unchanged: true, rev: getRev() };
+    syncing = true;
+    try {
+      const res = await apiCall({ action: 'push', syncCode: code, baseRev: getRev(), force, deviceHint: deviceHint(), data: dataObj });
+      if (res.ok) {
+        lastHash = h;
+        setMeta(res.rev, res.updatedAt);
+        return res;
+      }
+      if (res.code === 'CONFLICT' && !silent && typeof showToast === 'function') {
+        showToast(`云端已有更新版本 (v${res.serverRev})，可在设置中拉取合并`, 3200);
+      }
+      return res;
+    } catch (e) {
+      return { ok: false, msg: (e && e.message) || '网络异常' };
+    } finally {
+      syncing = false;
+    }
+  }
+
+  async function pullNow(codeOverride = '') {
+    const code = String(codeOverride || getCode()).trim().toUpperCase();
+    if (!code) return { ok: false, msg: '请先输入同步码' };
+    try {
+      const res = await apiCall({ action: 'pull', syncCode: code });
+      if (res.ok && res.found && res.data) {
+        setCode(code);
+        setMeta(res.rev, res.updatedAt);
+        lastHash = quickHash(JSON.stringify(res.data));
+      }
+      return res;
+    } catch (e) {
+      return { ok: false, msg: (e && e.message) || '拉取失败' };
+    }
+  }
+
+  function schedulePush(dataObj) {
+    pendingData = dataObj;
+    if (pushTimer) clearTimeout(pushTimer);
+    pushTimer = setTimeout(() => {
+      pushTimer = 0;
+      if (pendingData) pushNow(pendingData, { silent: true });
+    }, 2500);
+  }
+
+  async function bootSyncCheck(onCloudNewer) {
+    const code = getCode();
+    if (!code || !navigator.onLine) return;
+    try {
+      const st = await apiCall({ action: 'status', syncCode: code });
+      if (st.ok && st.found && st.rev > getRev()) {
+        const pulled = await pullNow(code);
+        if (pulled.ok && pulled.data && typeof onCloudNewer === 'function') onCloudNewer(pulled.data, pulled.rev);
+      }
+    } catch (_) {}
+  }
+
+  return {
+    isEnabled: () => Boolean(getCode()),
+    getCode, setCode, getRev, getLastAt, generateCode,
+    pushNow, pullNow, schedulePush, bootSyncCheck
   };
 })();

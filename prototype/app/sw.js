@@ -18,6 +18,8 @@ const CORE_SHELL = [
   './mobile.css',
   './db.js',
   './art-synth.js',
+  './region-adapter.js',
+  './modal-manager.js',
   './storage.js',
   './engine.js',
   './modals.js',

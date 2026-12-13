@@ -1148,9 +1148,12 @@ const CastWorkspace = (() => {
       </div>`;
   }
 
-  function render(resetScroll = false, preserveMap = false) {
+  let lastMapReadyMode = null;
+
+  function render(resetScroll = false, preserveMap = true) {
       let liveMapNode = null;
-      if (preserveMap && activeMapCtrl) {
+      const wantKeep = preserveMap && activeMapCtrl && lastMapReadyMode === readyMode && !editingSetup;
+      if (wantKeep) {
         liveMapNode = ov.querySelector('#ws-route-map-host');
         if (liveMapNode) liveMapNode.remove();
       } else {
@@ -1895,11 +1898,14 @@ const CastWorkspace = (() => {
 
       const scrollPane = ov.querySelector('.ws-scroll-pane');
       const mapHost = ov.querySelector('#ws-route-map-host');
-      if (preserveMap && liveMapNode && mapHost && activeMapCtrl) {
+      if (wantKeep && liveMapNode && mapHost && activeMapCtrl) {
         mapHost.replaceWith(liveMapNode);
         if (typeof activeMapCtrl.refreshData === 'function') activeMapCtrl.refreshData();
-      } else if (mapHost && typeof RouteMap !== 'undefined') {
-        activeMapCtrl = RouteMap.mount(mapHost, {
+      } else {
+        if (liveMapNode) destroyMap();
+        if (mapHost && typeof RouteMap !== 'undefined') {
+          lastMapReadyMode = readyMode;
+          activeMapCtrl = RouteMap.mount(mapHost, {
           card, ws, isJMode: curIsJ,
           showDeck: !readyMode,
           onPersist: () => persist(),
@@ -2014,6 +2020,7 @@ const CastWorkspace = (() => {
             }
           } : null
         });
+        }
       }
       ov.querySelectorAll('[data-native-nav]').forEach(a => {
         a.onclick = ev => {
@@ -2209,7 +2216,17 @@ const CastWorkspace = (() => {
           if (nowAllReady && !prevReady) showReadyBanner = true;
           else if (!nowAllReady) { showReadyBanner = false; ws.readyToDepart = false; }
           persist();
-          render();
+          // 局部 DOM 热更新（<0.3ms，免整树 innerHTML 重排），仅在全部完成态切换时刷新横幅
+          if (nowAllReady === prevReady) {
+            const row = cb.closest('.ws-ms-row');
+            if (row) row.classList.toggle('is-done', cb.checked);
+            const curDone = ws.milestones.filter(m => m.done).length;
+            const curPct = Math.round(((curDone + lockedDaysCnt) / Math.max(1, ws.milestones.length + ws.days)) * 100);
+            const bar = ov.querySelector('.ws-prog-bar i');
+            if (bar) bar.style.width = `${curPct}%`;
+            return;
+          }
+          render(false, true);
         };
       });
       ov.querySelectorAll('[data-ms-owner]').forEach(sel => {

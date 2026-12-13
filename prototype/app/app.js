@@ -1348,6 +1348,28 @@ function openSettingsDrawer() {
       </div>
     </div>
     <div class="drawer-row">
+      <span>☁ 星图云端同步（Cloudflare D1 · 换手机/清缓存零丢档）</span>
+      ${(() => {
+        const sc = typeof CloudSync !== 'undefined' ? CloudSync.getCode() : '';
+        const rev = typeof CloudSync !== 'undefined' ? CloudSync.getRev() : 0;
+        const lastAt = typeof CloudSync !== 'undefined' ? CloudSync.getLastAt() : 0;
+        const tsTxt = lastAt ? new Date(lastAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) : '未同步';
+        return sc ? `
+          <div style="font-size:12.5px;color:#9cf5df;margin:4px 0">同步码：<strong style="letter-spacing:.06em;color:#ffe59e">${sc}</strong>（v${rev} · ${tsTxt}）</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">
+            <button type="button" class="seg-pill on" id="st-sync-copy">📋 复制同步码</button>
+            <button type="button" class="seg-pill" id="st-sync-push">⬆ 立即上传</button>
+            <button type="button" class="seg-pill" id="st-sync-pull">⬇ 拉取云端</button>
+            <button type="button" class="seg-pill" id="st-sync-unbind">解绑</button>
+          </div>` : `
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;align-items:center">
+            <button type="button" class="seg-pill on" id="st-sync-enable">☁ 一键开启云同步</button>
+            <input type="text" id="st-sync-code-inp" class="arc-input" placeholder="输入已有同步码恢复" style="width:158px;padding:5px 8px;font-size:12px"/>
+            <button type="button" class="seg-pill" id="st-sync-restore">恢复</button>
+          </div>`;
+      })()}
+    </div>
+    <div class="drawer-row">
       <span>地图羊皮纸地形风格与源（国内无代理推荐「国内极速」）</span>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">
         <button class="seg-pill ${curMapStyle==='physical'?'on':''}" data-ms="physical">古羊皮自然地貌</button>
@@ -1376,6 +1398,55 @@ function openSettingsDrawer() {
   `, ov => {
     ov.querySelector('#st-back').onclick = () => ov.remove();
     ov.querySelector('#st-packs').onclick = () => { ov.remove(); openPackWorkshopModal(renderApp); };
+    const syncEnable = ov.querySelector('#st-sync-enable');
+    if (syncEnable) syncEnable.onclick = async () => {
+      if (typeof CloudSync === 'undefined') return;
+      const code = CloudSync.generateCode();
+      CloudSync.setCode(code);
+      showToast('⏳ 正在上传存档至 Cloudflare D1…');
+      const r = await CloudSync.pushNow(AtlasEngine.getState(), { force: true });
+      if (r.ok) {
+        try { await navigator.clipboard.writeText(code); } catch (_) {}
+        showToast(`☁ 云同步已开启（同步码 ${code} 已复制）`, 3600);
+        openSettingsDrawer();
+      } else {
+        CloudSync.setCode('');
+        showToast(`云同步开启失败：${r.msg || '请稍后重试'}`, 3000);
+      }
+    };
+    const syncRestore = ov.querySelector('#st-sync-restore');
+    if (syncRestore) syncRestore.onclick = async () => {
+      const inp = ov.querySelector('#st-sync-code-inp');
+      const code = inp ? inp.value.trim() : '';
+      if (!code) return showToast('请先输入同步码');
+      const r = await CloudSync.pullNow(code);
+      if (r.ok && r.found && r.data) {
+        const res = AtlasEngine.importSaveJSON(JSON.stringify({ app: 'zhu_tu_atlas', version: 2, data: r.data }));
+        if (res.ok) { ov.remove(); renderApp(); showToast(`☁ 已从云端恢复存档（v${r.rev} · 已点亮 ${res.litCount} 城）`, 3200); }
+        else showToast(res.msg || '恢复失败');
+      } else showToast(r.found === false ? '未找到该同步码对应的云端存档' : (r.msg || '拉取失败'));
+    };
+    const syncCopy = ov.querySelector('#st-sync-copy');
+    if (syncCopy) syncCopy.onclick = async () => {
+      try { await navigator.clipboard.writeText(CloudSync.getCode()); showToast('已复制同步码，在新设备输入即可恢复'); }
+      catch (_) { showToast(`同步码：${CloudSync.getCode()}`); }
+    };
+    const syncPush = ov.querySelector('#st-sync-push');
+    if (syncPush) syncPush.onclick = async () => {
+      const r = await CloudSync.pushNow(AtlasEngine.getState(), { force: true });
+      if (r.ok) { showToast(`☁ 已上传至云端（v${r.rev} · ${r.sizeKB || 0}KB）`); openSettingsDrawer(); }
+      else showToast(`上传失败：${r.msg || '网络异常'}`);
+    };
+    const syncPull = ov.querySelector('#st-sync-pull');
+    if (syncPull) syncPull.onclick = async () => {
+      const r = await CloudSync.pullNow();
+      if (r.ok && r.found && r.data) {
+        const res = AtlasEngine.importSaveJSON(JSON.stringify({ app: 'zhu_tu_atlas', version: 2, data: r.data }));
+        if (res.ok) { ov.remove(); renderApp(); showToast(`☁ 已同步云端最新存档（v${r.rev}）`); }
+      } else showToast(r.msg || '云端暂无存档');
+    };
+    const syncUnbind = ov.querySelector('#st-sync-unbind');
+    if (syncUnbind) syncUnbind.onclick = () => { CloudSync.setCode(''); showToast('已解除本机云同步绑定（本地数据保留）'); openSettingsDrawer(); };
     ov.querySelector('#st-export').onclick = async () => {
       const json = AtlasEngine.exportSaveJSONAsync ? await AtlasEngine.exportSaveJSONAsync() : AtlasEngine.exportSaveJSON();
       const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
@@ -1655,6 +1726,15 @@ if (typeof PhotoVault !== 'undefined') {
   });
 } else if (typeof window.dismissZhutuSplash === 'function') {
   window.dismissZhutuSplash(false);
+}
+if (typeof CloudSync !== 'undefined' && CloudSync.isEnabled()) {
+  CloudSync.bootSyncCheck((cloudData, rev) => {
+    const res = AtlasEngine.importSaveJSON(JSON.stringify({ app: 'zhu_tu_atlas', version: 2, data: cloudData }));
+    if (res && res.ok) {
+      renderApp();
+      showToast(`☁ 已静默同步云端最新存档（v${rev}）`, 2200);
+    }
+  });
 }
 if (!AtlasEngine.getState().profile.initialized) {
   openOnboardingModal(() => {

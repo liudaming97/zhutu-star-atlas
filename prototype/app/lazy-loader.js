@@ -30,14 +30,38 @@ const LazyMod = (() => {
     return p;
   }
 
+  const cityPoolLoaded = new Set();
+  async function loadCityPool(cardId) {
+    if (!cardId) return false;
+    window.ATLAS_PLACE_POOLS = window.ATLAS_PLACE_POOLS || {};
+    if (window.ATLAS_PLACE_POOLS[cardId] || cityPoolLoaded.has(cardId)) return true;
+    cityPoolLoaded.add(cardId);
+    try {
+      const r = await fetch(`./packs/cities/${encodeURIComponent(cardId)}.json`);
+      if (r.ok) {
+        const arr = await r.json();
+        if (Array.isArray(arr)) {
+          window.ATLAS_PLACE_POOLS[cardId] = arr;
+          return true;
+        }
+      }
+    } catch (_) {}
+    // 本地双开 file:// 或未分片环境自动回退整包 place-pools.js
+    if (Object.keys(window.ATLAS_PLACE_POOLS).length === 0) {
+      try { await loadScript('./place-pools.js'); } catch (_) {}
+    }
+    return Boolean(window.ATLAS_PLACE_POOLS[cardId]);
+  }
+
   let wsPromise = null;
-  function ensureWorkspace() {
-    if (typeof CastWorkspace !== 'undefined') return Promise.resolve(true);
-    if (wsPromise) return wsPromise;
+  function ensureWorkspace(cardId = '') {
+    const cityJob = cardId ? loadCityPool(cardId) : Promise.resolve(true);
+    if (typeof CastWorkspace !== 'undefined') return cityJob.then(() => true);
+    if (wsPromise) return Promise.all([wsPromise, cityJob]).then(() => true);
     wsPromise = (async () => {
       loadCSS('./workspace.css');
       await Promise.all([
-        loadScript('./place-pools.js'),
+        cityJob,
         loadScript('./itinerary.js'),
         loadScript('./route-map.js')
       ]);
@@ -103,14 +127,14 @@ const LazyMod = (() => {
     });
   }
 
-  // 接管全局 openAppPlanner：点击进入工作台时自动按需加载（首屏省去 867 KB）
+  // 接管全局 openAppPlanner：点击进入工作台时仅拉取该城 1.5KB 分片池 + 工作台核心（免解析 269KB 全量池）
   window.openAppPlanner = function (card, onSaved = null) {
     if (!card) return;
-    if (typeof CastWorkspace !== 'undefined') {
+    if (typeof CastWorkspace !== 'undefined' && window.ATLAS_PLACE_POOLS && window.ATLAS_PLACE_POOLS[card.id]) {
       return CastWorkspace.open(card, onSaved);
     }
     withLoading(async () => {
-      await ensureWorkspace();
+      await ensureWorkspace(card.id);
       if (typeof CastWorkspace !== 'undefined') CastWorkspace.open(card, onSaved);
     }, '⏳ 正在展开行前工作台…');
   };
@@ -170,7 +194,7 @@ const LazyMod = (() => {
   window.addEventListener('load', loadOptionalFontsIdle, { once: true });
 
   return {
-    loadCSS, loadScript, ensureWorkspace, ensureAI, ensureTutorial,
+    loadCSS, loadScript, loadCityPool, ensureWorkspace, ensureAI, ensureTutorial,
     ensurePoster, ensureBinder, ensureCustomFootprint,
     openPostcard, openReport, openBinder, openCustomFootprint, startTutorial
   };
