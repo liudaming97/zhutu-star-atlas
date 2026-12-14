@@ -49,6 +49,8 @@ const BOOT_JS = [
   'prototype/app/card-view.js',
   'prototype/app/cast-ceremony.js',
   'prototype/app/companion.js',
+  // [BETA-ONLY] 打包原生 App 时移除此行即可 0 残留精简内测反馈入口
+  'prototype/app/beta-feedback.js',
   'prototype/app/app.js'
 ];
 

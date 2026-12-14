@@ -1,5 +1,5 @@
 /* 《铸途星图》PWA 离线缓存 Service Worker（Phase 1-A：代码壳与媒体缓存永久解耦 + SWR 秒开） */
-const SHELL_CACHE = 'zhutu-shell-v7-02';
+const SHELL_CACHE = 'zhutu-shell-v7-03';
 const ASSET_CACHE = 'zhutu-media-v1'; // 独立持久媒体库：代码升级永不清空 283 张卡面与地图瓦片！
 
 const CORE_SHELL = [
@@ -33,6 +33,7 @@ const CORE_SHELL = [
   './card-view.js',
   './profile-modals.js',
   './companion.js',
+  './beta-feedback.js',
   './app.js',
   './icons/icon-192.png',
   './icons/favicon.ico'

@@ -16,3 +16,4 @@ Thumbs.db
 .env
 *.key
 .warm_cursor.json
+feedback_inbox/

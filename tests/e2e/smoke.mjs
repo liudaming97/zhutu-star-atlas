@@ -104,6 +104,17 @@ async function runViewport(browser, vp) {
     return { ok: ancCount > 0, clickMs, ancCount };
   });
 
+  // 检验内测反馈入口正常挂载且弹窗可识别当前页面环节
+  const feedbackUiOk = await page.evaluate(() => {
+    const fab = document.getElementById('zhutu-fb-fab');
+    if (!fab) return false;
+    fab.click();
+    const modal = document.getElementById('zhutu-fb-modal');
+    const stageVal = modal && modal.querySelector('#zfb-stage') && modal.querySelector('#zfb-stage').value;
+    if (modal) modal.remove();
+    return Boolean(modal && stageVal);
+  });
+
   // 检验设置抽屉含云同步 UI
   const syncUiOk = await page.evaluate(() => {
     if (typeof openSettingsDrawer !== 'function') return false;
@@ -122,6 +133,7 @@ async function runViewport(browser, vp) {
     bootInfo.cardsCount === 283 &&
     bootInfo.hasCloudSync &&
     bootInfo.hasRegionAdapter &&
+    feedbackUiOk &&
     syncUiOk &&
     wsCheck.ok;
 
@@ -136,6 +148,7 @@ async function runViewport(browser, vp) {
     wsChunkHit,
     cityShardHit,
     wsCluster: wsCheck,
+    feedbackUiOk,
     syncUiOk,
     pageErrors,
     badSameOrigin
