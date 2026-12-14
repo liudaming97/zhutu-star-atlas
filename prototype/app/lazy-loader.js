@@ -58,7 +58,13 @@ const LazyMod = (() => {
     const cityJob = cardId ? loadCityPool(cardId) : Promise.resolve(true);
     if (typeof CastWorkspace !== 'undefined') return cityJob.then(() => true);
     if (wsPromise) return Promise.all([wsPromise, cityJob]).then(() => true);
+    const chunks = (typeof window !== 'undefined' && window.__ZHUTU_CHUNKS__) || null;
     wsPromise = (async () => {
+      if (chunks && chunks.workspaceJs) {
+        loadCSS(chunks.workspaceCss || './workspace.css');
+        await Promise.all([cityJob, loadScript(chunks.workspaceJs)]);
+        return true;
+      }
       loadCSS('./workspace.css');
       await Promise.all([
         cityJob,

@@ -1,6 +1,7 @@
 # 原始无损备份与构建产物（避免仓库臃肿，Cloudflare Pages 自动由 scripts/build_web_dist.py 构建）
 prototype/assets_raw/
 dist/
+node_modules/
 *.zip
 
 # 已淘汰的早期占位贴图

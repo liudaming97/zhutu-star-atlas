@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 import shutil
+import subprocess
 
 DIST = 'dist'
 V2_NEEDED = {'cards.css', 'planner.css', 'ornaments.js', 'bleed.js'}
@@ -65,7 +66,39 @@ def split_city_pools() -> int:
     return n
 
 
+def try_vite_build() -> bool:
+    if os.environ.get('ZHUTU_NO_VITE') == '1':
+        return False
+    if not (os.path.isfile('package.json') and os.path.isfile('vite.config.ts')):
+        return False
+    pm = shutil.which('npm') or shutil.which('pnpm')
+    if not pm:
+        return False
+    pm_name = os.path.basename(pm).lower()
+    if not os.path.isdir('node_modules'):
+        install_cmd = [pm, 'install', '--no-frozen-lockfile'] if 'pnpm' in pm_name else [pm, 'install', '--no-audit', '--no-fund']
+        print(f'[build_web_dist] Installing Node deps via {pm_name}...', flush=True)
+        r_in = subprocess.run(install_cmd)
+        if r_in.returncode != 0:
+            print('[build_web_dist] Node install failed, falling back to Python static build', flush=True)
+            return False
+    build_cmd = [pm, 'run', 'build']
+    print(f'[build_web_dist] Running Vite + Preact + TS + Workbox build via {pm_name}...', flush=True)
+    r_b = subprocess.run(build_cmd)
+    if r_b.returncode == 0 and os.path.isfile(os.path.join(DIST, 'index.html')):
+        total_bytes = sum(
+            os.path.getsize(os.path.join(r, fn))
+            for r, _, fns in os.walk(DIST) for fn in fns
+        )
+        print(f'BUILT {DIST}/ via Vite+Workbox: {total_bytes / 1048576:.2f} MB', flush=True)
+        return True
+    print('[build_web_dist] Vite build failed, falling back to Python static build', flush=True)
+    return False
+
+
 def main():
+    if try_vite_build():
+        return
     os.makedirs(os.path.join(DIST, 'v2-showcase'), exist_ok=True)
     os.makedirs(os.path.join(DIST, 'assets'), exist_ok=True)
     os.makedirs(os.path.join(DIST, 'icons'), exist_ok=True)
