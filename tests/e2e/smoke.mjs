@@ -78,15 +78,18 @@ async function runViewport(browser, vp) {
     for (let i = 0; i < 40; i++) {
       await new Promise(r => setTimeout(r, 150));
       const ov = document.getElementById('cast-workspace-overlay');
-      if (ov && ov.querySelector('.ws-step-banner')) {
-        // 如停在首次确认页，点确认进入排程页
-        const goBtn = ov.querySelector('#ws-confirm-setup');
-        if (goBtn) {
-          goBtn.click();
-          await new Promise(r => setTimeout(r, 250));
-        }
-        break;
+      if (!ov) continue;
+      const goBtn = ov.querySelector('#ws-confirm-setup');
+      if (goBtn) {
+        goBtn.click();
+        await new Promise(r => setTimeout(r, 250));
       }
+      const routeTab = ov.querySelector('[data-ws-tab="route"]');
+      if (routeTab && !ov.querySelector('#ws-local-cluster-btn')) {
+        routeTab.click();
+        await new Promise(r => setTimeout(r, 200));
+      }
+      if (ov.querySelector('#ws-local-cluster-btn')) break;
     }
     const ov = document.getElementById('cast-workspace-overlay');
     if (!ov) return { ok: false, reason: 'workspace did not open' };
