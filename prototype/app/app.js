@@ -776,6 +776,11 @@ function renderActiveVault(root) {
                ${sec.sub ? `<p>${sec.sub}</p>` : ''}
              </header>
              <div class="grand-cards-row">${sec.items.map(renderSlotCard).join('')}</div>
+             ${sec.items.length > 1 ? `
+               <div class="mobile-swipe-dots" data-vault-dots>
+                 ${sec.items.map((_, i) => `<button type="button" class="ms-dot ${i === 0 ? 'on' : ''}" data-dot="${i}" aria-label="第 ${i + 1} 张"></button>`).join('')}
+               </div>
+               <div class="mobile-swipe-hint">← 左右滑动切换 ${sec.items.length} 张契约卡 →</div>` : ''}
            </section>`).join('')}
        </div>`;
 
@@ -823,6 +828,33 @@ function renderActiveVault(root) {
     });
   });
   root.querySelectorAll('[data-more]').forEach(b => b.onclick = () => openSlotMoreDrawer(b.dataset.more));
+
+  // 手机端：为每个有多张契约卡的分殿绑定横滑圆点指示器与点击居中切换
+  root.querySelectorAll('.vault-altar-frame').forEach(secEl => {
+    const row = secEl.querySelector('.grand-cards-row');
+    const dots = [...secEl.querySelectorAll('[data-vault-dots] .ms-dot')];
+    if (!row || !dots.length) return;
+    const slots = [...row.querySelectorAll('.grand-slot')];
+    dots.forEach((d, idx) => {
+      d.onclick = () => {
+        if (slots[idx]) slots[idx].scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+      };
+    });
+    let rafId = 0;
+    row.addEventListener('scroll', () => {
+      if (rafId) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
+        const center = row.scrollLeft + row.clientWidth / 2;
+        let best = 0, minD = Infinity;
+        slots.forEach((sl, i) => {
+          const d = Math.abs(sl.offsetLeft + sl.offsetWidth / 2 - center);
+          if (d < minD) { minD = d; best = i; }
+        });
+        dots.forEach((dot, i) => dot.classList.toggle('on', i === best));
+      });
+    }, { passive: true });
+  });
 }
 
 /* ==================== 4. 纯净典藏画廊（无小按钮污染，满画幅大卡列阵） ==================== */
@@ -952,8 +984,17 @@ function renderAtlasGallery(root) {
       ? { label: '▦ 精览小图', nextHint: '点击切换为「足迹地图」' }
       : { label: '✦ 展柜大卡', nextHint: '点击切换为「精览小图」' });
 
+  const SORT_OPTS = [
+    { key: 'lit_desc', label: '↓ 最新点亮' },
+    { key: 'lit_asc',  label: '↑ 最早点亮' },
+    { key: 'tier_desc', label: '◆ 按品级' },
+    { key: 'stars_desc', label: '★ 按星级' },
+    { key: 'region',   label: '◎ 按大区' }
+  ];
+  const curSortOpt = SORT_OPTS.find(x => x.key === sortKey) || SORT_OPTS[0];
+
   root.innerHTML = `
-    <header class="sub-topbar">
+    <header class="sub-topbar atlas-topbar">
       <button class="craft-btn back-btn" id="btn-back">← 返回地图</button>
       <div class="sub-title-center">
         <h2 class="serif" style="${isMapMode ? 'color:#2b1808;text-shadow:0 1px 0 rgba(255,248,226,.85)' : ''}">收藏 · ${isMapMode ? '足迹照片地图' : '星图典藏'}</h2>
@@ -964,13 +1005,9 @@ function renderAtlasGallery(root) {
           <span>${modeMeta.label}</span><span class="mc-loop">↻</span>
         </button>
         ${!isMapMode ? `
-          <select class="atlas-sort-sel" id="atlas-sort-sel" title="切换典藏排序方式">
-            <option value="lit_desc" ${sortKey==='lit_desc'?'selected':''}>↓ 最新点亮</option>
-            <option value="lit_asc" ${sortKey==='lit_asc'?'selected':''}>↑ 最早点亮</option>
-            <option value="tier_desc" ${sortKey==='tier_desc'?'selected':''}>◆ 按品级</option>
-            <option value="stars_desc" ${sortKey==='stars_desc'?'selected':''}>★ 按星级</option>
-            <option value="region" ${sortKey==='region'?'selected':''}>◎ 按大区</option>
-          </select>` : ''}
+          <button type="button" class="atlas-sort-sel atlas-sort-btn" id="atlas-sort-btn" title="切换典藏排序方式" aria-haspopup="listbox">
+            <span>${curSortOpt.label}</span><span class="asb-caret">▾</span>
+          </button>` : ''}
         ${!isMapMode ? `<button class="craft-round" id="btn-atlas-filter" title="筛选与搜索">${iconSpan('filter')}</button>` : ''}
         <button class="seg-pill" id="btn-atlas-sidebar" title="展开藏品工具侧栏（战报 / 展柜 / 自建足迹 / 勋章墙）">☰ 工具</button>
       </div>
@@ -994,8 +1031,37 @@ function renderAtlasGallery(root) {
     }
     goView('atlas');
   };
-  const sortSel = root.querySelector('#atlas-sort-sel');
-  if (sortSel) sortSel.onchange = () => { UI.atlasFilter.sort = sortSel.value; renderApp(); };
+  const sortBtn = root.querySelector('#atlas-sort-btn');
+  if (sortBtn) {
+    sortBtn.onclick = e => {
+      e.stopPropagation();
+      const oldMenu = document.getElementById('atlas-sort-menu');
+      if (oldMenu) { oldMenu.remove(); return; }
+      const rect = sortBtn.getBoundingClientRect();
+      const wrap = document.createElement('div');
+      wrap.id = 'atlas-sort-menu';
+      wrap.className = 'atlas-sort-backdrop';
+      const popLeft = Math.max(12, Math.min(rect.left, window.innerWidth - 184));
+      const popTop = Math.min(rect.bottom + 8, window.innerHeight - 250);
+      wrap.innerHTML = `
+        <div class="atlas-sort-popover" role="listbox" style="left:${popLeft}px;top:${popTop}px">
+          ${SORT_OPTS.map(opt => `
+            <button type="button" class="atlas-sort-opt ${opt.key === sortKey ? 'on' : ''}" data-sort-val="${opt.key}">
+              <span>${opt.label}</span>
+              ${opt.key === sortKey ? '<span class="aso-chk">✓</span>' : ''}
+            </button>`).join('')}
+        </div>`;
+      wrap.onclick = ev => { if (ev.target === wrap) wrap.remove(); };
+      wrap.querySelectorAll('[data-sort-val]').forEach(b => {
+        b.onclick = () => {
+          UI.atlasFilter.sort = b.dataset.sortVal;
+          wrap.remove();
+          renderApp();
+        };
+      });
+      document.body.appendChild(wrap);
+    };
+  }
   const af = root.querySelector('#btn-atlas-filter');
   if (af) af.onclick = openAtlasFilterDrawer;
   root.querySelector('#btn-atlas-sidebar').onclick = () => openAtlasToolsSidebar(showUnowned, isMapMode);

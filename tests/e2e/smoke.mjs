@@ -16,7 +16,8 @@ const BASE_URL = process.env.ZHUTU_BASE_URL || 'https://zhutu-star-atlas.pages.d
 const VIEWPORTS = [
   { name: 'Desktop-1440', width: 1440, height: 900, isMobile: false, hasTouch: false },
   { name: 'iPhone15-390', width: 390, height: 844, isMobile: true, hasTouch: true },
-  { name: 'Android-412',  width: 412, height: 915, isMobile: true, hasTouch: true }
+  { name: 'Android-412',  width: 412, height: 915, isMobile: true, hasTouch: true },
+  { name: 'Android-360',  width: 360, height: 708, isMobile: true, hasTouch: true }
 ];
 
 async function runViewport(browser, vp) {
@@ -70,7 +71,67 @@ async function runViewport(browser, vp) {
   });
   await page.waitForTimeout(400);
 
-  // 测量打开东京工作台（B04）并触发「⚡ 极速排程」
+  // 先于工作台加载前检验 5 项内测专项修复（证明非工作台样式已迁回首屏，未进工作台即零白底/零截断）
+  const betaFixes = await page.evaluate(async () => {
+    // 1. 在途浇筑（未开工作台前即应具备完整暗金样式，且不横向撑破整页）
+    if (typeof goView === 'function') goView('active');
+    await new Promise(r => setTimeout(r, 150));
+    const pill = document.querySelector('.vault-tier-pill');
+    const pillBg = pill ? getComputedStyle(pill).backgroundColor : '';
+    const pillStyled = Boolean(pill && !/239,\s*239,\s*239|255,\s*255,\s*255/.test(pillBg));
+    const vaultNoOverflow = document.documentElement.scrollWidth <= window.innerWidth + 2;
+
+    // 2. 星图典藏馆：视图按钮不截断 + 自定义暗金排序浮层
+    if (typeof goView === 'function') goView('atlas');
+    await new Promise(r => setTimeout(r, 150));
+    const modeBtn = document.getElementById('btn-mode-cycle');
+    const modeVisible = Boolean(modeBtn && modeBtn.getBoundingClientRect().left >= 0);
+    const sortBtn = document.getElementById('atlas-sort-btn');
+    let customSortOk = false;
+    if (sortBtn) {
+      sortBtn.click();
+      const pop = document.getElementById('atlas-sort-menu');
+      customSortOk = Boolean(pop && pop.querySelectorAll('.atlas-sort-opt').length === 5);
+      if (pop) pop.remove();
+    }
+
+    // 3. 卡片详情弹窗：顶栏按钮单行不折行
+    let detailTopOk = false;
+    const cards = AtlasEngine.getAllCards();
+    if (typeof openCardDetailModal === 'function' && cards.length > 2) {
+      openCardDetailModal(cards[0], cards.slice(0, 5));
+      await new Promise(r => setTimeout(r, 120));
+      const backBtn = document.getElementById('det-top-close');
+      const prevBtn = document.getElementById('det-prev');
+      detailTopOk = Boolean(backBtn && backBtn.getBoundingClientRect().height <= 46 && (!prevBtn || prevBtn.getBoundingClientRect().height <= 44));
+      const ov = document.getElementById('app-modal-overlay');
+      if (ov) ov.remove();
+    }
+
+    // 4. 追忆照片灯箱：图片绝不遮挡顶部标题与底部文字
+    let lightboxNoOverlap = false;
+    if (typeof openPhotoShowcaseLightbox === 'function' && cards.length) {
+      openPhotoShowcaseLightbox(cards[0], { logs: [{ date: '2026-05-01', personalNote: '建档追忆足迹测试' }] }, []);
+      await new Promise(r => setTimeout(r, 250));
+      const hd = document.querySelector('#photo-lightbox .photo-show-head');
+      const img = document.querySelector('#photo-lightbox .photo-show-img');
+      const nt = document.querySelector('#photo-lightbox .photo-show-note');
+      if (hd && img && nt) {
+        const hr = hd.getBoundingClientRect(), ir = img.getBoundingClientRect(), nr = nt.getBoundingClientRect();
+        lightboxNoOverlap = ir.top >= hr.bottom - 2 && ir.bottom <= nr.top + 2;
+      }
+      const lb = document.getElementById('photo-lightbox');
+      if (lb) lb.remove();
+    }
+
+    if (typeof goView === 'function') goView('home');
+    return {
+      ok: pillStyled && vaultNoOverflow && modeVisible && customSortOk && detailTopOk && lightboxNoOverlap,
+      pillStyled, vaultNoOverflow, modeVisible, customSortOk, detailTopOk, lightboxNoOverlap
+    };
+  });
+
+  // 测量打开东京工作台（B04）并触发「⚡ 极速排程」+ 校验步标精简
   const wsCheck = await page.evaluate(async () => {
     const card = AtlasEngine.getCard('B04');
     if (!card) return { ok: false, reason: 'no B04' };
@@ -100,8 +161,11 @@ async function runViewport(browser, vp) {
     const clickMs = +(performance.now() - tC).toFixed(1);
     await new Promise(r => setTimeout(r, 200));
     const ancCount = ov.querySelectorAll('.ws-anc-item').length;
+    const stepBadges = [...ov.querySelectorAll('.ws-step-banner-badge')].map(el => el.textContent.trim());
+    const stepTitles = [...ov.querySelectorAll('.ws-step-banner-title')].map(el => el.textContent.trim());
+    const stepCleanOk = stepBadges.includes('3') && !stepTitles.some(t => /STEP\s*3|共\s*\d+\s*天/.test(t));
     ov.remove();
-    return { ok: ancCount > 0, clickMs, ancCount };
+    return { ok: ancCount > 0 && stepCleanOk, clickMs, ancCount, stepCleanOk };
   });
 
   // 检验内测反馈入口正常挂载且弹窗可识别当前页面环节
@@ -135,7 +199,8 @@ async function runViewport(browser, vp) {
     bootInfo.hasRegionAdapter &&
     feedbackUiOk &&
     syncUiOk &&
-    wsCheck.ok;
+    wsCheck.ok &&
+    betaFixes.ok;
 
   return {
     viewport: vp.name,
@@ -148,6 +213,7 @@ async function runViewport(browser, vp) {
     wsChunkHit,
     cityShardHit,
     wsCluster: wsCheck,
+    betaFixes,
     feedbackUiOk,
     syncUiOk,
     pageErrors,
@@ -169,7 +235,7 @@ async function main() {
     await browser.close();
   }
   const allPass = results.every(r => r.pass);
-  console.log(`[E2E] OVERALL: ${allPass ? 'PASS (3/3)' : 'FAIL'}`);
+  console.log(`[E2E] OVERALL: ${allPass ? `PASS (${results.length}/${results.length})` : 'FAIL'}`);
   if (!allPass) process.exit(1);
 }
 

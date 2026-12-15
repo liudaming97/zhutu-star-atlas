@@ -1456,7 +1456,7 @@ const CastWorkspace = (() => {
         const deckHtml = `
           <div class="ws-sec-block is-step1 ws-deck-col ${deckCollapsed ? 'is-collapsed' : ''}">
             <div class="ws-step-banner">
-              <div class="ws-step-banner-title"><span class="ws-step-banner-badge">STEP 2</span><span class="serif">第二步：筛选意向地点池（${ws.placeDeck.length}）</span></div>
+              <div class="ws-step-banner-title"><span class="ws-step-banner-badge">2</span><span class="serif">第二步：筛选意向地点池（${ws.placeDeck.length}）</span></div>
               <div style="display:flex;gap:6px;align-items:center;flex-shrink:0">
                 <div class="ws-view-switch" role="tablist">
                   <button type="button" class="ws-vs-btn ${deckViewMode === 'map' ? 'on' : ''}" data-deck-view="map">🗺 地图</button>
@@ -1508,7 +1508,7 @@ const CastWorkspace = (() => {
         const daysColumnHtml = !isJMode
           ? `<div class="ws-sec-block is-step2 ws-days-col">
               <div class="ws-step-banner">
-                <div class="ws-step-banner-title"><span class="ws-step-banner-badge">STEP 3</span><span class="serif">第三步：逐日行程排布（共 ${ws.days} 天）</span></div>
+                <div class="ws-step-banner-title"><span class="ws-step-banner-badge">3</span><span class="serif">第三步：逐日行程排布</span></div>
                 <div style="display:flex;gap:6px;align-items:center">
                   <button type="button" class="ws-btn-gold-outline" id="ws-local-cluster-btn" style="padding:4px 10px;font-size:12px" title="基于坐标地理聚类 + 最短路径算法 2ms 离线排入多日，零 Token 消耗">⚡ 极速排程</button>
                   <button type="button" class="ws-btn-ghost" id="ws-toggle-all-days" style="padding:4px 10px;font-size:12px">
@@ -1577,7 +1577,7 @@ const CastWorkspace = (() => {
                 <div class="ws-days-col" style="display:flex;flex-direction:column;gap:14px">
                   <div class="ws-sec-block is-step2">
                     <div class="ws-step-banner">
-                      <div class="ws-step-banner-title"><span class="ws-step-banner-badge">STEP 3</span><span class="serif">第三步：逐日行程排布 · J人时刻表（共 ${ws.days} 天）</span></div>
+                      <div class="ws-step-banner-title"><span class="ws-step-banner-badge">3</span><span class="serif">第三步：逐日行程排布 · J人时刻表</span></div>
                       <div style="display:flex;gap:6px;align-items:center">
                         <button type="button" class="ws-btn-gold-outline" id="ws-local-cluster-btn" style="padding:4px 10px;font-size:12px" title="基于坐标地理聚类 + 最短路径算法 2ms 离线排入多日，零 Token 消耗">⚡ 极速排程</button>
                         <button type="button" class="ws-btn-ghost" id="ws-toggle-all-days" style="padding:4px 10px;font-size:12px">
@@ -1667,7 +1667,7 @@ const CastWorkspace = (() => {
         const logisticsTopHtml = `
           <div class="ws-sec-block ws-logistics-top">
             <div class="ws-step-banner">
-              <div class="ws-step-banner-title"><span class="ws-step-banner-badge">STEP 1</span><span class="serif">第一步：推荐大交通与住宿</span></div>
+              <div class="ws-step-banner-title"><span class="ws-step-banner-badge">1</span><span class="serif">第一步：推荐大交通与住宿</span></div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;flex-shrink:0">
                 <button type="button" class="ws-btn-gold-outline" id="ws-rec-trans-btn" style="padding:5px 11px;font-size:12px">✈ 荐大交通</button>
                 <button type="button" class="ws-btn-gold-outline" id="ws-rec-hotel-btn" style="padding:5px 11px;font-size:12px">🏨 荐住宿(上地图)</button>

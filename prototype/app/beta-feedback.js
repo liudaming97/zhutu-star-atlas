@@ -8,7 +8,7 @@ const BetaFeedback = (() => {
     '首页星图', '星盘选卡 / 定制池', '在途浇筑', '星图典藏馆',
     '工作台 · 行程边界确认', '工作台 · 改图纸排程', '工作台 · 定稿图纸',
     '工作台 · AI补点/搜游记', '工作台 · 多日专题路线',
-    '导出定稿图纸 / 长图', '卡片详情弹窗', '战报 / 典藏明信片', '旅途 · 今日随行卡', '设置 / 云同步 / 其他'
+    '导出定稿图纸 / 长图', '卡片详情弹窗', '地图 / 追忆照片灯箱', '战报 / 典藏明信片', '旅途 · 今日随行卡', '设置 / 云同步 / 其他'
   ];
 
   // 自动静默捕获最近 8 条前端报错（体验者报 Bug 时无需手抄报错栈）
@@ -43,9 +43,13 @@ const BetaFeedback = (() => {
       const hd = ov.querySelector('.ws-hd-title, h2');
       if (hd) cardTitle = hd.textContent.replace(/[✦🗺📄·]/g, '').trim().slice(0, 24);
     } else if (document.getElementById('ontrip-today-overlay')) pageStage = '旅途 · 今日随行卡';
-    else if (document.querySelector('.detail-overlay')) {
+    else if (document.getElementById('photo-lightbox')) {
+      pageStage = '地图 / 追忆照片灯箱';
+      const h = document.querySelector('#photo-lightbox .photo-show-head strong');
+      if (h) cardTitle = h.textContent.trim().slice(0, 24);
+    } else if (document.querySelector('.detail-modal-overlay, .detail-overlay')) {
       pageStage = '卡片详情弹窗';
-      const h = document.querySelector('.detail-overlay h2, .detail-overlay .title-main');
+      const h = document.querySelector('.detail-modal-overlay .detail-info-head h3, .detail-modal-overlay .title-main, .detail-overlay h2, .detail-overlay .title-main');
       if (h) cardTitle = h.textContent.trim().slice(0, 24);
     } else if (document.getElementById('app-modal-overlay')) pageStage = '设置 / 云同步 / 其他';
     else if (typeof UI !== 'undefined' && UI.view) {
@@ -109,14 +113,16 @@ const BetaFeedback = (() => {
     st.id = 'zhutu-beta-fb-css';
     st.textContent = `
       #zhutu-fb-fab {
-        position: fixed; left: 10px; bottom: calc(14px + env(safe-area-inset-bottom)); z-index: 620;
-        display: inline-flex; align-items: center; gap: 5px; padding: 7px 12px; border-radius: 999px;
-        background: rgba(15, 23, 42, 0.86); border: 1px solid rgba(251, 191, 36, 0.58);
-        color: #fde68a; font-size: 12px; font-weight: 700; cursor: pointer;
-        box-shadow: 0 4px 16px rgba(0,0,0,0.45); backdrop-filter: blur(8px);
-        transition: transform .15s ease, opacity .15s ease; user-select: none; touch-action: none;
+        position: fixed; left: 0; top: 52%; z-index: 620;
+        display: inline-flex; align-items: center; gap: 4px; padding: 6px 10px 6px 7px;
+        border-radius: 0 999px 999px 0; border-left: 0;
+        background: rgba(15, 23, 42, 0.78); border: 1px solid rgba(251, 191, 36, 0.52);
+        color: #fde68a; font-size: 11.5px; font-weight: 700; cursor: grab; opacity: 0.84;
+        box-shadow: 0 4px 14px rgba(0,0,0,0.42); backdrop-filter: blur(8px);
+        transition: opacity .15s ease, border-color .15s ease; user-select: none; touch-action: none;
       }
-      #zhutu-fb-fab:hover { transform: translateY(-1px); border-color: #fcd34d; background: rgba(30, 41, 59, 0.94); }
+      #zhutu-fb-fab.is-floating { border-radius: 999px; border-left: 1px solid rgba(251, 191, 36, 0.52); padding: 6px 10px; }
+      #zhutu-fb-fab:hover { opacity: 1; border-color: #fcd34d; background: rgba(30, 41, 59, 0.94); }
       .zfb-ov {
         position: fixed; inset: 0; z-index: 660; background: rgba(5, 8, 18, 0.76);
         display: flex; align-items: center; justify-content: center; padding: 12px; backdrop-filter: blur(4px);
@@ -402,9 +408,52 @@ const BetaFeedback = (() => {
     const btn = document.createElement('button');
     btn.id = 'zhutu-fb-fab';
     btn.type = 'button';
-    btn.innerHTML = '🐞 <span>内测反馈</span>';
-    btn.title = '对当前页面/环节提建议或上传报错截图';
-    btn.onclick = openFeedbackModal;
+    btn.innerHTML = '🐞 <span>反馈</span>';
+    btn.title = '点按反馈建议/报错（可自由拖动避让按钮）';
+    try {
+      const saved = JSON.parse(localStorage.getItem('zhutu_fb_fab_pos') || 'null');
+      if (saved && typeof saved.top === 'number') {
+        const clampedTop = Math.max(54, Math.min(window.innerHeight - 64, saved.top));
+        btn.style.top = `${clampedTop}px`;
+        if (typeof saved.left === 'number' && saved.left > 14) {
+          btn.style.left = `${Math.min(window.innerWidth - 78, saved.left)}px`;
+          btn.classList.add('is-floating');
+        }
+      }
+    } catch (_) {}
+
+    let startX = 0, startY = 0, origL = 0, origT = 0, moved = false, dragging = false;
+    btn.addEventListener('pointerdown', e => {
+      dragging = true; moved = false;
+      startX = e.clientX; startY = e.clientY;
+      const r = btn.getBoundingClientRect();
+      origL = r.left; origT = r.top;
+      btn.setPointerCapture && btn.setPointerCapture(e.pointerId);
+    });
+    btn.addEventListener('pointermove', e => {
+      if (!dragging) return;
+      const dx = e.clientX - startX, dy = e.clientY - startY;
+      if (Math.hypot(dx, dy) > 6) moved = true;
+      if (!moved) return;
+      const nx = Math.max(0, Math.min(window.innerWidth - btn.offsetWidth, origL + dx));
+      const ny = Math.max(48, Math.min(window.innerHeight - btn.offsetHeight - 12, origT + dy));
+      btn.style.left = `${nx}px`;
+      btn.style.top = `${ny}px`;
+      btn.classList.toggle('is-floating', nx > 12);
+    });
+    btn.addEventListener('pointerup', e => {
+      if (!dragging) return;
+      dragging = false;
+      btn.releasePointerCapture && btn.releasePointerCapture(e.pointerId);
+      if (moved) {
+        const r = btn.getBoundingClientRect();
+        const snapLeft = r.left < 28 ? 0 : r.left;
+        btn.style.left = `${snapLeft}px`;
+        btn.classList.toggle('is-floating', snapLeft > 12);
+        try { localStorage.setItem('zhutu_fb_fab_pos', JSON.stringify({ left: snapLeft, top: Math.round(r.top) })); } catch (_) {}
+      }
+    });
+    btn.onclick = () => { if (!moved) openFeedbackModal(); moved = false; };
     document.body.appendChild(btn);
     if (location.hash === '#feedback-admin') {
       setTimeout(openAdminModal, 500);

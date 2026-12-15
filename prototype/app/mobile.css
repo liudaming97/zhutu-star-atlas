@@ -58,7 +58,12 @@ html, body {
   padding: 6px 4px;
   background: linear-gradient(to bottom, rgba(6, 8, 16, 0.90) 68%, rgba(6, 8, 16, 0));
 }
-.detail-top-bar .back-btn { padding: 8px 16px; min-height: 38px; font-size: 13.5px; }
+.detail-top-bar .back-btn { padding: 8px 16px; min-height: 38px; font-size: 13.5px; white-space: nowrap; flex-shrink: 0; }
+.detail-top-bar .det-btn-txt-short { display: none; }
+.detail-top-bar .pl-close { flex-shrink: 0; }
+.detail-actions-secondary { display: flex; gap: 8px; align-items: center; }
+.detail-actions-primary { display: flex; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+.detail-actions-primary .craft-btn { white-space: nowrap; }
 .detail-flip-tip { font-size: 12px; color: #c8bda6; letter-spacing: 0.08em; }
 .detail-modal-layout {
   width: 100%;
@@ -199,9 +204,18 @@ html, body {
   .sub-title-center h2 { font-size: 18px; letter-spacing: 0.08em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .sub-title-center p { font-size: 11.5px; margin-top: 0; white-space: nowrap; flex-shrink: 0; }
   .sub-right-tools {
-    margin-left: auto; gap: 6px; flex-wrap: nowrap; justify-content: flex-end;
+    margin-left: auto; gap: 6px; flex-wrap: nowrap; justify-content: flex-start;
     overflow-x: auto; max-width: calc(100vw - 116px); scrollbar-width: none;
   }
+  /* 收藏典藏馆顶栏有 4 枚工具按钮：手机窄屏独占一行左起均匀排布，杜绝 flex-end 负坐标截断 */
+  .atlas-topbar .sub-right-tools {
+    order: 2; width: 100%; max-width: 100%; margin-left: 0;
+    justify-content: flex-start; gap: 6px; padding-bottom: 2px;
+  }
+  .atlas-topbar .sub-right-tools #btn-atlas-sidebar { margin-left: auto; }
+  .atlas-topbar .sub-right-tools .seg-pill,
+  .atlas-topbar .sub-right-tools .atlas-sort-sel { padding: 6px 9px; font-size: 11.5px; }
+  .atlas-topbar .sub-right-tools .craft-round { width: 32px; height: 32px; }
   .sub-right-tools::-webkit-scrollbar { display: none; }
   .sub-right-tools .seg-pill,
   .sub-right-tools .atlas-sort-sel,
@@ -220,16 +234,28 @@ html, body {
   .draw-quick-strip .seg-pill, .draw-quick-strip .direct-search-link { padding: 6px 12px; font-size: 12px; }
 
   /* 3. 选卡台 & 在途舞台：平滑 clamp 画幅 + 适度微收皇冠 + 卡内文字安全区（零边框遮字） */
+  #app-shell { max-width: 100vw; overflow-x: clip; }
   .grand-stage {
     padding: 4px 0 calc(26px + env(safe-area-inset-bottom));
     justify-content: flex-start;
+    max-width: 100%; box-sizing: border-box;
   }
+  .vault-stage { padding-left: 8px; padding-right: 8px; }
+  .vault-altars-stack { max-width: 100%; box-sizing: border-box; gap: 18px; }
+  .vault-altar-frame {
+    max-width: 100%; box-sizing: border-box; overflow: hidden !important;
+    padding: 14px 6px 18px !important; border-radius: 16px;
+  }
+  .vault-slot-strip { padding: 2px 10px 6px !important; gap: 6px !important; }
+  .vault-tier-pill { padding: 5px 9px !important; font-size: 11.5px !important; gap: 5px !important; }
   .grand-cards-row {
+    width: 100%; box-sizing: border-box;
     flex-wrap: nowrap; justify-content: flex-start;
     overflow-x: auto; overflow-y: visible;
     scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch; scrollbar-width: none;
-    gap: 24px;
-    padding: 48px calc(50vw - clamp(119px, 36vw, 143px)) 12px;
+    touch-action: pan-x pan-y; overscroll-behavior-x: contain;
+    gap: 20px;
+    padding: 48px calc(50% - clamp(119px, 36vw, 143px)) 12px;
     margin-top: 0;
   }
   .grand-cards-row::-webkit-scrollbar { display: none; }
@@ -242,22 +268,25 @@ html, body {
     width: clamp(238px, 72vw, 286px);
     height: calc(clamp(238px, 72vw, 286px) * 1.54);
   }
-  /* 手机端四阶皇冠微收一档（保留 石<铜<银<金 阶梯但不压迫窄屏） */
-  .grand-slot .star-crown-wrap { width: 118px; height: auto; top: -30px; }
-  .grand-slot .star-crown-wrap.crown-stone  { width: 86px;  top: -20px; }
-  .grand-slot .star-crown-wrap.crown-bronze { width: 108px; top: -31px; }
-  .grand-slot .star-crown-wrap.crown-silver { width: 126px; top: -41px; }
-  .grand-slot .star-crown-wrap.crown-gold    { width: 148px; top: -58px; }
-  .grand-slot .star-crown-wrap.crown-diamond { width: 152px; top: -56px; }
+  /* 手机端四阶皇冠微收一档并略上提（绝不遮压卡面左上「都市」与右上「常驻」标签） */
+  .grand-slot .star-crown-wrap { width: 112px; height: auto; top: -32px; }
+  .grand-slot .star-crown-wrap.crown-stone  { width: 82px;  top: -22px; }
+  .grand-slot .star-crown-wrap.crown-bronze { width: 102px; top: -34px; }
+  .grand-slot .star-crown-wrap.crown-silver { width: 118px; top: -46px; }
+  .grand-slot .star-crown-wrap.crown-gold    { width: 132px; top: -62px; }
+  .grand-slot .star-crown-wrap.crown-diamond { width: 136px; top: -60px; }
   .diamond-selfpick-head { margin: 4px 12px 8px; padding: 10px 13px; }
   .diamond-selfpick-grid {
     grid-template-columns: repeat(auto-fill, minmax(238px, 1fr));
     gap: 54px 18px; padding: 38px 14px 28px;
     justify-items: center;
   }
-  /* 手机端卡内文字安全区（彻底防止窄画幅文字撞框） */
-  .grand-slot .top-hud { top: 18px; left: 16px; right: 16px; }
-  .grand-slot .tier-stone .top-hud { top: 26px; left: 24px; right: 24px; }
+  /* 手机端卡内文字安全区（彻底防止窄画幅皇冠/边框遮字） */
+  .grand-slot .top-hud { top: 22px; left: 16px; right: 16px; }
+  .grand-slot .tier-gold .top-hud,
+  .grand-slot .tier-diamond .top-hud,
+  .grand-slot .tier-silver .top-hud { top: 28px; left: 16px; right: 16px; }
+  .grand-slot .tier-stone .top-hud { top: 28px; left: 24px; right: 24px; }
   .grand-slot .medallion, .grand-slot .rune-slot { font-size: 10.5px; padding: 3px 8px; }
   .grand-slot .bottom-veil { padding: 48px 18px 22px; }
   .grand-slot .tier-stone .bottom-veil { padding: 48px 24px 26px; }
@@ -298,10 +327,42 @@ html, body {
   .mode-compact .gal-compact-tier { font-size: 8.5px; padding: 1px 5px; }
 
   /* 5. 收藏大卡详情竖屏适配 + 原生 Bottom Sheet 弹窗 */
-  .detail-card-col { padding-top: 38px !important; }
+  .detail-top-bar { gap: 6px; padding: 4px 2px; flex-wrap: nowrap; }
+  .detail-top-bar .back-btn { padding: 7px 12px; min-height: 36px; font-size: 13px; }
+  .detail-top-bar .det-btn-txt-full { display: none; }
+  .detail-top-bar .det-btn-txt-short { display: inline; }
+  .detail-nav-group { gap: 6px; flex-shrink: 0; }
+  .detail-nav-group .det-nav-btn { padding: 6px 12px; min-height: 34px; font-size: 15px; line-height: 1; white-space: nowrap; }
+  .detail-nav-group .det-nav-lbl { display: none; }
+  .detail-nav-idx { white-space: nowrap; font-size: 12.5px; letter-spacing: 0.04em; }
+  .detail-card-col { padding-top: 56px !important; }
   .detail-card-col .scene {
     width: clamp(224px, 68vw, 272px);
     height: calc(clamp(224px, 68vw, 272px) * 1.54);
+  }
+  .detail-footer-bar {
+    flex-direction: column-reverse !important; align-items: stretch !important; gap: 10px !important;
+  }
+  .detail-actions-primary {
+    display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: 100%;
+  }
+  .detail-actions-primary .craft-btn {
+    width: 100%; justify-content: center; padding: 10px 8px !important; font-size: 13.5px !important;
+  }
+  .detail-actions-primary.is-triple > .craft-gold { grid-column: 1 / -1; }
+  .detail-actions-secondary { justify-content: center; width: 100%; }
+  .photo-show-box { max-height: 86dvh !important; overflow: hidden !important; gap: 10px; padding: 16px 14px calc(16px + env(safe-area-inset-bottom)) !important; }
+  .photo-show-head strong { font-size: 17px !important; }
+  .photo-show-img { max-height: 44dvh !important; }
+  .photo-show-box .modal-footer-bar {
+    display: grid !important; grid-template-columns: auto 1fr; align-items: center; gap: 8px;
+    margin-top: 4px !important; flex-shrink: 0;
+  }
+  .photo-show-box .modal-footer-bar > div {
+    display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px;
+  }
+  .photo-show-box .modal-footer-bar .craft-btn {
+    padding: 8px 10px !important; min-height: 38px !important; font-size: 12.5px !important; white-space: nowrap; justify-content: center;
   }
   .planner-overlay:not(.detail-modal-overlay) {
     padding: 8px 8px 0; align-items: flex-end; overscroll-behavior: contain;

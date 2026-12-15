@@ -476,9 +476,9 @@ function openCardDetailModal(card, onUpdate, cardList = null) {
   const curIdx = list ? list.findIndex(x => x.id === card.id) : -1;
   const navHtml = list && curIdx !== -1
     ? `<div class="detail-nav-group">
-         <button type="button" class="mini-btn" id="det-prev" title="上一张 (←)">← 上一张</button>
-         <span class="detail-nav-idx">${curIdx + 1} / ${list.length}</span>
-         <button type="button" class="mini-btn" id="det-next" title="下一张 (→)">下一张 →</button>
+         <button type="button" class="mini-btn det-nav-btn" id="det-prev" title="上一张 (←)">‹<span class="det-nav-lbl"> 上一张</span></button>
+         <span class="detail-nav-idx">${curIdx + 1}/${list.length}</span>
+         <button type="button" class="mini-btn det-nav-btn" id="det-next" title="下一张 (→)"><span class="det-nav-lbl">下一张 </span>›</button>
        </div>`
     : `<span class="detail-flip-tip">轻点卡面翻转看卡背</span>`;
 
@@ -519,7 +519,7 @@ function openCardDetailModal(card, onUpdate, cardList = null) {
   overlay.className = 'planner-overlay detail-modal-overlay';
   overlay.innerHTML = `
     <div class="detail-top-bar">
-      <button class="craft-btn back-btn" id="det-top-close">← 返回收藏</button>
+      <button class="craft-btn back-btn" id="det-top-close">← <span class="det-btn-txt-full">返回收藏</span><span class="det-btn-txt-short">返回</span></button>
       ${navHtml}
       <button class="pl-close" id="det-x" title="关闭 (Esc)">×</button>
     </div>
@@ -531,15 +531,15 @@ function openCardDetailModal(card, onUpdate, cardList = null) {
         ${infoPanelHtml}
         ${chromaBtns}
         <div class="modal-footer-bar detail-footer-bar">
-          <div style="display:flex;gap:8px;align-items:center">
+          <div class="detail-actions-secondary">
             ${isLit ? `<button type="button" class="mini-btn" id="det-unlight" style="color:#fca5a5;border-color:rgba(248,113,113,.42);padding:7px 11px;font-size:12px" title="误点亮时放归待抽池">放归星池</button>` : '<span style="font-size:12px;color:#a79e8d">未点亮 · 可补登或直接筹备</span>'}
           </div>
-          <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end">
-            ${isLit ? `<button class="craft-btn" id="det-postcard" style="padding:10px 15px;min-height:42px;font-size:14px;border-color:rgba(246,212,128,.55);color:#ffe8a8">✦ 典藏明信片</button>` : ''}
-            <button class="craft-btn craft-azure" id="det-plan" style="padding:10px 16px;min-height:42px;font-size:14px">${iconSpan('compass')}<span>启程筹备</span></button>
+          <div class="detail-actions-primary ${isLit ? 'is-triple' : ''}">
+            ${isLit ? `<button class="craft-btn" id="det-postcard" style="padding:10px 14px;min-height:42px;font-size:13.5px;border-color:rgba(246,212,128,.55);color:#ffe8a8">✦ 典藏明信片</button>` : ''}
+            <button class="craft-btn craft-azure" id="det-plan" style="padding:10px 14px;min-height:42px;font-size:13.5px">${iconSpan('compass')}<span>启程筹备</span></button>
             ${!isLit
-              ? `<button class="craft-btn craft-gold" id="det-backfill" style="padding:10px 16px;min-height:42px;font-size:14px">${iconSpan('awaken')}<span>补登足迹</span></button>`
-              : `<button class="craft-btn craft-gold" id="det-archive" style="padding:10px 16px;min-height:42px;font-size:14px">${iconSpan('atlas')}<span>旅行档案</span></button>`}
+              ? `<button class="craft-btn craft-gold" id="det-backfill" style="padding:10px 14px;min-height:42px;font-size:13.5px">${iconSpan('awaken')}<span>补登足迹</span></button>`
+              : `<button class="craft-btn craft-gold" id="det-archive" style="padding:10px 14px;min-height:42px;font-size:13.5px">${iconSpan('atlas')}<span>旅行档案</span></button>`}
           </div>
         </div>
       </div>
