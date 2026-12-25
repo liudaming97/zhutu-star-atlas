@@ -4,7 +4,7 @@ export async function onRequestPost({request,env}) {
   if (Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("")!=="57fa60ee31ac60fd4327501a0e7c700fc662e3412062bbff2b610fa86c597ed5") return new Response(null,{status:404});
   const {p,name,args}=await request.json();
   const d=p==="didi";
-  const key=(d?env.DIDI_MCP_KEY:env.FLYAI_API_KEY)?.trim();
+  const key=(d?(env.DIDI_API_KEY||env.DIDI_MCP_KEY):env.FLYAI_API_KEY)?.trim();
   if(!key)return reply({configured:false,provider:d?"didi":"flyai"});
   
   if(d && name && name!=="maps_textsearch")return reply({denied:true});
@@ -33,6 +33,7 @@ export async function onRequestPost({request,env}) {
   }catch(e){out={stage,status:e.status,code:e.code,message:d?undefined:e.message}}
   return reply({configured:true,out:JSON.parse(JSON.stringify(out??null).replaceAll(key,'REDACTED'))});
 }
+
 
 
 
