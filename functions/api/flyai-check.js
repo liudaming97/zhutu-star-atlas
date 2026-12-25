@@ -1,0 +1,31 @@
+const reply = data => Response.json(data,{headers:{"cache-control":"no-store"}});
+export async function onRequestPost({request,env}) {
+  const digest = await crypto.subtle.digest("SHA-256",new TextEncoder().encode(request.headers.get("x-check")||""));
+  if (Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("")!=="57fa60ee31ac60fd4327501a0e7c700fc662e3412062bbff2b610fa86c597ed5") return new Response(null,{status:404});
+  const key=env.FLYAI_API_KEY?.trim();
+  if(!key)return reply({configured:false});
+  const {name,args}=await request.json();
+  if(name && !/^fliggy[-_](hotel|flight|poi|fast|flights|hotels|ticket)[-_]search$/i.test(name))return reply({denied:true});
+  let session,stage;
+  async function rpc(method,params,id){
+    stage=method;
+    const headers={Authorization:'Bearer '+key,Accept:'application/json, text/event-stream','Content-Type':'application/json'};
+    if(session)headers['Mcp-Session-Id']=session;
+    const r=await fetch("https://flyai.open.fliggy.com/mcp",{method:"POST",headers,redirect:"error",signal:AbortSignal.timeout(15000),body:JSON.stringify({jsonrpc:"2.0",id,method,params})});
+    session=r.headers.get("mcp-session-id")||session;
+    const t=await r.text();
+    if(!id&&r.ok)return;
+    let j;
+    try{j=JSON.parse(t.startsWith('event:')||t.startsWith('data:')?t.split('\n').find(l=>l.startsWith('data:')).slice(5):t)}catch{throw {status:r.status}}
+    if(j.error||!r.ok)throw {status:r.status,code:j.error?.code,message:String(j.error?.message||'').slice(0,160)};
+    return j.result;
+  }
+  let out;
+  try{
+    await rpc("initialize",{protocolVersion:"2025-03-26",capabilities:{},clientInfo:{name:"zhutu-check",version:"1.0"}},1);
+    await rpc("notifications/initialized",{});
+    if(!name)out=(await rpc("tools/list",{},2)).tools.map(t=>[t.name,t.inputSchema]);
+    else out=await rpc("tools/call",{name,arguments:args},3);
+  }catch(e){out={stage,status:e.status,code:e.code,message:e.message}}
+  return reply({configured:true,out:JSON.parse(JSON.stringify(out??null).replaceAll(key,'REDACTED'))});
+}
