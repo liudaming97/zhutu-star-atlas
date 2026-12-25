@@ -5,7 +5,7 @@ export async function onRequestPost({request,env}) {
   const {p,name,args}=await request.json();
   const d=p==="didi";
   const key=(d?env.DIDI_MCP_KEY:env.FLYAI_API_KEY)?.trim();
-  if(!key)return reply({configured:false});
+  if(!key)return reply({configured:false,provider:d?"didi":"flyai"});
   
   if(d && name && name!=="maps_textsearch")return reply({denied:true});
   if(!d && name && !/^fliggy[-_](hotel|flight|poi|fast|flights|hotels|ticket)[-_]search$/i.test(name))return reply({denied:true});
@@ -20,7 +20,7 @@ export async function onRequestPost({request,env}) {
     const t=await r.text();
     if(!id&&r.ok)return;
     let j;
-    try{j=JSON.parse(t.startsWith('event:')||t.startsWith('data:')?t.split('\n').find(l=>l.startsWith('data:')).slice(5):t)}catch{throw {status:r.status}}
+    try{j=JSON.parse(t.startsWith('event:')||t.startsWith('data:')?t.split('\n').find(l=>l.startsWith('data:')).slice(5):t)}catch{throw {status:r.status,code:t.includes("Missing KEY")?"missing_key":"non_json"}}
     if(j.error||!r.ok)throw {status:r.status,code:j.error?.code,message:String(j.error?.message||'').slice(0,160)};
     return j.result;
   }
@@ -33,5 +33,6 @@ export async function onRequestPost({request,env}) {
   }catch(e){out={stage,status:e.status,code:e.code,message:d?undefined:e.message}}
   return reply({configured:true,out:JSON.parse(JSON.stringify(out??null).replaceAll(key,'REDACTED'))});
 }
+
 
 
